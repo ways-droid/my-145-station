@@ -10,7 +10,7 @@
 
 const WA_GRAPH = 'https://graph.facebook.com/';
 const WA_RATE = 30;              // messages par personne et par 10 minutes
-const WA_UNKNOWN_TXT = "Bonjour, ce numéro WhatsApp est réservé à l'équipe de la station. Pour nous joindre, merci d'utiliser nos coordonnées habituelles.";
+const WA_UNKNOWN_TXT = "Hello, this WhatsApp number is reserved for the station team. To reach us, please use our usual contact details.";
 
 function wak($k, $d = '') { $v = kv_get($k); return $v === null || $v === '' ? (string) $d : (string) $v; }
 function wa_configured() { return wak('wa_token') !== '' && wak('wa_phone_id') !== '' && wak('wa_secret') !== ''; }
@@ -22,7 +22,8 @@ function wa_norm($n) {
     $d = preg_replace('/\D/', '', (string) $n);
     if ($d === '') return '';
     if (str_starts_with($d, '00')) $d = substr($d, 2);
-    elseif (str_starts_with($d, '0')) $d = '32' . substr($d, 1);
+    elseif (str_starts_with($d, '05') && strlen($d) === 10) $d = '972' . substr($d, 1);   // portable israélien 05x-xxx-xxxx
+    elseif (str_starts_with($d, '0')) $d = '32' . substr($d, 1);                          // sinon belge (04xx xx xx xx)
     return strlen($d) >= 8 ? $d : '';
 }
 function wa_http($method, $url, $body = null, $raw = false, $timeout = 30) {
@@ -131,11 +132,11 @@ function wa_send_file_to_me($who, $in) {
 
 /* ---------- message à un membre de l'équipe (demandé à Muninn) ----------
    WhatsApp n'accepte un texte libre que dans les 24 h qui suivent le dernier message de la personne au numéro
-   de la station ; au-delà, seul un modèle approuvé par Meta peut partir : « message_equipe »
-   (« Message de {{1}} via my-145-station : {{2}} »), créé depuis Paramètres → WhatsApp. */
-const WA_TPL_NAME = 'message_equipe';
-const WA_TPL_BODY = "Message de {{1}} via my-145-station :\n\n{{2}}\n\nRépondez ici pour parler à Muninn.";
-function wa_tpl() { return ['name' => wak('wa_tpl_name', WA_TPL_NAME), 'lang' => wak('wa_tpl_lang', 'fr'), 'status' => wak('wa_tpl_status', ''), 'error' => wak('wa_tpl_error', '')]; }
+   de la station ; au-delà, seul un modèle approuvé par Meta peut partir : « team_message »
+   (« Message from {{1}} via my-145-station: {{2}} »), créé depuis Paramètres → WhatsApp. */
+const WA_TPL_NAME = 'team_message';
+const WA_TPL_BODY = "Message from {{1}} via my-145-station:\n\n{{2}}\n\nReply here to talk to Muninn.";
+function wa_tpl() { return ['name' => wak('wa_tpl_name', WA_TPL_NAME), 'lang' => wak('wa_tpl_lang', 'en'), 'status' => wak('wa_tpl_status', ''), 'error' => wak('wa_tpl_error', '')]; }
 function wa_window_open($num) { return time() - (int) wak('wa_in:' . $num, '0') < 86000; }
 /* membres joignables : numéros de la liste de l'équipe */
 function wa_team_targets() {
@@ -159,7 +160,7 @@ function wa_send_team($fromName, $t, $text) {
     if (!wa_configured()) throw new RuntimeException("WhatsApp n'est pas relié à l'outil.");
     if (function_exists('sbx_id') && sbx_id()) throw new RuntimeException('Environnement de test : envoi WhatsApp désactivé.');
     $text = trim($text); $how = 'texte';
-    if (wa_window_open($t['num'])) wa_send_text($t['num'], "💬 *Message de $fromName* (via Muninn) :\n\n$text");
+    if (wa_window_open($t['num'])) wa_send_text($t['num'], "💬 *Message from $fromName* (via Muninn):\n\n$text");
     else {
         $tp = wa_tpl(); if ($tp['status'] !== 'APPROVED') throw new RuntimeException('Hors fenêtre de 24 h et modèle « ' . $tp['name'] . " » pas encore approuvé par Meta.");
         $param = mb_substr(preg_replace('/ {4,}/', '   ', preg_replace('/[\r\n\t]+/', ' · ', $text)), 0, 1000);   // Meta refuse les retours à la ligne dans les paramètres
@@ -168,7 +169,7 @@ function wa_send_team($fromName, $t, $text) {
         wa_stat('out'); $how = 'modèle';
     }
     kv_set('wa_relay:' . $t['num'], json_encode(['from' => $fromName, 'text' => mb_substr($text, 0, 1500), 'at' => time()], JSON_UNESCAPED_UNICODE));
-    if (function_exists('log_event')) log_event('settings', 'company', 'update', 'WhatsApp', "Message de $fromName envoyé par Muninn à {$t['name']} ($how)");
+    if (function_exists('log_event')) log_event('settings', 'company', 'update', 'WhatsApp', "Message from $fromName sent by Muninn to {$t['name']} ($how)");
     return $how;
 }
 /* message relayé récemment à cette personne (contexte pour Muninn quand elle répond) */
@@ -180,7 +181,7 @@ function wa_tpl_create() {
     if (wak('wa_waba') === '') throw new RuntimeException("Identifiant du compte WhatsApp Business (WABA ID) manquant.");
     $tp = wa_tpl();
     $r = wa_http('POST', wak('wa_waba') . '/message_templates', ['name' => $tp['name'], 'language' => $tp['lang'], 'category' => 'UTILITY',
-        'components' => [['type' => 'BODY', 'text' => WA_TPL_BODY, 'example' => ['body_text' => [['Élise Dupont', "Peux-tu préparer le kit de roue pour le vol de 16 h ?"]]]]]]);
+        'components' => [['type' => 'BODY', 'text' => WA_TPL_BODY, 'example' => ['body_text' => [['Elise Dupont', "Can you prepare the wheel kit for the 16:00 flight?"]]]]]]);
     kv_set('wa_tpl_status', (string) ($r['status'] ?? 'PENDING')); kv_set('wa_tpl_error', '');
 }
 function wa_tpl_check() {

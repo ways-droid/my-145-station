@@ -605,9 +605,9 @@ wamsg() { echo '{"object":"whatsapp_business_account","entry":[{"id":"456","chan
 ok "webhook : signature fausse refusée" "$(curl -s -X POST -H 'X-Hub-Signature-256: sha256=00' -d '{}' $U/webhook 2>/dev/null; curl -s -X POST -H 'X-Hub-Signature-256: sha256=00' -d '{}' $U/whatsapp/webhook)" 'bad signature'
 : > $T/meta.log
 ok "webhook accepté" "$(wa "$(wamsg 32499000111 wamid.U1 'Bonjour, prix ?')")" '"ok":true'; sleep 1
-ok "inconnu : réponse automatique" "$(cat $T/meta.log)" 'réservé à l.équipe'; ok "inconnu : réponse au bon numéro" "$(cat $T/meta.log)" '"to":"32499000111"'
+ok "inconnu : réponse automatique" "$(cat $T/meta.log)" 'reserved for the station team'; ok "inconnu : réponse au bon numéro" "$(cat $T/meta.log)" '"to":"32499000111"'
 wa "$(wamsg 32499000111 wamid.U2 'Encore moi')" >/dev/null; sleep 1
-ok "inconnu : une seule réponse par semaine" "$(grep -c 'réservé' $T/meta.log)" '^1$'
+ok "inconnu : une seule réponse par semaine" "$(grep -c 'reserved for the station' $T/meta.log)" '^1$'
 ok "inconnus visibles par l'admin" "$(curl -s -H "$A" $U/whatsapp/status)" 'Encore moi'
 : > $T/meta.log
 curl -s -H "$A" -X POST -d '{"contacts":[{"num":"0475 12 34 56","kind":"user","ref":"u3","name":"Bea Bureau"}]}' $U/whatsapp/contacts >/dev/null
@@ -637,7 +637,7 @@ php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES
 : > $T/meta.log
 R=$(curl -s -H "$A" -X POST -d '{"text":"Dis à Bea de passer au garage"}' $U/assistant/say); ok "message préparé, rien envoyé" "$R" 'Rien n.est envoy'; no "rien parti avant le oui" "$(cat $T/meta.log)" 'Passe au garage'
 R=$(curl -s -H "$A" -X POST -d '{"text":"oui"}' $U/assistant/say); ok "envoyé après oui" "$R" 'Message WhatsApp envoy'
-ok "texte signé de l'expéditeur, au bon numéro" "$(cat $T/meta.log)" '"to":"32475123456","type":"text","text":{"preview_url":false,"body":"💬 \*Message de .*lise Dupont\* (via Muninn) :'
+ok "texte signé de l'expéditeur, au bon numéro" "$(cat $T/meta.log)" '"to":"32475123456","type":"text","text":{"preview_url":false,"body":"💬 \*Message from .*lise Dupont\* (via Muninn):'
 ok "contexte gardé pour la réponse de Bea" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT v FROM ways_kv WHERE k=\"wa_relay:32475123456\"")->fetchColumn();' $T/t.db)" 'Passe au garage'
 R=$(curl -s -H "$A" -X POST -d '{"create":1}' $U/whatsapp/template); ok "modèle créé chez Meta" "$(cat $T/meta.log)" '"category":"UTILITY"'
 R=$(curl -s -H "$A" -X POST -d '{}' $U/whatsapp/template); ok "modèle approuvé" "$R" '"status":"APPROVED"'
@@ -645,7 +645,7 @@ php -r '$p=new PDO("sqlite:".$argv[1]); $p->exec("UPDATE ways_kv SET v=\"1\" WHE
 : > $T/meta.log
 curl -s -H "$A" -X POST -d '{"text":"Dis à Bea de passer au garage"}' $U/assistant/say >/dev/null
 R=$(curl -s -H "$A" -X POST -d '{"text":"oui"}' $U/assistant/say); ok "hors 24 h : envoyé par le modèle" "$R" 'par le mod'
-ok "modèle avec nom et texte" "$(cat $T/meta.log)" '"type":"template","template":{"name":"message_equipe"'
+ok "modèle avec nom et texte" "$(cat $T/meta.log)" '"type":"template","template":{"name":"team_message"'
 # roster officiel Excel déposé à Muninn : résumé, permission (« mode édition » de Muninn), puis écriture
 if php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
   php test/roster-fixture.php $T/roster.xlsx

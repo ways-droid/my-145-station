@@ -11,7 +11,9 @@ for (const f of ["js/i18n.js", "js/i18n-en.js"]) vm.runInContext(fs.readFileSync
 const tr = s => vm.runInContext("tr", ctx)(s, "en");
 /* French: accented letter, or at least two common French words */
 const FR_W = /\b(le|la|les|des|du|une?|et|est|pour|dans|sur|aux?|avec|pas|ou|ce|cette|qui|que|sont|vous|nous|votre|aucune?|avion|avions|heures?|jour|jours)\b/gi;
-const isFr = s => /[éèêàùçôîûœ]/i.test(s) || (s.match(FR_W) || []).length >= 2;
+/* frequent French interface words without accents (a single one is enough) */
+const FR_UI = /\b(onglet|cochez|copiez|copier|collez|jeton|abonnement|ajoutez|saisissez|cliquez|puis)\b/i;
+const isFr = s => /[éèêàùçôîûœ]/i.test(s) || (s.match(FR_W) || []).length >= 2 || FR_UI.test(s);
 /* strip comments (keeps strings) */
 function strings(src) {
   const out = []; let i = 0; const n = src.length;
@@ -33,7 +35,7 @@ function strings(src) {
 /* a piece of a longer sentence (text + value + text) is covered when it is part of a dictionary entry or a rule */
 const norm = x => x.toLowerCase().replace(/\\/g, "").replace(/\s+/g, " ");
 const KNOWN = norm(Object.keys(vm.runInContext("EN", ctx)).join("\n") + "\n" + vm.runInContext("[...I18N_RULES, ...I18N_LATE]", ctx).map(r => r[0].source).join("\n"));
-const covered = t => KNOWN.includes(norm(t));
+const covered = t => /\s/.test(t) && KNOWN.includes(norm(t));   // a single word must translate on its own
 const SKIP = new Set(["i18n.js", "i18n-en.js"]);
 const miss = new Map();
 for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".js") && !SKIP.has(f))) {
@@ -45,6 +47,7 @@ for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".j
     for (const m of s.matchAll(/(?:title|placeholder|aria-label)="([^"]*)"/g)) parts.push(m[1]);
     for (const t of s.replace(/[\w-]+="[^"]*"/g, "").split(/[<>]/)) if (!/="|^\s*[\w-]+=/.test(t)) parts.push(t);
     for (let t of parts) { t = t.replace(/&[a-z]+;/g, " ").replace(/^[\s"'»«:;,.()]+|[\s"'«»:(]+$/g, "").trim(); if (t.length < 3 || !isFr(t)) continue;
+      if (!/\s/.test(t) && !FR_UI.test(t)) continue;   // a lone word (plural ending, key…) is usually part of a longer sentence translated by a rule
       if (tr(t) !== t || covered(t)) continue;
       const k = f + ": " + t; miss.set(k, (miss.get(k) || 0) + 1); }
   }

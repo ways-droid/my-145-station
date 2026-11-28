@@ -13,7 +13,7 @@ if (preg_match('#^/v[\d.]+/(\d+)/messages$#', $u)) {
 }
 if (preg_match('#^/v[\d.]+/(\d+)/message_templates$#', $u)) {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') { file_put_contents($log, json_encode(['template' => $b], JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND); $j(['id' => 'tpl1', 'status' => 'PENDING', 'category' => 'UTILITY']); }
-    $j(['data' => [['name' => 'message_equipe', 'status' => 'APPROVED', 'language' => 'fr', 'rejected_reason' => 'NONE']]]);
+    $j(['data' => [['name' => 'team_message', 'status' => 'APPROVED', 'language' => 'en', 'rejected_reason' => 'NONE']]]);
 }
 if (preg_match('#^/v[\d.]+/(\d+)/register$#', $u)) { file_put_contents($log, json_encode(['register' => $b]) . "\n", FILE_APPEND); $j(['success' => true]); }
 if (preg_match('#^/v[\d.]+/(\d+)/subscribed_apps$#', $u)) $j(['success' => true]);
