@@ -623,12 +623,20 @@ wa "$IMG" >/dev/null; sleep 2
 ok "photo reçue et gardée dans l'ERP" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT created_by FROM ways_files WHERE created_by=\"WhatsApp\"")->fetchColumn();' $T/t.db)" 'WhatsApp'
 ok "même fil que dans l'ERP pour Bea" "$(curl -s -H "$B" $U/assistant/thread)" 'Carte verte'
 ok "réponse envoyée à Bea" "$(cat $T/meta.log)" '"to":"32475123456"'
+: > $T/meta.log
+# toute personne de Staff avec un numéro peut écrire à Muninn, sans être dans la liste (sans compte : droits terrain)
+curl -s -H "$A" -X PUT -d '{"name":"Wa Staff","function":"mechanic","phone":"050-777-8899"}' $U/docs/staff/swa >/dev/null
+wa "$(wamsg 972507778899 wamid.S1 'Bonjour Muninn')" >/dev/null; sleep 2
+R=$(cat $T/meta.log); ok "Staff reconnu par son numéro (050… = Israël) : Muninn répond" "$R" '"to":"972507778899"'; no "pas de réponse « inconnu » au Staff" "$R" 'reserved for the station'
+curl -s -H "$A" -X PATCH -d '{"active":false}' $U/docs/staff/swa >/dev/null; : > $T/meta.log
+wa "$(wamsg 972507778899 wamid.S2 'Encore moi')" >/dev/null; sleep 1
+ok "Staff parti : traité comme inconnu" "$(cat $T/meta.log)" 'reserved for the station'
 VO='{"object":"whatsapp_business_account","entry":[{"id":"456","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"123"},"messages":[{"from":"32475123456","id":"wamid.B2","timestamp":"1","type":"audio","audio":{"id":"media-2"}}]}}]}]}'
-wa "$VO" >/dev/null; sleep 1; ok "message vocal : explication" "$(tail -1 $T/meta.log)" 'vocaux'
+wa "$VO" >/dev/null; sleep 1; ok "message vocal : explication" "$(tail -1 $T/meta.log)" 'voice messages'
 : > $T/meta.log
 R=$(curl -s -H "$B" -X POST -d '{"text":"Envoie-moi la photo"}' $U/assistant/say); ok "Muninn envoie un fichier sur WhatsApp" "$R" 'Envoi : .*\\"ok\\":true'
 ok "fichier téléversé chez Meta" "$(cat $T/meta.log)" 'upload":"image'; ok "fichier envoyé à Bea seulement" "$(cat $T/meta.log)" '"to":"32475123456","type":"image"'
-R=$(curl -s -H "$A" -X POST -d '{"text":"Envoie-moi la photo"}' $U/assistant/say); ok "sans numéro WhatsApp : explication" "$R" 'ne connais pas ton num'
+R=$(curl -s -H "$A" -X POST -d '{"text":"Envoie-moi la photo"}' $U/assistant/say); ok "sans numéro WhatsApp : explication" "$R" 'know your WhatsApp number'
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->exec("UPDATE ways_kv SET v=\"1\" WHERE k=\"wa_in:32475123456\"");' $T/t.db
 R=$(curl -s -H "$B" -X POST -d '{"text":"Envoie-moi encore la photo"}' $U/assistant/say); ok "après 24 h : explication" "$R" '24 h'
 # message à un collègue (demandé à Muninn) : confirmation, fenêtre de 24 h, modèle
