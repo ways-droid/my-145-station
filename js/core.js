@@ -63,6 +63,14 @@ function dueChip(date, soon = 30) {
 const TOAST_LS = "st-toasts", TOAST_MAX = 5;
 let toastLast = 0;
 function toastLog() { try { const a = JSON.parse(localStorage.getItem(TOAST_LS) || "[]"); const lim = Date.now() - 3 * 86400000; return Array.isArray(a) ? a.filter(x => x.at > lim) : []; } catch { return []; } }
+/* copie dans le presse-papiers ; sur une page http (non sécurisée) navigator.clipboard n'existe pas : repli execCommand */
+async function copyText(txt) {
+  txt = String(txt ?? "");
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(txt); return true; } } catch { }
+  const ta = document.createElement("textarea"); ta.value = txt; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(ta); ta.select(); ta.setSelectionRange(0, txt.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch { } ta.remove(); return ok;
+}
 function toast(msg) {
   msg = String(msg ?? ""); if (!msg) return;
   try { const a = toastLog(); a.push({ at: Date.now(), msg }); localStorage.setItem(TOAST_LS, JSON.stringify(a.slice(-300))); } catch { }
@@ -227,7 +235,7 @@ function loginGate() {
         <label class="chk line small"><input type="checkbox" id="lg-rok"> ${tr("J'ai mis ces codes en lieu sûr")}</label><button type="button" class="btn primary" id="lg-rgo" disabled>${tr("Continuer")}</button>`;
       show(3); step = 4;
       const txt = "my-145-station — codes de secours (" + $("lg-name").value.trim() + ")\n\n" + r.recovery.join("\n") + "\n";
-      $("lg-rcopy").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(txt); $("lg-rcopy").textContent = tr("Copié"); };
+      $("lg-rcopy").onclick = async () => { if (await copyText(txt)) $("lg-rcopy").textContent = tr("Copié"); };
       $("lg-rdl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" })); a.download = "codes-secours-my-145-station.txt"; a.click(); };
       $("lg-rok").onchange = () => $("lg-rgo").disabled = !$("lg-rok").checked;
       $("lg-rgo").onclick = () => { w.remove(); resolve(r); };

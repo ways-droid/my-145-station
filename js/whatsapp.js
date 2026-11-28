@@ -68,7 +68,7 @@ function waContactRow(c, people, i) {
     <select class="fsel" data-f="who"><option value="">— person —</option>${people.map(p => `<option value="${p.kind}:${esc(p.ref)}" ${c.kind === p.kind && c.ref === p.ref ? "selected" : ""}>${esc(p.name)} · ${esc(tr(p.sub))}</option>`).join("")}</select>
     <button class="linkbtn small" data-a="wa-c-rm" aria-label="Remove">Remove</button></div>`;
 }
-ACTIONS["wa-copy"] = el => { navigator.clipboard?.writeText(el.dataset.v).then(() => toast("Copied"), () => toast("Select the text and copy it")); };
+ACTIONS["wa-copy"] = async el => toast(await copyText(el.dataset.v) ? "Copied" : "Select the text and copy it");
 ACTIONS["wa-c-add"] = () => { const box = document.getElementById("wa-box"), list = document.getElementById("wa-contacts"); list.insertAdjacentHTML("beforeend", waContactRow({}, box._people || [], list.children.length)); };
 ACTIONS["wa-c-rm"] = el => el.closest(".wa-c").remove();
 ACTIONS["wa-c-save"] = async () => {

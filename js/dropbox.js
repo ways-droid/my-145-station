@@ -70,7 +70,7 @@ function dbxAfterConnect(s) {
   let f = null; try { f = sessionStorage.getItem("st-dbx-pick"); sessionStorage.removeItem("st-dbx-pick"); } catch {}
   if (f && s && s.connected && !(s.folders || []).length) setTimeout(() => ACTIONS["dbx-pick"](), 300);
 }
-ACTIONS["dbx-copy"] = el => { navigator.clipboard?.writeText(el.dataset.v).then(() => toast("Adresse copiée"), () => toast("Sélectionnez l'adresse et copiez-la")); };
+ACTIONS["dbx-copy"] = async el => toast(await copyText(el.dataset.v) ? "Address copied" : "Select the address and copy it");
 ACTIONS["dbx-form"] = () => {
   const m = modal(`${mHead("App Dropbox de l'outil")}<form autocomplete="off"><div class="body stack-s"><div class="fields">
     ${field("dx-key", "App key", "", { required: !(DBX && DBX.appSet), cls: "mono", ph: DBX && DBX.appSet ? "inchangée" : "" })}${field("dx-sec", "App secret", "", { type: "password", required: !(DBX && DBX.appSet), ph: DBX && DBX.appSet ? "inchangé" : "" })}</div>

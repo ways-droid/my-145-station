@@ -363,7 +363,7 @@ function mailBox(clientId, build) {
     m.querySelectorAll("[data-ml]").forEach(b => b.onclick = () => { lang = b.dataset.ml; draw(); });
     m.querySelector("#ml-copy").onclick = async () => {
       const txt = (lang === "en" ? "Subject: " : "Objet : ") + val("ml-subj") + "\n\n" + m.querySelector("#ml-body").value;
-      try { await navigator.clipboard.writeText(txt); toast("Copié : collez-le dans votre messagerie"); } catch { m.querySelector("#ml-body").select(); toast("Sélectionnez le texte et copiez-le."); }
+      if (await copyText(txt)) toast("Copied: paste it into your e-mail"); else { m.querySelector("#ml-body").select(); toast("Select the text and copy it."); }
     };
   };
   draw();
