@@ -3,12 +3,24 @@
    Toute personne qui rejoint la station suit la formation station : une liste de points (Paramètres → inductionItems),
    chacun validé par un formateur (pas par la personne elle-même), puis la signature finale du formateur.
    induction/<staffId> = { staffId, items: { "<point>": { at, by (staffId formateur), name } }, signed: { at, by, name } | absent, notes } */
-const IND_DEFAULT = ["Présentation de la station, des bureaux et des contacts", "Sécurité piste : zones, gilets, FOD, circulation côté piste", "Badge aéroport et règles d'accès",
-  "Procédures d'urgence, extincteurs, premiers secours", "Outillage : sortie / retour, étalonnage (MOE 2.6.5)", "Magasin et pièces : réception, quarantaine, envois",
-  "Handover du shift et Tech Log (cet outil)", "AMOS : CRS et documentation", "Véhicules de la station et conduite côté piste", "Déchets et produits dangereux"];
-const indItems = () => { const l = String(settings().inductionItems || "").split("\n").map(x => x.trim()).filter(Boolean); return l.length ? l : IND_DEFAULT; };
+/* points par défaut (en anglais : site 100 % anglais). Les anciens points français déjà validés restent reconnus : IND_OLD. */
+const IND_OLD = {
+  "Station, offices and contacts introduction": "Présentation de la station, des bureaux et des contacts",
+  "Ramp safety: zones, vests, FOD, airside traffic": "Sécurité piste : zones, gilets, FOD, circulation côté piste",
+  "Airport badge and access rules": "Badge aéroport et règles d'accès",
+  "Emergency procedures, fire extinguishers, first aid": "Procédures d'urgence, extincteurs, premiers secours",
+  "Tooling: sign-out / return, calibration (MOE 2.6.5)": "Outillage : sortie / retour, étalonnage (MOE 2.6.5)",
+  "Stores and parts: receiving, quarantine, shipping": "Magasin et pièces : réception, quarantaine, envois",
+  "Shift handover and Tech Log (this tool)": "Handover du shift et Tech Log (cet outil)",
+  "AMOS: CRS and documentation": "AMOS : CRS et documentation",
+  "Station vehicles and airside driving": "Véhicules de la station et conduite côté piste",
+  "Waste and dangerous goods": "Déchets et produits dangereux" };
+const IND_DEFAULT = Object.keys(IND_OLD), IND_NEW = Object.fromEntries(Object.entries(IND_OLD).map(([e, f]) => [f, e]));
+/* liste réglée dans Paramètres : un ancien point par défaut en français s'affiche en anglais */
+const indItems = () => { const l = String(settings().inductionItems || "").split("\n").map(x => x.trim()).filter(Boolean).map(x => IND_NEW[x] || x); return l.length ? l : IND_DEFAULT; };
 const indDoc = pid => S.induction.find(x => x.id === pid);
-const indDone = pid => { const d = indDoc(pid); return indItems().filter(k => d && d.items && d.items[k]).length; };
+const indGet = (d, k) => d && d.items ? d.items[k] || (IND_OLD[k] && d.items[IND_OLD[k]]) || null : null;
+const indDone = pid => { const d = indDoc(pid); return indItems().filter(k => indGet(d, k)).length; };
 const indSigned = pid => !!(indDoc(pid) || {}).signed;
 const indChip = pid => indSigned(pid) ? `<span class="chip sm good">${esc(tr("Formation station faite"))}</span>`
   : `<span class="chip sm ${indDone(pid) ? "warn" : "bad"}">${esc(tr("Formation station"))} ${indDone(pid)}/${indItems().length}</span>`;
@@ -28,10 +40,10 @@ function inductionList() {
 ACTIONS["ind-open"] = el => openInduction(el.dataset.id);
 function openInduction(pid) {
   const p = staff(pid); if (!p) return;
-  const d = indDoc(pid) || {}, items = indItems(), can = indCanTrain(pid), all = items.every(k => d.items && d.items[k]);
+  const d = indDoc(pid) || {}, items = indItems(), can = indCanTrain(pid), all = items.every(k => indGet(d, k));
   const m = modal(`${mHead(esc(tr("Formation station")) + " · " + esc(p.name) + " " + indChip(pid))}<div class="body">
     ${!meStaff() ? `<div class="banner info">${esc(tr("Pour valider, votre compte doit être relié à une fiche Personnel (même e-mail)."))}</div>` : meStaff().id === pid ? `<div class="banner info">${esc(tr("C'est votre formation : un formateur valide chaque point."))}</div>` : ""}
-    <div class="ind-list">${items.map((k, i) => { const x = d.items && d.items[k];
+    <div class="ind-list">${items.map((k, i) => { const x = indGet(d, k);
       return `<div class="ind-row ${x ? "ok" : ""}"><span>${x ? "✔" : "○"} ${esc(k)}</span><span class="small">${x ? `${esc(x.name || "")} · ${fmtDT(x.at)}` : can && !d.signed ? `<button class="btn sm" data-a="ind-ok" data-id="${pid}" data-i="${i}">${esc(tr("Valider"))}</button>` : `<span class="muted">${esc(tr("à faire"))}</span>`}</span></div>`; }).join("")}</div>
     ${d.signed ? `<div class="banner good">✍ ${esc(tr("Formation signée par le formateur"))} ${esc(d.signed.name || "")} · ${fmtDT(d.signed.at)}</div>` : ""}</div>
     <footer><button class="btn" data-close>Fermer</button>${!d.signed && can ? `<button class="btn primary" data-a="ind-sign" data-id="${pid}" ${all ? "" : `disabled title="${esc(tr("Tous les points doivent être validés"))}"`}>✍ ${esc(tr("Signer la formation (formateur)"))}</button>` : ""}</footer>`, "lg");

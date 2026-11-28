@@ -246,5 +246,5 @@ ACTIONS["roster-export"] = async () => {
 WIDGETS.roster_today = { h: 8, t: "Équipes du jour", ic: "🗓", c: "blue", m: "roster", size: "m", d: "Qui est de jour et de nuit aujourd'hui, et les trous de couverture des 7 prochains jours.",
   r() { const d = today(), g = rosterGaps(7), names = sh => onShift(d, sh).sort(staffSort).map(p => esc(p.name)).join(", ") || `<span class="muted">${esc(tr("personne"))}</span>`;
     return `<div class="stack small"><div><b>${esc(tr("Jour"))}</b> · ${names("day")}</div><div><b>${esc(tr("Nuit"))}</b> · ${names("night")}</div>
-      ${g.length ? `<div class="banner warn small">${plural(g.length, "trou")} de couverture dans les 7 jours : ${g.slice(0, 4).map(x => `${fmtDate(x.d)} ${tr(SH_LBL[x.sh])} ${x.t === "I" ? "I (4X-)" : esc(x.t)}`).join(" · ")}${g.length > 4 ? " …" : ""}</div>` : ""}</div>${wLink("roster", "Ouvrir le roster")}`; },
+      ${g.length ? `<div class="banner warn small">${g.length} coverage ${g.length > 1 ? "gaps" : "gap"} in the next 7 days: ${g.slice(0, 4).map(x => `${fmtDate(x.d)} ${tr(SH_LBL[x.sh])} ${x.t === "I" ? "I (4X-)" : esc(x.t)}`).join(" · ")}${g.length > 4 ? " …" : ""}</div>` : ""}</div>${wLink("roster", "Ouvrir le roster")}`; },
   go() { UI.tab.roster = "mois"; } };

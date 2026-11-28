@@ -119,7 +119,7 @@ VIEWS.parametres = {
       ${field("s-f-days", "Jours de travail d'affilée maximum", fatCfg().maxDays, { type: "number", min: 2 })}${field("s-f-nights", "Nuits d'affilée maximum", fatCfg().maxNights, { type: "number", min: 1 })}
       ${field("s-f-7", "Heures maximum sur 7 jours glissants", fatCfg().max7, { type: "number", min: 20 })}
       ${field("s-expd", "Expirations : alerte (jours avant l'échéance)", s.expiryDays || 60, { type: "number", min: 7 })}
-      ${field("s-ind", "Formation station : points à valider (un par ligne)", s.inductionItems || (typeof IND_DEFAULT !== "undefined" ? IND_DEFAULT.join("\n") : ""), { type: "textarea", wide: true })}
+      ${field("s-ind", "Formation station : points à valider (un par ligne)", (typeof indItems === "function" ? indItems().join("\n") : s.inductionItems || ""), { type: "textarea", wide: true })}
       ${field("s-tasks", "Tech Log : tâches pré-encodées (une par ligne)", s.taskPresets || (typeof TASK_PRESETS !== "undefined" ? TASK_PRESETS.join("\n") : ""), { type: "textarea", wide: true })}
     </div>
     <div class="hint">Les tarifs des Charge Sheets se gèrent dans <a href="#produits">Articles et prix</a>.</div>
@@ -339,7 +339,7 @@ ACTIONS["purge-demo"] = () => confirmBox("Supprimer définitivement toutes les d
 const clientLang = id => client(id)?.lang === "en" ? "en" : "fr";
 const MAIL = {
   rappel: {
-    fr: (c, ts, s) => [`Étalonnage de vos outils arrivant à échéance`, `Bonjour${c.contact ? " " + c.contact : ""},\n\nLes outils suivants arrivent à échéance d'étalonnage :\n${ts.map(t => `- ${t.name}${t.brand ? " (" + t.brand + ")" : ""}, n° de série ${t.serial} : échéance le ${fmtDate(t.nextDue)}`).join("\n")}\n\nNous pouvons venir les collecter à votre convenance. Merci de nous indiquer vos disponibilités.\n\nBien cordialement,\n${s.name}${s.phone ? "\n" + s.phone : ""}`],
+    fr: (c, ts, s) => [`Étalonnage de vos outils arrivant à échéance`, `Bonjour${c.contact ? " " + c.contact : ""},\n\nLes outils suivants arrivent à échéance d'étalonnage :\n${ts.map(t => `- ${t.name}${t.brand ? " (" + t.brand + ")" : ""}, n° de série ${t.serial} : échéance le ${fmtDate(t.nextDue)}`).join("\n")}\n\nNous pouvons venir les collecter à votre convenance. Merci de nous indiquer vos disponibilités.\n\nBien cordialement,\n${s.name}${s.phone ? "\n" + s.phone : ""}`],   // i18n-ok: e-mail in the customer's own language (FR customers)
     en: (c, ts, s) => [`Calibration of your tools falling due`, `Dear ${c.contact || "Sir or Madam"},\n\nThe following tools are due for calibration:\n${ts.map(t => `- ${t.name}${t.brand ? " (" + t.brand + ")" : ""}, serial number ${t.serial}: due on ${fmtDate(t.nextDue)}`).join("\n")}\n\nWe would be happy to collect them at a time that suits you. Please let us know your availability.\n\nKind regards,\n${s.name}${s.phone ? "\n" + s.phone : ""}`]
   }
 };

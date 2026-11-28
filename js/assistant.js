@@ -110,7 +110,7 @@ async function aiDbxAnswer(yes) {
   if (typeof DBX !== "undefined" && DBX) DBX.newCount = 0;
   aiDbxNotify();
   API.call("POST", "dropbox/new-ack", { upTo, analyze: yes }).catch(() => {});
-  if (yes) aiAsk(`Nouveaux fichiers dans Dropbox, à analyser :\n${ev.map(e => "- " + e.path).join("\n")}\nLis-les, dis-moi ce que c'est et propose quoi en faire.`);
+  if (yes) aiAsk(`New files in Dropbox to analyse:\n${ev.map(e => "- " + e.path).join("\n")}\nRead them, tell me what they are and suggest what to do with them.`);
   else aiRender();
 }
 async function aiToggle(open) {

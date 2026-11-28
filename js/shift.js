@@ -779,7 +779,7 @@ async function fr24Run(id, quiet, create = !quiet) {
   FR24ERR = (r.errors || []).join(" · ");
   let fidsN = "";
   try { fidsN = await fidsRun(id, vs); } catch (e) { fidsN = e.message; }   // le FIDS ne bloque jamais Flightradar24
-  if (!quiet) toast(FR24ERR ? tr(FR24ERR) : `Flightradar24 : ${found} avion${found > 1 ? "s" : ""} sur ${vs.length} avec un vol récent${filled ? `, heures connues pour ${filled}` : ""}.` + (added.length ? " " + tr("Ajouté(s) au shift, en vol vers la station") + " : " + added.join(", ") : fleet.length ? " " + tr("Avions suivis vérifiés") + " : " + fleet.length + ", " + tr("aucun en route vers la station ni posé.") : "") + (typeof fidsN === "number" ? ` FIDS TLV : ${fidsN} ${fidsN > 1 ? "flights found" : "flight found"}.` : fidsN ? ` FIDS TLV : ${tr(fidsN)}.` : ""));
+  if (!quiet) toast(FR24ERR ? tr(FR24ERR) : `Flightradar24: ${found} of ${vs.length} aircraft with a recent flight${filled ? `, times known for ${filled}` : ""}.` + (added.length ? " Added to the shift, flying to the station: " + added.join(", ") + "." : fleet.length ? ` Tracked aircraft checked: ${fleet.length}, none inbound or on the ground at the station.` : "") + (typeof fidsN === "number" ? ` FIDS ${stationIata() || "TLV"}: ${fidsN} ${fidsN === 1 ? "flight" : "flights"} found.` : fidsN ? ` FIDS ${stationIata() || "TLV"}: ${tr(fidsN)}.` : ""));
   if (quiet && FR24ERR) render(true);
 }
 let FR24ERR = "";

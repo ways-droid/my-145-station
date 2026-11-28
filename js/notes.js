@@ -155,7 +155,7 @@ ACTIONS["note-form"] = el => {
   if (teamBox) teamBox.onchange = () => { confirmShare = false; warn.hidden = !teamBox.checked; warn.innerHTML = teamBox.checked ? "<b>Cette note deviendra une note d'équipe</b> : toute l'équipe pourra la lire et la modifier, avec ses pièces jointes. Cliquez sur « Confirmer le partage » pour valider." : ""; if (saveBtn) saveBtn.textContent = teamBox.checked && !isNew ? "Confirmer le partage" : "Enregistrer"; };
   const del = m.querySelector("#nt-del");
   if (del) del.onclick = async () => {
-    if (!confirmDel) { confirmDel = true; del.textContent = "Confirmer la suppression"; del.classList.add("danger-bg"); del.style.color = "#fff"; warn.hidden = false; warn.innerHTML = `Supprimer définitivement cette note${n.team ? " d'équipe (pour toute l'équipe)" : ""} ?`; return; }
+    if (!confirmDel) { confirmDel = true; del.textContent = "Confirmer la suppression"; del.classList.add("danger-bg"); del.style.color = "#fff"; warn.hidden = false; warn.innerHTML = `Delete this ${n.team ? "team note (for the whole team)" : "note"} permanently?`; return; }
     await remove("notes", n0.id); closeModal(); toast("Note supprimée");
   };
   form.onsubmit = async e => {

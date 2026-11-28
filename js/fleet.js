@@ -131,7 +131,7 @@ function fleetVehiclesAll() {
   };
   rows.sort(sorters[f.sort] || sorters.prio);
   const toolbar = `<div class="panel pad vtool">
-    <input type="search" id="q" class="fsearch" placeholder="Plaque, identifiant, modèle, utilisateur, VIN…" value="${esc(UI.q)}" aria-label="Rechercher un véhicule">
+    <input type="search" id="q" class="fsearch" placeholder="Plate, ID, model, user, VIN…" value="${esc(UI.q)}" aria-label="Rechercher un véhicule">
     <div class="fpills">${VST.map(([k, l, c]) => `<button class="fpill c-${c} ${f.st.includes(k) ? "on" : ""}" data-a="veh-f" data-st="${k}" aria-pressed="${f.st.includes(k)}">${l}<span class="n">${base.filter(v => stKey(v) === k).length}</span></button>`).join("")}
       ${f.st.length || q ? `<button class="linkbtn" data-a="veh-f" data-reset="1">Effacer</button>` : ""}</div>
     <div class="row-g"><select class="fsel" id="vf-sort" aria-label="Trier">${[["prio", "Tri : urgence d'abord"], ["echeance", "Tri : prochaine échéance"], ["id", "Tri : identifiant"], ["plate", "Tri : plaque"], ["km", "Tri : kilométrage"], ["cout", "Tri : coûts " + yr]].map(([k, l]) => `<option value="${k}" ${f.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -475,7 +475,7 @@ ACTIONS["fault-del"] = el => {
   const f = S.faults.find(x => x.id === el.dataset.id); if (!f) return;
   const fixed = f.status === "reparee";
   confirmBox(fixed ? `Supprimer cette panne réparée de <b>${esc(vehLabel(f.vehicleId))}</b> ? Elle disparaîtra de la liste des pannes et de la fiche du véhicule.`
-    : `<b>Cette panne n'a pas été réparée</b> (statut : ${esc(FAULT_ST[f.status]?.[0] || f.status || "—")}).<br>Voulez-vous vraiment la supprimer sans réparation ? Elle disparaîtra de la liste des pannes et de la fiche de <b>${esc(vehLabel(f.vehicleId))}</b>. Si elle a simplement été réglée, préférez le statut « Réparée ».`,
+    : `<b>This fault has not been repaired</b> (status: ${esc(tr(FAULT_ST[f.status]?.[0] || f.status || "—"))}).<br>Do you really want to delete it without a repair? It will disappear from the fault list and from the sheet of <b>${esc(vehLabel(f.vehicleId))}</b>. If it was simply fixed, use the "Repaired" status instead.`,
     async () => { await remove("faults", f.id); closeModal(); toast("Panne supprimée"); }, fixed ? "Supprimer" : "Supprimer sans réparation");
 };
 
