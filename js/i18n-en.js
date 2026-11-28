@@ -1399,3 +1399,5 @@ Object.assign(EN, { "Impossible d'écrire config.php (droits du dossier).": "Can
   "Identifiant du compte WhatsApp Business (WABA ID) manquant.": "WhatsApp Business account ID (WABA ID) missing.", "Ce n'est pas un fichier.": "This is not a file." });
 rule(/^Format invalide pour (.+)$/, "Invalid format for $1"); rule(/^OneDrive : connexion refusée par Microsoft \((.+)\)\.?$/, "OneDrive: connection refused by Microsoft ($1)");
 rule(/^Notion : page introuvable ou non partagée avec l'intégration(.*)$/, "Notion: page not found or not shared with the integration$1");
+/* ---- 2026-11-28 : derniers textes sans traduction ---- */
+Object.assign(EN, { "Rôle inconnu.": "Unknown role.", "Code maître incorrect.": "Incorrect master code." });

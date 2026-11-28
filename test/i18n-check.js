@@ -1,0 +1,69 @@
+"use strict";
+/* The site is English only, but the code is written in French and translated on screen (js/i18n.js + js/i18n-en.js).
+   This check finds French texts in the JS that have no English translation (they would show in French).
+   Usage: node test/i18n-check.js   → exit 1 if a French text is untranslated. */
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const root = path.join(__dirname, "..");
+const ctx = { window: {}, document: { documentElement: {}, body: { classList: { contains: () => false } }, querySelector: () => null }, MutationObserver: class { observe() {} }, NodeFilter: {}, localStorage: { getItem: () => null, setItem() {} }, console };
+ctx.window = ctx; vm.createContext(ctx);
+vm.runInContext("let UI_LANG='en', LANG='en';", ctx);
+for (const f of ["js/i18n.js", "js/i18n-en.js"]) vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), ctx, { filename: f });
+const tr = s => vm.runInContext("tr", ctx)(s, "en");
+/* French: accented letter, or at least two common French words */
+const FR_W = /\b(le|la|les|des|du|une?|et|est|pour|dans|sur|aux?|avec|pas|ou|ce|cette|qui|que|sont|vous|nous|votre|aucune?|avion|avions|heures?|jour|jours)\b/gi;
+const isFr = s => /[éèêàùçôîûœ]/i.test(s) || (s.match(FR_W) || []).length >= 2;
+/* strip comments (keeps strings) */
+function strings(src) {
+  const out = []; let i = 0; const n = src.length;
+  while (i < n) {
+    const c = src[i], d = src[i + 1];
+    if (c === "/" && d === "/") { while (i < n && src[i] !== "\n") i++; continue; }
+    if (c === "/" && d === "*") { i = src.indexOf("*/", i + 2); if (i < 0) break; i += 2; continue; }
+    if (c === "/" && /[(,=:[!&|?{};]\s*$/.test(src.slice(Math.max(0, i - 3), i))) {   // regex literal: skipped
+      let j = i + 1, cls = false; while (j < n && src[j] !== "\n") { if (src[j] === "\\") { j += 2; continue; } if (src[j] === "[") cls = true; else if (src[j] === "]") cls = false; else if (src[j] === "/" && !cls) break; j++; }
+      i = j + 1; continue; }
+    if (c === '"' || c === "'") { let j = i + 1, s = ""; while (j < n && src[j] !== c && src[j] !== "\n") { if (src[j] === "\\") { s += src[j + 1]; j += 2; continue; } s += src[j++]; } out.push(s); i = j + 1; continue; }
+    if (c === "`") { let j = i + 1, s = "", depth = 0;   // template: keep the literal parts, ${…} becomes a gap
+      while (j < n) { if (src[j] === "\\") { s += src[j + 1]; j += 2; continue; } if (src[j] === "$" && src[j + 1] === "{") { out.push(s); s = ""; depth = 1; j += 2; while (j < n && depth) { if (src[j] === "{") depth++; else if (src[j] === "}") depth--; j++; } continue; } if (src[j] === "`") break; s += src[j++]; }
+      out.push(s); i = j + 1; continue; }
+    i++;
+  }
+  return out;
+}
+/* a piece of a longer sentence (text + value + text) is covered when it is part of a dictionary entry or a rule */
+const norm = x => x.toLowerCase().replace(/\\/g, "").replace(/\s+/g, " ");
+const KNOWN = norm(Object.keys(vm.runInContext("EN", ctx)).join("\n") + "\n" + vm.runInContext("[...I18N_RULES, ...I18N_LATE]", ctx).map(r => r[0].source).join("\n"));
+const covered = t => KNOWN.includes(norm(t));
+const SKIP = new Set(["i18n.js", "i18n-en.js"]);
+const miss = new Map();
+for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".js") && !SKIP.has(f))) {
+  /* a line ending with « // i18n-ok: reason » is French on purpose (e.g. an e-mail in a French customer's language) */
+  const src = fs.readFileSync(path.join(root, "js", f), "utf8").split("\n").filter(l => !/\/\/ i18n-ok\b/.test(l)).join("\n");
+  for (let s of strings(src)) {
+    /* HTML fragments: check each text between tags */
+    const parts = [];
+    for (const m of s.matchAll(/(?:title|placeholder|aria-label)="([^"]*)"/g)) parts.push(m[1]);
+    for (const t of s.replace(/[\w-]+="[^"]*"/g, "").split(/[<>]/)) if (!/="|^\s*[\w-]+=/.test(t)) parts.push(t);
+    for (let t of parts) { t = t.replace(/&[a-z]+;/g, " ").replace(/^[\s"'»«:;,.()]+|[\s"'«»:(]+$/g, "").trim(); if (t.length < 3 || !isFr(t)) continue;
+      if (tr(t) !== t || covered(t)) continue;
+      const k = f + ": " + t; miss.set(k, (miss.get(k) || 0) + 1); }
+  }
+}
+/* API error messages (shown to the user): deny('…') and fail(code, '…') with a plain text */
+for (const f of fs.readdirSync(path.join(root, "api")).filter(f => f.endsWith(".php"))) {
+  const src = fs.readFileSync(path.join(root, "api", f), "utf8").split("\n").filter(l => !/\/\/ i18n-ok\b/.test(l)).join("\n");
+  for (const m of src.matchAll(/\b(?:deny|fail)\(\s*(?:\d+\s*,\s*)?(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\$]|\\.)*)")\s*[),]/g)) {
+    const t = (m[1] ?? m[2]).replace(/\\(['"\\])/g, "$1").trim();
+    if (t.length < 3 || !isFr(t) || tr(t) !== t) continue;
+    miss.set(f + ": " + t, 1);
+  }
+}
+/* composed texts: a symbol in front, several sentences in one system message */
+for (const [fr, en] of [["○ Badge aéroport et règles d'accès", "○ Airport badge and access rules"],
+  ["Aucun message. Aucun message.", "No messages. No messages."]]) {
+  if (tr(fr) !== en) miss.set(`tr("${fr}") = "${tr(fr)}", expected "${en}"`, 1);
+}
+const list = [...miss.keys()];
+if (list.length) console.log(list.join("\n"));
+console.log(`${list.length} untranslated French text(s)`);
+process.exit(list.length ? 1 : 0);

@@ -25,12 +25,16 @@ function trCore(core) {
     const parts = core.split(" · ").map(p => { const x = trCore(p); if (x != null && x !== p) hit = true; return x ?? p; });
     if (hit) return parts.join(" · ");
   }
-  return trSeg(core);
+  const r = trSeg(core); if (r != null) return r;
+  /* message fait de plusieurs phrases (ex. un message système composé) : traduit phrase par phrase */
+  const ss = core.split(/(?<=[.!?])\s+(?=[A-ZÀ-Ý«])/);
+  if (ss.length > 1) { let hit = false; const out = ss.map(p => { const x = trCore(p); if (x != null && x !== p) hit = true; return x ?? p; }); if (hit) return out.join(" "); }
+  return null;
 }
 function tr(s, lang = LANG) {
   if (lang !== "en" || s == null) return s;
   s = String(s);
-  const m = s.match(/^(\s*(?:· )?)([\s\S]*?)((?: ·)?\s*)$/), core = m[2];
+  const m = s.match(/^(\s*(?:[·○✔✍★•⚠✦] )?)([\s\S]*?)((?: ·)?\s*)$/), core = m[2];
   if (!core || !/[A-Za-zÀ-ÿ]/.test(core)) return s;
   const r = trCore(core);
   if (r == null) { if (window.__i18nAll || /[éèêàùçôîû]|\b(le|la|les|des|du|une?|et|est|pour|dans|sur|au|aux)\b/i.test(core)) I18N_MISS.add(core); return s; }
