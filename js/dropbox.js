@@ -41,15 +41,15 @@ async function loadDbx() {
   const box = document.getElementById("dbx-box"); if (!box) return;
   const s = await dbxRefresh();
   if (!s) { box.innerHTML = `<div class="err">${esc(tr("Le serveur ne répond pas."))}</div>`; return; }
-  const redir = `<div class="row-g"><code class="mono small" style="user-select:all;word-break:break-all">${esc(s.redirectUri || "")}</code><button class="btn sm" data-a="dbx-copy" data-v="${esc(s.redirectUri || "")}">Copier</button></div>`;
+  const redir = `<div class="row-g"><code class="mono small" style="user-select:all;word-break:break-all">${esc(s.redirectUri || "")}</code><button class="btn sm" data-a="dbx-copy" data-v="${esc(s.redirectUri || "")}">Copy</button></div>`;
   if (!s.connected) {
     box.innerHTML = `<div class="stack-s"><div>Reliez le compte Dropbox de l'entreprise : documents consultables dans Administration, documents des véhicules copiés automatiquement dans leur dossier, et Muninn peut y chercher. Les identifiants restent sur le serveur.</div>
       <ol class="small stack-s" style="margin:0;padding-left:18px">
-        <li>Connecté au compte Dropbox de l'entreprise, ouvrez <b>dropbox.com/developers/apps</b> → <b>Create app</b> → <b>Scoped access</b> → <b>Full Dropbox</b> → nom « my-145-station ».</li>
-        <li>Onglet <b>Permissions</b> : cochez <span class="mono">account_info.read</span>, <span class="mono">files.metadata.read</span>, <span class="mono">files.content.read</span>, <span class="mono">files.content.write</span>, puis <b>Submit</b>.</li>
-        <li>Onglet <b>Settings</b> → <b>Redirect URIs</b> : ajoutez exactement cette adresse :${redir}</li>
-        <li>Toujours dans <b>Settings</b>, copiez l'<b>App key</b> et l'<b>App secret</b> (« Show ») et collez-les ici.</li>
-        <li>Cliquez sur « Connecter Dropbox » et acceptez dans la fenêtre Dropbox.</li></ol>
+        <li>Signed in to the company Dropbox account, open <b>dropbox.com/developers/apps</b> → <b>Create app</b> → <b>Scoped access</b> → <b>Full Dropbox</b> → name "my-145-station".</li>
+        <li><b>Permissions</b> tab: tick <span class="mono">account_info.read</span>, <span class="mono">files.metadata.read</span>, <span class="mono">files.content.read</span>, <span class="mono">files.content.write</span>, then <b>Submit</b>.</li>
+        <li><b>Settings</b> tab → <b>Redirect URIs</b>: add exactly this address:${redir}</li>
+        <li>Still in <b>Settings</b>, copy the <b>App key</b> and the <b>App secret</b> ("Show") and paste them here.</li>
+        <li>Click "Connect Dropbox" and accept in the Dropbox window.</li></ol>
       ${s.error ? `<div class="banner warn">${esc(s.error)}</div>` : ""}
       <div class="row-g wrap"><button class="btn ${s.appSet ? "" : "primary"}" data-a="dbx-form">${s.appSet ? "Modifier la clé et le secret" : "Saisir la clé et le secret de l'app"}</button>${s.appSet ? `<button class="btn primary" data-a="dbx-connect">Connecter Dropbox</button>` : ""}</div></div>`;
     return;
