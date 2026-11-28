@@ -79,6 +79,10 @@ function wa_number_of($uid) {
     foreach (wa_contacts() as $c) {
         if (($c['kind'] ?? '') === 'user' && ($c['ref'] ?? '') === $uid) return $c['num'];
     }
+    /* sinon : numéro de la fiche Staff (identité staff:<id>, ou fiche avec le même e-mail que le compte) */
+    if (str_starts_with($uid, 'staff:')) { $p = coll_docs('staff')[substr($uid, 6)] ?? null; return is_array($p) ? (wa_staff_nums($p)[0] ?? '') : ''; }
+    $st = db()->prepare('SELECT email FROM ways_users WHERE id = ?'); $st->execute([$uid]); $em = mb_strtolower(trim((string) $st->fetchColumn()));
+    if ($em !== '') foreach (coll_docs('staff') as $p) if (is_array($p) && mb_strtolower(trim((string) ($p['email'] ?? ''))) === $em && ($n = wa_staff_nums($p)[0] ?? '') !== '') return $n;
     return '';
 }
 function wa_upload_media($bytes, $mime, $name) {
@@ -98,7 +102,7 @@ function wa_send_file_to_me($who, $in) {
     if (!wa_configured()) return ['error' => "WhatsApp n'est pas relié à l'outil."];
     if (function_exists('sbx_id') && sbx_id()) return ['error' => 'Environnement de test : envoi WhatsApp désactivé.'];
     $uid = (string) ($who['user']['id'] ?? ''); $num = wa_number_of($uid);
-    if ($num === '') return ['error' => "Je ne connais pas ton numéro WhatsApp : un administrateur doit l'ajouter dans Paramètres → WhatsApp de l'équipe (« Qui peut écrire à Muninn »)."];
+    if ($num === '') return ['error' => "I don't know your WhatsApp number: add it to your Staff record (Phone)."];
     $last = (int) wak('wa_in:' . $num, '0');
     if (time() - $last > 86000) return ['error' => "WhatsApp n'autorise l'envoi d'un fichier que dans les 24 h qui suivent ton dernier message au numéro de la station Envoie-moi d'abord un message sur WhatsApp (par ex. « envoie-moi … »), puis je pourrai te l'envoyer."];
     $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? '')); $path = trim((string) ($in['dropboxPath'] ?? ''));
@@ -147,6 +151,12 @@ function wa_team_targets() {
         if (!$n || isset($seen[$c['num']])) continue; $seen[$c['num']] = 1;
         $out[] = ['name' => $n, 'num' => $c['num'], 'kind' => $c['kind'], 'ref' => (string) $c['ref']];
     }
+    /* + toute personne de Staff avec un numéro */
+    foreach (coll_docs('staff') as $sid => $p) {
+        if (!is_array($p) || ($p['active'] ?? true) === false || empty($p['name'])) continue;
+        $num = wa_staff_nums($p)[0] ?? ''; if ($num === '' || isset($seen[$num])) continue; $seen[$num] = 1;
+        $out[] = ['name' => (string) $p['name'], 'num' => $num, 'kind' => 'staff', 'ref' => (string) $sid];
+    }
     return $out;
 }
 function wa_find_target($q) {
@@ -194,6 +204,19 @@ function wa_tpl_check() {
 
 /* ---------- qui écrit ? ---------- */
 function wa_contacts() { return array_values(array_filter((array) (json_decode(wak('wa_contacts', '[]'), true) ?: []), fn($c) => !empty($c['num']))); }
+/* qui écrit ? 1) liste manuelle de Paramètres (prioritaire), 2) toute personne de Staff dont un numéro correspond :
+   avec son compte utilisateur (même e-mail, actif) → ses droits ; sans compte → droits « terrain » (les plus bas),
+   sous une identité propre « staff:<id> » (fil Muninn à elle). Une fiche « ne fait plus partie de la station » (active = false) est ignorée. */
+function wa_user_by_email($email) {
+    $email = mb_strtolower(trim((string) $email)); if ($email === '') return null;
+    $st = db()->prepare('SELECT * FROM ways_users WHERE LOWER(email) = ? AND active = 1'); $st->execute([$email]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+function wa_staff_nums(array $p) {
+    $out = [];
+    foreach (['phone', 'phone2', 'mobile', 'whatsapp'] as $k) foreach (preg_split('/[\/,;]+/', (string) ($p[$k] ?? '')) as $x) { $n = wa_norm($x); if ($n !== '') $out[] = $n; }
+    return array_unique($out);
+}
 function wa_identify($num) {
     foreach (wa_contacts() as $c) if ($c['num'] === $num) {
         if (($c['kind'] ?? '') === 'user') {
@@ -201,6 +224,14 @@ function wa_identify($num) {
             if ($u = $st->fetch(PDO::FETCH_ASSOC)) return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']];
             return null;   // compte désactivé
         }
+    }
+    foreach (coll_docs('staff') as $sid => $p) {
+        if (!is_array($p) || ($p['active'] ?? true) === false) continue;
+        if (!in_array($num, wa_staff_nums($p), true)) continue;
+        $name = (string) ($p['name'] ?? 'Staff');
+        if ($u = wa_user_by_email($p['email'] ?? '')) return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']];
+        $u = ['id' => 'staff:' . $sid, 'name' => $name, 'email' => (string) ($p['email'] ?? ''), 'role' => 'terrain'];
+        return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'staff:' . $name], 'role' => 'terrain', 'name' => $name];
     }
     return null;
 }
@@ -263,30 +294,30 @@ function wa_handle($m) {
     if (!$p) { wa_unknown($num, $m); return; }
     /* garde-fou : pas plus de WA_RATE messages en 10 minutes par personne */
     $rk = 'wa_rate:' . $num; $r = json_decode(wak($rk, '[]'), true) ?: []; $r = array_values(array_filter($r, fn($x) => $x > time() - 600)); $r[] = time(); kv_set($rk, json_encode($r));
-    if (count($r) > WA_RATE) { if (count($r) === WA_RATE + 1) wa_send_text($num, "Je reçois beaucoup de messages : je fais une pause de quelques minutes."); return; }
+    if (count($r) > WA_RATE) { if (count($r) === WA_RATE + 1) wa_send_text($num, "I am receiving a lot of messages: taking a few minutes' break."); return; }
     $text = ''; $files = [];
     if ($type === 'text') $text = (string) ($m['text']['body'] ?? '');
     elseif (in_array($type, ['image', 'document', 'video', 'sticker'], true)) {
         $med = $m[$type] ?? []; $text = (string) ($med['caption'] ?? '');
-        if ($type === 'image' || $type === 'document') { try { $files[] = wa_media($med, $type); } catch (Throwable $e) { wa_send_text($num, "Je n'ai pas pu récupérer ton fichier (" . $e->getMessage() . "). Réessaie ou dépose-le dans l'outil."); return; } }
-        else { wa_send_text($num, "Je ne sais pas lire ce type de fichier. Envoie plutôt une photo ou un PDF."); return; }
-    } elseif ($type === 'audio') { wa_send_text($num, "Je ne peux pas écouter les messages vocaux : écris-moi ta demande 🙂"); return; }
-    elseif ($type === 'location') { $l = $m['location'] ?? []; $text = 'Position partagée : ' . ($l['name'] ?? '') . ' ' . ($l['address'] ?? '') . ' (' . ($l['latitude'] ?? '') . ', ' . ($l['longitude'] ?? '') . ')'; }
+        if ($type === 'image' || $type === 'document') { try { $files[] = wa_media($med, $type); } catch (Throwable $e) { wa_send_text($num, "I could not get your file (" . $e->getMessage() . "). Try again or drop it in the tool."); return; } }
+        else { wa_send_text($num, "I cannot read this type of file. Please send a photo or a PDF instead."); return; }
+    } elseif ($type === 'audio') { wa_send_text($num, "I cannot listen to voice messages: please type your request 🙂"); return; }
+    elseif ($type === 'location') { $l = $m['location'] ?? []; $text = 'Shared location: ' . ($l['name'] ?? '') . ' ' . ($l['address'] ?? '') . ' (' . ($l['latitude'] ?? '') . ', ' . ($l['longitude'] ?? '') . ')'; }
     elseif ($type === 'interactive' || $type === 'button') $text = (string) ($m['button']['text'] ?? $m['interactive']['button_reply']['title'] ?? $m['interactive']['list_reply']['title'] ?? '');
     else return;   // réactions, etc.
     if (trim($text) === '' && !$files) return;
-    if (!function_exists('ai_say_core') || aik('ai_key') === '') { wa_send_text($num, "Muninn n'est pas disponible pour le moment."); return; }
+    if (!function_exists('ai_say_core') || aik('ai_key') === '') { wa_send_text($num, "Muninn is not available right now."); return; }
     wa_typing($m['id']);
     $GLOBALS['LOG_WHO'] = 'user:' . $p['name'] . ' (WhatsApp)'; $GLOBALS['AI_VIA'] = 'whatsapp';
     ai_tables();
     try {
         $res = ai_say_core($p['who'], $p['role'], ['text' => $text, 'files' => $files], 'whatsapp');
         for ($i = 0; !empty($res['more']) && $i < 6; $i++) { wa_typing($m['id']); $res = ai_say_core($p['who'], $p['role'], ['resume' => true], 'whatsapp'); }
-    } catch (Throwable $e) { wa_send_text($num, "Désolé, je n'ai pas pu traiter ta demande : " . mb_substr($e->getMessage(), 0, 200)); return; }
+    } catch (Throwable $e) { wa_send_text($num, "Sorry, I could not process your request: " . mb_substr($e->getMessage(), 0, 200)); return; }
     $reply = (string) ($res['reply'] ?? '');
     $acts = (array) ($res['actions'] ?? []);
     $done = array_filter($acts, fn($a) => in_array($a['op'] ?? '', ['create', 'update', 'deleted'], true));
-    if ($done) $reply .= "\n\n_" . count($done) . ' modification' . (count($done) > 1 ? 's' : '') . " dans l'outil (annulable" . (count($done) > 1 ? 's' : '') . " depuis le panneau Muninn)._";
+    if ($done) $reply .= "\n\n_" . count($done) . ' change' . (count($done) > 1 ? 's' : '') . " in the tool (can be undone from the Muninn panel)._";
     wa_send_text($num, $reply !== '' ? $reply : 'OK');
 }
 function wa_media($med, $type) {

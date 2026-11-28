@@ -45,9 +45,9 @@ async function loadWa() {
     <details><summary class="small">Meta procedure (reminder)</summary>${steps}</details>
 
     <h4 class="np" style="margin-top:6px">Who can write to Muninn</h4>
-    <div class="small muted">Link each team member's number to their account (Muninn answers with their rights, and the conversation appears in their Muninn panel).</div>
+    <div class="small muted"><b>Everyone in Staff</b> can write to Muninn from the phone number in their Staff record: Muninn answers with the rights of their user account (same e-mail), or with field rights if they have no account. Someone who left the station is ignored. Below: extra numbers only (e.g. a second phone), linked to a user account.</div>
     <div id="wa-contacts" class="stack-s">${(s.contacts || []).map((c, i) => waContactRow(c, people, i)).join("")}</div>
-    <div class="row-g"><button class="btn sm" data-a="wa-c-add">Add a number</button><button class="btn sm primary" data-a="wa-c-save">Save the list</button></div>
+    <div class="row-g"><button class="btn sm" data-a="wa-c-add">Add an extra number</button><button class="btn sm primary" data-a="wa-c-save">Save the list</button></div>
 
     <h4 class="np" style="margin-top:6px">Messages to the team (via Muninn)</h4>
     <div class="small">You can ask Muninn to send a WhatsApp message to a team member ("tell Marc that…"); it shows the text and waits for a "yes" before sending. WhatsApp only accepts free text if the person wrote to the station number in the last 24 hours; otherwise a Meta-approved message template is needed.</div>
