@@ -291,6 +291,20 @@ pkill -f "127.0.0.1:8773" || true
 (php -S 127.0.0.1:8773 "$D/fr24-mock.php" >/dev/null 2>&1 &); sleep 0.5
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["fr24_base","http://127.0.0.1:8773/api"]);' $T/t.db
 ok "FR24 non configuré : saisie manuelle" "$(curl -s -H "$HT" -X POST -d '{"regs":["9H-ABC"]}' $U/fr24/track)" 'saisissez les heures'
+# ADS-B Exchange (RapidAPI) : position en direct, seul ou en complément de FR24
+pkill -f "127.0.0.1:8777" || true
+(php -S 127.0.0.1:8777 "$D/adsbx-mock.php" >/dev/null 2>&1 &); sleep 0.5
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["adsbx_base","http://127.0.0.1:8777"]);' $T/t.db
+ok "ADSBx : clé réservée aux admins" "$(curl -s -H "$B" -X POST -d '{"key":"adsbx-good-000000000"}' $U/adsbx/config)" 'administrateurs'
+curl -s -H "$A" -X POST -d '{"key":"adsbx-wrong-key-0000"}' $U/adsbx/config >/dev/null
+ok "ADSBx : mauvaise clé expliquée" "$(curl -s -H "$A" -X POST -d '{}' $U/adsbx/test)" 'key refused'
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["adsbx_key","adsbx-good"]);' $T/t.db
+ok "ADSBx : test OK" "$(curl -s -H "$A" -X POST -d '{}' $U/adsbx/test)" '"ok":true'
+no "ADSBx : clé jamais renvoyée" "$(curl -s -H "$A" $U/adsbx/status)" 'adsbx-good'
+ok "ADSBx seul : le bouton de suivi est disponible" "$(curl -s -H "$HT" $U/fr24/status)" '"configured":true,"fr24":false,"adsbx":true'
+R=$(curl -s -H "$HT" -X POST -d '{"regs":["OO-NOP","4x-eka","9H-XXX"],"station":"TLV"}' $U/fr24/track)
+ok "ADSBx seul : au sol à la station" "$R" '"OO-NOP":{"live":{"flight":"MT201","from":"","to":"","eta":"","alt":0,"gspeed":3,"type":"B763","ground":true,"src":"ADSBx"'
+ok "ADSBx seul : en vol, distance" "$R" '"4X-EKA":{"live":{"flight":"ELY028".*"alt":18000.*"dist":10[0-9]'; ok "ADSBx seul : pas vu" "$R" '"9H-XXX":\[\]'
 ok "FR24 : clé réservée aux admins" "$(curl -s -H "$B" -X POST -d '{"key":"fr24-good"}' $U/fr24/config)" 'administrateurs'
 curl -s -H "$A" -X POST -d '{"key":"fr24-bad-key"}' $U/fr24/config >/dev/null
 ok "FR24 : mauvaise clé expliquée" "$(curl -s -H "$A" -X POST -d '{}' $U/fr24/test)" 'clé API refusée'
@@ -298,7 +312,7 @@ curl -s -H "$A" -X POST -d '{"key":"fr24-good"}' $U/fr24/config >/dev/null
 ok "FR24 : test OK" "$(curl -s -H "$A" -X POST -d '{}' $U/fr24/test)" '"ok":true'
 no "FR24 : clé jamais renvoyée" "$(curl -s -H "$A" $U/fr24/status)" 'fr24-good'
 R=$(curl -s -H "$HT" -X POST -d '{"regs":["9h-abc","4X-ICA","OO-NOP"]}' $U/fr24/track)
-ok "FR24 : avion en vol avec ETA" "$R" '"eta":"2026-11-19T14:35:00Z"'; ok "FR24 : vol terminé" "$R" '"landed":"2026-11-19T10:02:00Z"'; ok "FR24 : avion sans vol" "$R" '"OO-NOP":\[\]'
+ok "FR24 : avion en vol avec ETA" "$R" '"eta":"2026-11-19T14:35:00Z"'; ok "FR24 : vol terminé" "$R" '"landed":"2026-11-19T10:02:00Z"'; ok "FR24 : avion sans vol (pas de « last »), ADSBx donne la position" "$R" '"OO-NOP":{"live":{[^}]*"src":"ADSBx"[^}]*}}'
 ok "FR24 : arrivée à la station" "$R" '"arr":{"at":"2026-11-19T10:02:00Z"'
 R=$(curl -s -H "$HT" -X POST -d '{"regs":["9H-DEP"],"station":"TLV"}' $U/fr24/track); ok "FR24 : arrivée et départ à la station" "$R" '"dep":{"at":"2026-11-19T08:05:00Z"'
 curl -s -H "$A" -X POST -d '{"key":"fr24-sandbox"}' $U/fr24/config >/dev/null
@@ -320,7 +334,7 @@ R=$(curl -s -H "$B" -X POST -d '{"reg":"4x-ica"}' $U/fr24/aircraft); ok "donnée
 ok "données avion : FR24 en complément" "$(curl -s -H "$B" -X POST -d '{"reg":"9H-DEP"}' $U/fr24/aircraft)" '"sources":\["Flightradar24"\]'
 ok "données avion : inconnu" "$(curl -s -H "$B" -X POST -d '{"reg":"OO-ZZZ"}' $U/fr24/aircraft)" '"found":false'
 R=$(curl -s -H "$A" -X POST -d '{"reg":"4X-ICA"}' $U/fr24/diag); ok "FR24 : diagnostic" "$R" '"endpoint":"flight-summary/full","params"'; no "FR24 : diagnostic sans la clé" "$R" 'fr24-good'
-pkill -f "127.0.0.1:8773" || true
+pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8777" || true
 echo "> météo du briefing"
 pkill -f "127.0.0.1:8776" || true
 (php -S 127.0.0.1:8776 "$D/wx-mock.php" >/dev/null 2>&1 &); sleep 0.5
