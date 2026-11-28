@@ -19,7 +19,7 @@ async function loadWa() {
   const steps = `<ol class="small stack-s" style="margin:0;padding-left:18px">
       <li>On <b>developers.facebook.com</b> → My Apps → <b>Create app</b>, use case "Connect with customers through WhatsApp", linked to the organisation's Meta Business portfolio.</li>
       <li>WhatsApp → <b>API Setup</b> → <b>Add phone number</b>: the dedicated SIM's number (never used on WhatsApp), display name of the organisation, code received by SMS (put the SIM in a phone for the verification).</li>
-      <li>Note the <b>Phone number ID</b> and the <b>WhatsApp Business Account ID</b> (Business settings → WhatsApp accounts: the asset ID, not the "Messaging Account ID").</li>
+      <li>Note the <b>Phone number ID</b> and the <b>WhatsApp Business Account ID</b> (in the app: WhatsApp → Configuration de la production / Production setup, the "Messaging Account ID" shown above the number; not the asset ID in the Business settings URL).</li>
       <li>Business settings → <b>System users</b> → add a system user (Admin or Employee), assign it the app and the WhatsApp account with full control, then <b>Generate token</b>: permissions <span class="mono">whatsapp_business_messaging</span> and <span class="mono">whatsapp_business_management</span>, expiry "Never".</li>
       <li>App settings → Basic → <b>App secret</b> ("Show").</li>
       <li>Enter these 4 items here, then "Test the connection" and "Register the number".</li>
@@ -89,7 +89,7 @@ ACTIONS["wa-u-save"] = async () => {
 ACTIONS["wa-form"] = () => {
   const s = WA || {};
   const m = modal(`${mHead("WhatsApp credentials (Meta)")}<form autocomplete="off"><div class="body stack-s"><div class="fields">
-    ${field("wf-phone", "Phone number ID", s.phoneId || "", { cls: "mono", required: true })}${field("wf-waba", "WhatsApp Business Account ID", s.wabaId || "", { cls: "mono" })}
+    ${field("wf-phone", "Phone number ID", s.phoneId || "", { cls: "mono", required: true })}${field("wf-waba", "WhatsApp Business Account ID (the \"Messaging Account ID\" shown above the number in the Meta app)", s.wabaId || "", { cls: "mono" })}
     ${field("wf-token", "Permanent token (system user)", "", { type: "password", required: !s.tokenHint, ph: s.tokenHint ? "unchanged (" + s.tokenHint + ")" : "" })}
     ${field("wf-secret", "App secret", "", { type: "password", required: !s.secretSet, ph: s.secretSet ? "unchanged" : "" })}
     ${field("wf-ver", "Graph API version", s.ver || "v23.0", { cls: "mono" })}
