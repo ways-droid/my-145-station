@@ -32,7 +32,7 @@ function wa_http($method, $url, $body = null, $raw = false, $timeout = 30) {
     $h = ['Authorization: Bearer ' . wak('wa_token')];
     if ($body !== null) $h[] = 'Content-Type: application/json';
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CUSTOMREQUEST => $method, CURLOPT_HTTPHEADER => $h, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10]
-        + ($body !== null ? [CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE)] : []));
+        + ($body !== null ? [CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE)] : ($method === 'POST' ? [CURLOPT_POSTFIELDS => ''] : [])));   // POST sans corps : Content-Length 0
     $res = curl_exec($ch); $st = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $ct = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE); $err = curl_error($ch); curl_close($ch);
     if ($res === false) throw new RuntimeException("Meta injoignable : $err");
     if ($raw) { if ($st >= 400) throw new RuntimeException("Téléchargement refusé par Meta (HTTP $st)"); return [$res, $ct]; }
@@ -220,6 +220,7 @@ function wa_webhook($method) {
         kv_set('wa_error', "Meta a transmis un message, mais sa signature ne correspond pas : l'App secret saisi dans l'outil n'est pas celui de l'app Meta (" . date('d/m H:i') . ').');
         http_response_code(401); echo 'bad signature'; exit;
     }
+    if (wak('wa_sub') !== 'ok') kv_set('wa_sub', 'ok');   // Meta envoie bien les messages : l'abonnement fonctionne (fait chez Meta ou par l'outil)
     $d = json_decode($raw, true) ?: [];
     $q = json_decode(wak('wa_queue', '[]'), true) ?: []; $seen = array_flip(json_decode(wak('wa_seen', '[]'), true) ?: []); $new = 0;
     foreach ((array) ($d['entry'] ?? []) as $e) foreach ((array) ($e['changes'] ?? []) as $c) {
