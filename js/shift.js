@@ -734,6 +734,10 @@ function fr24Line(v) {
   const f = v.fr24; if (!f) return "";
   const st = stationIata(), L = f.live, P = f.last;
   let t = "";
+  if (L && L.src === "ADSBx") {   // position en direct ADS-B Exchange (sans origine / destination)
+    const d = L.dist != null ? ` · ${L.dist} km from ${st}` : "";
+    return `<div class="small muted" title="ADS-B Exchange · ${esc(fmtDT(L.at || f.at))}">ADSBx · ${L.ground ? `On the ground${L.dist != null && L.dist < 5 ? " at " + st : d}` : `Airborne${L.flight ? " " + esc(L.flight) : ""} · FL${Math.round((L.alt || 0) / 100)} · ${L.gspeed || 0} kt${d}`}</div>`;
+  }
   if (L) t = `Airborne ${L.from || "?"} → ${L.to || "?"}${L.eta ? " · ETA " + utcHM(L.eta) + "Z" : ""}`;
   else if (P && P.landed) t = `Landed ${utcHM(P.landed)}Z${P.to ? " at " + P.to : ""}${P.from ? " (from " + P.from + ")" : ""}`;
   else if (P && P.takeoff) t = `Departed ${utcHM(P.takeoff)}Z${P.from ? " from " + P.from : ""}${P.to ? " to " + P.to : ""}`;
@@ -807,10 +811,17 @@ async function loadFr24() {
   const box = document.getElementById("fr24-box"); if (!box) return;
   FR24 = null; const s = await fr24Status();
   box.innerHTML = `<div class="small">Suivi des avions du shift par immatriculation (en vol, ETA, atterrissage). Il faut une clé de l'<b>offre API</b> de Flightradar24 (fr24api.flightradar24.com), différente de l'abonnement Premium de l'application. Sans clé, les heures ARR / DEP se saisissent à la main.</div>
-    <div class="row-g wrap">${s && s.configured ? `<span class="chip good">Clé enregistrée ${esc(s.hint || "")}</span><button class="btn sm" data-a="fr24-test">Tester</button><button class="btn sm" data-a="fr24-off">Retirer la clé</button>` : `<span class="chip">Non configuré</span>`}
+    <div class="row-g wrap">${s && s.fr24 ? `<span class="chip good">Clé enregistrée ${esc(s.hint || "")}</span><button class="btn sm" data-a="fr24-test">Tester</button><button class="btn sm" data-a="fr24-off">Retirer la clé</button>` : `<span class="chip">Non configuré</span>`}
     <input type="password" id="fr24-key" placeholder="${esc(tr("Clé API Flightradar24"))}" autocomplete="off" style="min-width:260px"><button class="btn sm primary" data-a="fr24-save">Enregistrer la clé</button></div>
-    ${s && s.configured ? `<div class="row-g wrap"><span class="small">Diagnostic : ce que Flightradar24 répond pour une immatriculation</span><input id="fr24-dreg" class="mono" placeholder="9H-CAC" style="width:120px"><button class="btn sm" data-a="fr24-diag">Diagnostiquer</button></div><pre class="small" id="fr24-dout" style="white-space:pre-wrap;max-height:320px;overflow:auto" hidden></pre>` : ""}`;
+    ${s && s.fr24 ? `<div class="row-g wrap"><span class="small">Diagnostic : ce que Flightradar24 répond pour une immatriculation</span><input id="fr24-dreg" class="mono" placeholder="9H-CAC" style="width:120px"><button class="btn sm" data-a="fr24-diag">Diagnostiquer</button></div><pre class="small" id="fr24-dout" style="white-space:pre-wrap;max-height:320px;overflow:auto" hidden></pre>` : ""}
+    <h4 class="np" style="margin-top:10px">ADS-B Exchange (RapidAPI)</h4>
+    <div class="small">Live position of the shift aircraft (airborne or on the ground, altitude, speed, distance from the station), used when Flightradar24 does not see the aircraft live, or alone without FR24. No flight history: arrival and departure times still come from FR24 or are typed in. Key: on <b>rapidapi.com</b>, subscribe to <b>ADSBexchange</b> (adsbexchange-com1), then copy your <span class="mono">X-RapidAPI-Key</span>.</div>
+    <div class="row-g wrap">${s && s.adsbx ? `<span class="chip good">Key saved</span><button class="btn sm" data-a="adsbx-test">Test</button><button class="btn sm" data-a="adsbx-off">Remove the key</button>` : `<span class="chip">Not configured</span>`}
+    <input type="password" id="adsbx-key" placeholder="X-RapidAPI-Key" autocomplete="off" style="min-width:260px"><button class="btn sm primary" data-a="adsbx-save">Save the key</button></div>`;
 }
+ACTIONS["adsbx-save"] = async () => { const k = val("adsbx-key"); if (!k) return; try { await API.call("POST", "adsbx/config", { key: k }); toast("ADS-B Exchange key saved"); } catch (e) { toast(tr(e.message)); } loadFr24(); };
+ACTIONS["adsbx-off"] = () => confirmBox("Remove the ADS-B Exchange key?", async () => { await API.call("POST", "adsbx/config", { key: "" }); loadFr24(); }, "Remove");
+ACTIONS["adsbx-test"] = async () => { try { const r = await API.call("POST", "adsbx/test", {}); toast("ADS-B Exchange connection OK"); } catch (e) { toast(tr(e.message)); } };
 ACTIONS["fr24-diag"] = async el => {
   const reg = val("fr24-dreg"), out = document.getElementById("fr24-dout"); if (!reg) return;
   el.disabled = true; out.hidden = false; out.textContent = tr("Interrogation de Flightradar24…");

@@ -10,7 +10,11 @@
 //   POST fr24/aircraft          { reg }            → détails de l'avion (bureau) : ADSBdb (gratuit, sans clé), puis FR24 si besoin
 //   POST fr24/aircraft-msn      { modeS }          → MSN, année, moteurs (OpenSky), demandé à part
 //
+//   GET  adsbx/status · POST adsbx/config { key } · POST adsbx/test   ADS-B Exchange (RapidAPI), position en direct
+//
 // Fournisseur interchangeable : fr24_provider_track() est le seul endroit qui parle à FR24.
+// ADS-B Exchange (via RapidAPI, clé X-RapidAPI-Key) complète « live » : position en direct, au sol / en vol, distance de la station.
+// Pas d'historique ni d'origine / destination chez ADSBx : les heures d'arrivée et de départ restent celles de FR24.
 
 const FR24_API = 'https://fr24api.flightradar24.com/api/';
 
@@ -107,10 +111,64 @@ function fr24_provider_track(array $regs, $station = '') {
     return $out;
 }
 
+/* ---------- ADS-B Exchange (RapidAPI) ---------- */
+const ADSBX_HOST = 'adsbexchange-com1.p.rapidapi.com';
+function adsbx_key() { return (string) (kv_get('adsbx_key') ?? ''); }
+function adsbx_base() { $b = (string) (kv_get('adsbx_base') ?? ''); return $b !== '' ? rtrim($b, '/') . '/' : 'https://' . ADSBX_HOST . '/'; }   // faux ADSBx des tests
+function adsbx_http($path) {
+    $ch = curl_init(adsbx_base() . ltrim($path, '/'));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'X-RapidAPI-Key: ' . adsbx_key(), 'X-RapidAPI-Host: ' . ADSBX_HOST]]);
+    $res = curl_exec($ch); $st = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+    if ($res === false) throw new RuntimeException("ADS-B Exchange unreachable: $err");
+    $d = json_decode($res, true);
+    if ($st === 401 || $st === 403) throw new RuntimeException('ADS-B Exchange: key refused (check the RapidAPI key and that you are subscribed to "ADSBexchange")');
+    if ($st === 429) throw new RuntimeException('ADS-B Exchange: monthly or per-second quota reached (RapidAPI plan)');
+    if ($st >= 400 || !is_array($d)) throw new RuntimeException('ADS-B Exchange: ' . (is_array($d) ? ($d['message'] ?? $d['msg'] ?? "HTTP $st") : "HTTP $st"));
+    return $d;
+}
+/* coordonnées des stations connues (distance avion ↔ station) */
+const STATION_POS = ['TLV' => [32.0114, 34.8867], 'LLBG' => [32.0114, 34.8867], 'LGG' => [50.6374, 5.4432], 'EBLG' => [50.6374, 5.4432]];
+function adsbx_km($la1, $lo1, $la2, $lo2) { $r = M_PI / 180; $a = sin(($la2 - $la1) * $r / 2) ** 2 + cos($la1 * $r) * cos($la2 * $r) * sin(($lo2 - $lo1) * $r / 2) ** 2; return 6371 * 2 * atan2(sqrt($a), sqrt(1 - $a)); }
+/* position en direct par immatriculation : { REG: { flight, alt, gspeed, type, ground, lat, lon, dist, at, src } } (absent = pas vu en ce moment) */
+function adsbx_live(array $regs, $station = '') {
+    $out = []; $pos = STATION_POS[strtoupper((string) $station)] ?? null;
+    $GLOBALS['ADSBX_ERRORS'] = [];
+    foreach (array_slice($regs, 0, 30) as $r) {
+        try { $d = adsbx_http('v2/registration/' . rawurlencode($r) . '/'); }
+        catch (RuntimeException $e) { $GLOBALS['ADSBX_ERRORS'][] = $e->getMessage(); if (preg_match('/refused|quota/', $e->getMessage())) break; continue; }
+        $a = null; foreach ((array) ($d['ac'] ?? []) as $x) if (fr24_key_reg($x['r'] ?? '') === fr24_key_reg($r)) { $a = $x; break; }
+        if (!$a) continue;
+        $ground = ($a['alt_baro'] ?? null) === 'ground';
+        $x = ['flight' => trim((string) ($a['flight'] ?? '')), 'from' => '', 'to' => '', 'eta' => '', 'alt' => $ground ? 0 : (int) ($a['alt_baro'] ?? $a['alt_geom'] ?? 0),
+              'gspeed' => (int) round((float) ($a['gs'] ?? 0)), 'type' => (string) ($a['t'] ?? ''), 'ground' => $ground, 'src' => 'ADSBx',
+              'at' => gmdate('Y-m-d\TH:i:s\Z', (int) ((((float) ($d['now'] ?? microtime(true) * 1000)) / 1000) - (float) ($a['seen_pos'] ?? $a['seen'] ?? 0)))];
+        if (isset($a['lat'], $a['lon'])) { $x['lat'] = (float) $a['lat']; $x['lon'] = (float) $a['lon']; if ($pos) $x['dist'] = (int) round(adsbx_km($pos[0], $pos[1], $x['lat'], $x['lon'])); }
+        $out[$r] = $x;
+    }
+    return $out;
+}
+
 function fr24_routes($route, $parts, $method, $who, $role) {
-    if ($route !== 'fr24') return;
+    if ($route !== 'fr24' && $route !== 'adsbx') return;
     $act = $parts[1] ?? ''; $b = $method === 'POST' ? body_json() : [];
-    if ($act === 'status' && $method === 'GET') { $k = fr24_key(); out(['configured' => $k !== '', 'hint' => $k !== '' && $role === 'admin' ? '…' . substr($k, -4) : '']); }
+    if ($route === 'adsbx') {
+        if ($act === 'status' && $method === 'GET') { $k = adsbx_key(); out(['configured' => $k !== '', 'hint' => $k !== '' && $role === 'admin' ? '…' . substr($k, -4) : '']); }
+        if ($role !== 'admin') fail(403, 'Réservé aux administrateurs');
+        if ($act === 'config' && $method === 'POST') {
+            $k = trim((string) ($b['key'] ?? ''));
+            if ($k !== '' && !preg_match('/^[A-Za-z0-9_\-]{16,120}$/', $k)) fail(400, 'Clé API invalide');
+            kv_set('adsbx_key', $k); log_event('settings', 'adsbx', 'update', $k === '' ? 'ADS-B Exchange disconnected' : 'ADS-B Exchange key saved');
+            out(['ok' => true, 'configured' => $k !== '']);
+        }
+        if ($act === 'test' && $method === 'POST') {
+            if (adsbx_key() === '') fail(400, 'ADS-B Exchange is not configured.');
+            try { $d = adsbx_http('v2/registration/' . rawurlencode(fr24_norm_reg($b['reg'] ?? '4X-EKA')) . '/'); } catch (RuntimeException $e) { fail(502, $e->getMessage()); }
+            out(['ok' => true, 'seen' => count((array) ($d['ac'] ?? []))]);
+        }
+        fail(404, 'Route inconnue');
+    }
+    if ($act === 'status' && $method === 'GET') { $k = fr24_key(); out(['configured' => $k !== '' || adsbx_key() !== '', 'fr24' => $k !== '', 'adsbx' => adsbx_key() !== '', 'hint' => $k !== '' && $role === 'admin' ? '…' . substr($k, -4) : '']); }
     if ($act === 'config' && $method === 'POST') {
         if ($role !== 'admin') fail(403, 'Réservé aux administrateurs');
         $k = trim((string) ($b['key'] ?? ''));
@@ -127,6 +185,13 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         if (!in_array($role, ['admin', 'bureau'], true)) fail(403, 'Réservé au bureau');
         $hex = strtoupper(trim((string) ($b['modeS'] ?? ''))); if (!preg_match('/^[0-9A-F]{6}$/', $hex)) fail(400, 'Mode S invalide');
         out(opensky_lookup($hex));
+    }
+    if (($route === 'fr24') && $act === 'track' && $method === 'POST' && fr24_key() === '' && adsbx_key() !== '') {   // ADSBx seul : position en direct
+        $regs = array_values(array_unique(array_filter(array_map('fr24_norm_reg', array_slice((array) ($b['regs'] ?? []), 0, 60)))));
+        if (!$regs) fail(400, 'Aucune immatriculation');
+        $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
+        $items = array_fill_keys($regs, []); foreach (adsbx_live($regs, (string) ($b['station'] ?? $set['stationCode'] ?? '')) as $r => $x) $items[$r]['live'] = $x;
+        out(['items' => $items, 'errors' => $GLOBALS['ADSBX_ERRORS'] ?? [], 'at' => gmdate('c')]);
     }
     if (fr24_key() === '') fail(400, "Flightradar24 n'est pas configuré : saisissez les heures à la main, ou ajoutez une clé API FR24 dans Paramètres.");
     try {
@@ -149,6 +214,11 @@ function fr24_routes($route, $parts, $method, $who, $role) {
             $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
             $items = fr24_provider_track($regs, (string) ($b['station'] ?? $set['stationCode'] ?? ''));
             $errs = $GLOBALS['FR24_ERRORS'] ?? [];
+            if (adsbx_key() !== '') {   // ADSBx : position en direct quand FR24 ne voit pas l'avion en vol (ou au sol)
+                $miss = array_keys(array_filter($items, fn($x) => empty($x['live'])));
+                foreach (adsbx_live($miss, (string) ($b['station'] ?? $set['stationCode'] ?? '')) as $r => $x) $items[$r]['live'] = $x;
+                $errs = array_merge($errs, $GLOBALS['ADSBX_ERRORS'] ?? []);
+            }
             // FR24 a répondu avec d'autres avions que ceux demandés, et aucun des nôtres : c'est le comportement d'une clé de test (sandbox)
             if (!empty($GLOBALS['FR24_FOREIGN']) && !array_filter($items)) $errs[] = 'Flightradar24 renvoie des données de démonstration : la clé enregistrée est une clé de test (sandbox). Créez une clé de production sur fr24api.flightradar24.com et remplacez-la dans Paramètres.';
             if ($errs && count($errs) >= 2 * (int) ceil(count($regs) / 15)) fail(502, $errs[0]);   // tout a échoué : on le dit
