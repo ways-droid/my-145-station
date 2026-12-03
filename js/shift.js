@@ -44,7 +44,9 @@ const STATION_CHECKS = ["Tool Check Per MOE 2.6.5", "Temp / Humidity Per MOE 2.3
 const stationChecks = () => { const s = String(settings().stationChecks || "").split("\n").map(x => x.trim()).filter(Boolean); return s.length ? s : STATION_CHECKS; };
 const hoId = (date, sh) => `${date}-${sh}`;
 const hoDoc = id => S.handovers.find(h => h.id === id);
-const hoItems = (id, kind) => S.shiftItems.filter(x => x.ho === id && (!kind || x.kind === kind)).sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.arr || "").localeCompare(String(b.arr || "")));
+/* ordre : avions, puis Station, puis Other */
+const tgtRank = x => x.target === "station" ? 1 : x.target === "other" ? 2 : 0;
+const hoItems = (id, kind) => S.shiftItems.filter(x => x.ho === id && (!kind || x.kind === kind)).sort((a, b) => tgtRank(a) - tgtRank(b) || (a.order || 0) - (b.order || 0) || String(a.arr || "").localeCompare(String(b.arr || "")));
 /* shift précédent / suivant dans le découpage (un ancien shift hors découpage est rattaché au shift qui contient son début) */
 function prevShift(date, sh) { const ks = shiftKeys(), i = ks.indexOf(sh);
   if (i < 0) { const id = shiftOfUtc(shiftWindow(hoId(date, sh))[0]); return [id.slice(0, 10), id.slice(11)]; }

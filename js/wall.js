@@ -8,7 +8,7 @@ VIEWS.mur = {
   render() {
     const cur = currentShift(), [date, sh] = UI.wallShift || cur, id = hoId(date, sh), h = hoDoc(id) || {}, isCur = cur[0] === date && cur[1] === sh;
     /* lignes Station / Other du shift : cartes à part, après les avions */
-    const others = hoItems(id, "visit").filter(v => visitNonAc(v)).slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
+    const others = hoItems(id, "visit").filter(v => visitNonAc(v)).slice().sort((a, b) => tgtRank(a) - tgtRank(b) || String(a.arr || "99").localeCompare(String(b.arr || "99")));
     const visits = hoItems(id, "visit").filter(v => !v.target).slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
     const crewIds = Array.from(new Set([...onShift(date, sh).map(p => p.id), ...(h.extra || [])]));
     const on = pid => [...visits, ...others].filter(v => (v.crs || []).includes(pid) || (v.mech || []).includes(pid) || visitTasks(v).some(t => (t.techs || []).some(x => x.id === pid))).map(v => visitNonAc(v) ? NONAC[v.target] : v.reg);
