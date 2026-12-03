@@ -222,40 +222,63 @@ function tools_terrain_write($op, $old, $new) {
     return $out;
 }
 
-/* personne ajoutée à un shift (handovers.extra) : le roster suit tout seul, sans le mode édition du roster.
-   La case reçoit D (jour) ou N (nuit) avec fromShift et l'ancienne case (prev) ; si on la retire du shift, l'ancienne case revient.
-   Sur le jour ET la nuit du même jour : C 08:00-08:00 (horaire libre). Une case qui couvre déjà ce shift (D, N, horaire libre) ne change pas. */
-function ho_roster_sync($hoId, $old, $new, $user) {
-    if (!preg_match('/^(\d{4}-\d{2})-(\d{2})-(day|night)$/', (string) $hoId, $m)) return;
-    $ex = fn($d) => array_values(array_unique(array_map('strval', (array) (($d ?? [])['extra'] ?? []))));
-    $add = array_diff($ex($new), $ex($old)); $rm = array_diff($ex($old), $ex($new));
-    if (!$add && !$rm) return;
-    $code = $m[3] === 'day' ? 'D' : 'N'; $k = (string) (int) $m[2]; $staff = coll_docs('staff');
-    foreach (array_merge($add, $rm) as $sid) {
+/* Roster ← shifts. Une personne est « sur » un shift si le roster la met dessus (D, N), si elle a été ajoutée
+   à son Manpower (handovers.extra) ou si elle est CRS / mécanicien d'un avion du shift (shiftItems visit crs, mech).
+   La case du roster suit ce qui est ajouté, sans le mode édition du roster :
+   - ajoutée au jour seulement → D ; à la nuit seulement → N ; au jour ET à la nuit (en plus du roster ou non) → C 08:00-08:00 « Day + Night »
+   - la case d'origine est gardée dans prev (et revient quand on la retire des shifts) ; fromShift marque une case calculée.
+   Un horaire libre C saisi à la main n'est jamais changé. Recalculé à chaque écriture d'un shift (write_doc). */
+function shift_people($hoId) {
+    $h = get_doc('handovers', $hoId); $hd = ($h && !$h['deleted']) ? (json_decode($h['data'], true) ?: []) : [];
+    $ids = array_map('strval', (array) ($hd['extra'] ?? []));
+    foreach (coll_docs('shiftItems') as $x) if (is_array($x) && ($x['ho'] ?? '') === $hoId && ($x['kind'] ?? '') === 'visit')
+        foreach (array_merge((array) ($x['crs'] ?? []), (array) ($x['mech'] ?? [])) as $sid) $ids[] = (string) $sid;
+    return array_values(array_unique(array_filter($ids, fn($x) => $x !== '')));
+}
+function roster_base_cell($cur) { while (is_array($cur) && isset($cur['fromShift'])) $cur = is_array($cur['prev'] ?? null) ? $cur['prev'] : null; return is_array($cur) ? $cur : null; }
+function roster_cell_for($date, $sid, $inDay, $inNight, $cur) {
+    $base = roster_base_cell($cur); $c = (string) ($base['c'] ?? '');
+    if ($c === 'C' && !empty($base['start'])) return $cur;                 // horaire libre saisi à la main : on n'y touche pas
+    $bDay = $c === 'D'; $bNight = $c === 'N';
+    $day = $bDay || $inDay; $night = $bNight || $inNight;
+    if ($day === $bDay && $night === $bNight) return $base;                 // rien d'ajouté au-delà du roster
+    $cell = $day && $night ? ['c' => 'C', 'start' => '08:00', 'end' => '08:00', 'note' => 'Day + Night', 'fromShift' => "$date-day+night"]
+        : ['c' => $day ? 'D' : 'N', 'fromShift' => $date . ($day ? '-day' : '-night')];
+    if ($base && !empty($base['duty'])) $cell['duty'] = $base['duty'];
+    if ($base) $cell['prev'] = $base;
+    return $cell;
+}
+function roster_sync_day($date, $sids, $user) {
+    if (!preg_match('/^(\d{4}-\d{2})-(\d{2})$/', (string) $date, $m) || !$sids) return;
+    $staff = coll_docs('staff'); $inD = shift_people("$date-day"); $inN = shift_people("$date-night"); $k = (string) (int) $m[2];
+    foreach (array_unique($sids) as $sid) {
         if (!isset($staff[$sid])) continue;
         $id = "{$sid}_{$m[1]}"; $r = get_doc('roster', $id); $doc = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : ['staffId' => $sid, 'month' => $m[1], 'days' => []];
         $days = (array) ($doc['days'] ?? []); $cur = $days[$k] ?? null;
-        if (in_array($sid, $add, true)) {
-            $c = is_array($cur) ? (string) ($cur['c'] ?? '') : '';
-            if ($c === $code || ($c === 'C' && !empty($cur['start'])) ) continue;
-            $other = $code === 'D' ? 'N' : 'D';
-            /* déjà sur l'autre shift du même jour (roster ou ajout) : jour + nuit = horaire libre C 08:00-08:00 */
-            $cell = $c === $other ? ['c' => 'C', 'start' => '08:00', 'end' => '08:00', 'note' => 'Day + Night', 'fromShift' => $hoId]
-                : ['c' => $code, 'fromShift' => $hoId];
-            $cell += is_array($cur) && !empty($cur['duty']) ? ['duty' => $cur['duty']] : [];
-            if (is_array($cur)) $cell['prev'] = $cur;
-            $days[$k] = $cell;
-        } else {
-            if (!is_array($cur)) continue;
-            if (($cur['fromShift'] ?? '') === $hoId) { if (!empty($cur['prev']) && is_array($cur['prev'])) $days[$k] = $cur['prev']; else unset($days[$k]); }
-            elseif (($cur['c'] ?? '') === 'C' && is_array($cur['prev'] ?? null) && ($cur['prev']['fromShift'] ?? '') === $hoId) {
-                /* jour + nuit, on retire le shift ajouté en premier : il ne reste que l'autre */
-                $left = ['c' => $code === 'D' ? 'N' : 'D', 'fromShift' => (string) $cur['fromShift']] + (!empty($cur['duty']) ? ['duty' => $cur['duty']] : []);
-                if (is_array($cur['prev']['prev'] ?? null)) $left['prev'] = $cur['prev']['prev'];
-                $days[$k] = $left;
-            } else continue;
-        }
-        $doc["days"] = $days;
+        $cell = roster_cell_for($date, $sid, in_array($sid, $inD, true), in_array($sid, $inN, true), $cur);
+        if (json_encode($cell) === json_encode($cur)) continue;
+        if ($cell === null) unset($days[$k]); else $days[$k] = $cell;
+        $doc['days'] = $days;
         write_doc('roster', $id, $doc, $user);
     }
+}
+/* appelé par write_doc pour handovers et shiftItems : jours et personnes touchés, avant et après */
+function shift_roster_sync($coll, $docId, $old, $new, $user) {
+    $pairs = [];
+    $add = function ($d) use ($coll, $docId, &$pairs) {
+        if (!is_array($d)) return;
+        $ho = $coll === 'handovers' ? (string) $docId : (string) ($d['ho'] ?? '');
+        if (!preg_match('/^(\d{4}-\d{2}-\d{2})-(day|night)$/', $ho, $m)) return;
+        $ids = $coll === 'handovers' ? (array) ($d['extra'] ?? []) : (($d['kind'] ?? '') === 'visit' ? array_merge((array) ($d['crs'] ?? []), (array) ($d['mech'] ?? [])) : []);
+        foreach ($ids as $sid) $pairs[$m[1]][] = (string) $sid;
+    };
+    $add($old); $add($new);
+    foreach ($pairs as $date => $sids) roster_sync_day($date, $sids, $user);
+}
+/* une fois : recalcule les cases du roster pour tous les shifts existants (après la mise à jour de cette règle) */
+function roster_resync_all($user = 'system') {
+    $pairs = [];
+    foreach (coll_docs('handovers') as $id => $d) if (preg_match('/^(\d{4}-\d{2}-\d{2})-(day|night)$/', (string) $id, $m)) foreach ((array) ($d['extra'] ?? []) as $sid) $pairs[$m[1]][] = (string) $sid;
+    foreach (coll_docs('shiftItems') as $d) if (($d['kind'] ?? '') === 'visit' && preg_match('/^(\d{4}-\d{2}-\d{2})-(day|night)$/', (string) ($d['ho'] ?? ''), $m)) foreach (array_merge((array) ($d['crs'] ?? []), (array) ($d['mech'] ?? [])) as $sid) $pairs[$m[1]][] = (string) $sid;
+    foreach ($pairs as $date => $sids) roster_sync_day($date, $sids, $user);
 }

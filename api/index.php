@@ -70,6 +70,7 @@ try {
     fids_routes($route, $parts, $method, $who, $role);
 
     // ---------- Documents ----------
+    if ($route === 'docs' && kv_get('roster_sync_v') !== '2' && !(function_exists('sbx_id') && sbx_id())) { kv_set('roster_sync_v', '2'); try { roster_resync_all(); } catch (Throwable $e) { error_log('roster resync: ' . $e->getMessage()); } }
     if ($route === 'docs') {
         $coll = check_coll($parts[1] ?? '');
         $id   = isset($parts[2]) ? check_id(rawurldecode($parts[2])) : null;
@@ -94,7 +95,6 @@ try {
             $old = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null;
             $data = perm_write($role, $coll, 'put', $old, $data, null, $id);
             $rev = write_doc($coll, $id, $data, $user);
-            if ($coll === 'handovers') ho_roster_sync($id, $old, $data, $user);
             $pdo->commit();
             out(['ok' => true, 'rev' => $rev]);
         }
@@ -105,7 +105,6 @@ try {
             $old = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null;
             $data = perm_write($role, $coll, 'patch', $old, deep_merge($old ?: [], $patch), $patch, $id);
             $rev = write_doc($coll, $id, $data, $user);
-            if ($coll === 'handovers') ho_roster_sync($id, $old, $data, $user);
             $pdo->commit();
             out(['ok' => true, 'rev' => $rev]);
         }

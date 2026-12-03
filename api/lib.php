@@ -136,7 +136,7 @@ function write_doc($coll, $id, $data, $user, $deleted = 0) {
     if (function_exists('sbx_id') && sbx_id()) return sbx_write($coll, $id, $data, $user, $deleted);   // test : couche à part, base principale intacte
     $pdo = db();
     $old = null;
-    if (function_exists('log_doc_write')) {   // historique des actions (api/log.php)
+    if (function_exists('log_doc_write') || in_array($coll, ['handovers', 'shiftItems'], true)) {   // historique des actions (api/log.php) ; shifts → roster
         $s = $pdo->prepare('SELECT data, deleted FROM ways_docs WHERE coll = ? AND id = ?'); $s->execute([$coll, $id]);
         if (($r = $s->fetch()) && !$r['deleted']) $old = json_decode($r['data'], true) ?: [];
     }
@@ -150,6 +150,7 @@ function write_doc($coll, $id, $data, $user, $deleted = 0) {
         $ins->execute([$coll, $id, $json, $rev, $t, $user, $deleted]);
     }
     if (function_exists('log_doc_write')) log_doc_write($coll, $id, $old, $deleted ? [] : (array) $data, $user, $deleted);
+    if (in_array($coll, ['handovers', 'shiftItems'], true) && function_exists('shift_roster_sync')) shift_roster_sync($coll, $id, $old, $deleted ? [] : (array) $data, $user);   // le roster suit les personnes ajoutées aux shifts
     if (!$deleted && function_exists('dbx_on_write')) dbx_on_write($coll, $id, (array) $data);   // documents des véhicules → Dropbox (file d'attente)
     return $rev;
 }
