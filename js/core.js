@@ -402,6 +402,7 @@ function toggleBadge(k) {
 }
 setInterval(() => { const h = badgeHides(); if (Object.values(h).some(t => t <= Date.now())) renderNav(); }, 60000);
 function renderNav() {
+  applyA11y();
   document.body.classList.toggle("sbx", !!SBX);
   const r = route();
   const faults = S.faults.filter(f => f.status !== "reparee" && isActiveVeh(f.vehicleId)).length;
@@ -416,7 +417,7 @@ function renderNav() {
   document.getElementById("nav").innerHTML =
     `<a href="#dashboard" class="brand-wrap" aria-label="Tableau de bord"><span class="logo-tile">${logoSvg()}</span><span><span class="brand">my<i>-</i>145<i>-</i>station</span><span class="brand-sub">${esc([settings().stationCode, settings().name].filter(Boolean).join(" · "))}</span></span></a>` +
     
-    `<div class="lang-switch theme-switch" role="group" aria-label="Thème"><button data-a="set-theme" data-t="light" class="${curTheme() === "light" ? "on" : ""}" aria-pressed="${curTheme() === "light"}">☀ Clair</button><button data-a="set-theme" data-t="dark" class="${curTheme() === "dark" ? "on" : ""}" aria-pressed="${curTheme() === "dark"}">☾ Sombre</button></div>` +
+    `<div class="lang-switch theme-switch" role="group" aria-label="Thème"><button data-a="set-theme" data-t="light" class="${curTheme() === "light" ? "on" : ""}" aria-pressed="${curTheme() === "light"}">☀ Clair</button><button data-a="set-theme" data-t="dark" class="${curTheme() === "dark" ? "on" : ""}" aria-pressed="${curTheme() === "dark"}">☾ Sombre</button></div>` + a11yHtml() +
     NAV.map(([h, items]) => [h, items.filter(([k]) => allowed(k))]).filter(([, items]) => items.length).map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : "") + items.map(([k, l]) =>
       `<a href="#${k}" ${k === "mur" || k === "fids" ? `target="_blank" rel="noopener"` : ""} class="${r === k ? "on" : ""}${AVI_ROUTES.has(k) ? " avi" : ""}" data-c="${NAV_DOT[k] || MOD_COLOR[k] || "grey"}"><span><i class="dot"></i>${l}</span>${badge[k] ? (badgeHidden(k) ? `<span class="cnt muted-cnt" role="button" tabindex="0" data-badge="${k}" title="Compteur masqué jusqu'à ${badgeUntil(k)} · cliquer pour le réafficher" aria-label="Réafficher le compteur">${badge[k]}</span>`
         : `<span class="cnt" role="button" tabindex="0" data-badge="${k}" title="${esc(badgeTip[k](badge[k]))} · cliquer pour masquer 8 h" aria-label="Masquer ce compteur pendant 8 heures">${badge[k]}</span>`) : ""}</a>`).join("")).join("") +
@@ -698,6 +699,27 @@ const sysDark = () => window.matchMedia && matchMedia("(prefers-color-scheme: da
 const curTheme = () => { try { return localStorage.getItem("st-theme") || (sysDark() ? "dark" : "light"); } catch (e) { return sysDark() ? "dark" : "light"; } };
 const applyTheme = () => { document.documentElement.dataset.theme = curTheme(); };
 applyTheme();
+/* lisibilité : taille du texte (Standard, Large, Extra large) et contraste élevé ; mémorisé pour le compte (userPrefs),
+   avec une copie dans le navigateur pour l'appliquer dès l'ouverture */
+const A11Y_ZOOM = [1, 1.15, 1.3];
+function curA11y() { let a = null; try { a = typeof myPrefs === "function" ? myPrefs().a11y : null; } catch (e) { }
+  if (!a) { try { a = JSON.parse(localStorage.getItem("st-a11y") || "null"); } catch (e) { } }
+  const ts = a ? +a.ts : 0; return { ts: ts >= 0 && ts < A11Y_ZOOM.length ? ts : 0, hc: !!(a && a.hc) }; }
+function applyA11y() { const a = curA11y(), r = document.documentElement; r.dataset.ts = String(a.ts); if (a.hc) r.dataset.hc = "1"; else delete r.dataset.hc;
+  try { localStorage.setItem("st-a11y", JSON.stringify(a)); } catch (e) { } }
+applyA11y();
+const a11yHtml = () => { const a = curA11y();
+  return `<div class="lang-switch a11y-switch" role="group" aria-label="Text size and contrast">${["A", "A+", "A++"].map((l, i) => `<button data-a="set-ts" data-ts="${i}" class="${a.ts === i ? "on" : ""}" aria-pressed="${a.ts === i}" title="${["Standard", "Large", "Extra large"][i]} text">${l}</button>`).join("")}<button data-a="set-hc" class="${a.hc ? "on" : ""}" aria-pressed="${a.hc}" title="High contrast">Contrast</button></div>`; };
+async function saveA11y(patchA) {
+  const a = Object.assign(curA11y(), patchA);
+  try { localStorage.setItem("st-a11y", JSON.stringify(a)); } catch (e) { }
+  if (db && typeof myPrefs === "function" && typeof prefsId === "function") { const data = Object.assign({}, myPrefs(), { a11y: a }); delete data.id; const i = (S.userPrefs || []).findIndex(p => p.id === prefsId());
+    if (i >= 0) S.userPrefs[i] = Object.assign({}, S.userPrefs[i], { a11y: a }); else if (S.userPrefs) S.userPrefs.push(Object.assign({ id: prefsId() }, data));
+    applyA11y(); renderNav(); try { await save("userPrefs", prefsId(), data); } catch (e) { } return; }
+  applyA11y(); renderNav();
+}
+ACTIONS["set-ts"] = el => saveA11y({ ts: +el.dataset.ts });
+ACTIONS["set-hc"] = () => saveA11y({ hc: !curA11y().hc });
 ACTIONS["set-theme"] = el => { try { localStorage.setItem("st-theme", el.dataset.t); } catch (e) {} applyTheme(); renderNav(); };
 document.addEventListener("click", e => {
   const bd = e.target.closest && e.target.closest("[data-badge]");
