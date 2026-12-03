@@ -578,6 +578,13 @@ R=$(curl -s -H "$B" -X POST -d '{"text":"Partage la note='$NAX'"}' $U/assistant/
 ok "toujours personnelle avant le oui" "$(curl -s -H "$B" $U/docs/notes/$NAX)" '"team":false'
 R=$(curl -s -H "$B" -X POST -d '{"text":"oui"}' $U/assistant/say); ok "après « oui » : note d'équipe" "$(curl -s -H "$A" $U/docs/notes/$NAX)" '"team":true'
 R=$(curl -s -H "$B" -X POST -d '{"text":"Joins fichier note='$NAX' file='$FID'"}' $U/assistant/say); ok "Muninn joint un fichier à une note" "$R" 'Joint : .*ok'
+# Parts Transfers : Muninn joint une photo (WhatsApp) au transfert ; avion reconnu par le vol du shift
+curl -s -H "$A" -X PUT -d '{"ho":"2026-12-09-day","kind":"visit","reg":"9H-CAZ","flight":"5C770","notes":"DEP 5C773 to HAJ"}' $U/docs/shiftItems/vcaz >/dev/null
+curl -s -H "$A" -X PUT -d '{"dir":"out","kind":"station","status":"prep","pn":"PN-1","flight":"5C773","fltDate":"2026-12-09","files":[]}' $U/docs/partMoves/pmx >/dev/null
+R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID'"}' $U/assistant/say); ok "Muninn joint une photo au transfert" "$R" 'Joint : .*ok'
+ok "photo dans le transfert" "$(curl -s -H "$A" $U/docs/partMoves/pmx)" "\"id\":\"$FID\""
+ok "transfert : avion reconnu par le vol" "$(curl -s -H "$B" -X POST -d '{"text":"Pièce à bord de CAZ"}' $U/assistant/say)" 'aircraftFromShift.....9H-CAZ'
+ok "transfert : photo visible pour Muninn (fileId)" "$(tail -1 $T/ai.log)" "$FID"
 ok "pièce jointe dans la note" "$(curl -s -H "$B" $U/docs/notes/$NAX)" '"files":\[{"id":"'$FID'"'
 curl -s -H "$B" -X PUT -d '{"title":"Perso Bea","body":"secret"}' $U/docs/notes/n0 >/dev/null
 R=$(curl -s -H "$A" -X POST -d '{"text":"Montre la note"}' $U/assistant/say); ok "Muninn ne voit pas la note personnelle d'un autre" "$R" 'Vu : .*Introuvable'
@@ -592,7 +599,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Muninn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":29'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":31'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
