@@ -84,6 +84,7 @@ const hoClosed = h => !!(h && h.in && h.in.at);
    Un shift précédent jamais utilisé (aucune fiche, aucune ligne) ne bloque pas : c'est le début de l'historique.
    Renvoie l'id du shift précédent qui bloque, ou "" */
 function prevBlock(id) {
+  const me = hoDoc(id); if (me && me.override && me.override.at) return "";      // Override du Station Lead
   const [pd, ps] = prevShift(id.slice(0, 10), id.slice(11)), pid = hoId(pd, ps), P = hoDoc(pid);
   if (P && P.out && P.out.at && P.in && P.in.at) return "";
   if (!P && !S.shiftItems.some(x => x.ho === pid)) return "";
@@ -120,7 +121,8 @@ VIEWS.shift = {
     if (curTab("shift", "shift") === "briefing" && typeof shiftBriefing === "function") return top + tabsH + shiftBriefing(id, date, sh);
     if (curTab("shift", "shift") === "all") return top + tabsH + shiftMonthList(date);
     return top + tabsH +
-      (prevBlock(id) && !hoClosed(h) && !(h.out && h.out.at) ? `<div class="ho-lockbar" role="status">🔒 ${esc(tr("Ce shift peut être préparé et encodé, mais pas encore remis ni repris : le shift précédent"))} <button class="linkbtn" data-a="shift-go" data-n="-1">${esc(shiftLabel(prevBlock(id)))}</button> ${esc(tr("n'est pas encore remis et repris."))}</div>` : "") +
+      (prevBlock(id) && !hoClosed(h) && !(h.out && h.out.at) ? `<div class="ho-lockbar" role="status">🔒 ${esc(tr("Ce shift peut être préparé et encodé, mais pas encore remis ni repris : le shift précédent"))} <button class="linkbtn" data-a="shift-go" data-n="-1">${esc(shiftLabel(prevBlock(id)))}</button> ${esc(tr("n'est pas encore remis et repris."))}${canOverrideShift() && !readOnly ? ` <button class="btn sm" data-a="ho-override" title="Station Lead: unlock this shift for handover and take over, recorded in the audit log">Override</button>` : ""}</div>` : "") +
+      (h.override && h.override.at ? `<div class="banner warn">⚠ Override by ${esc(h.override.by || "?")} (${fmtDT(h.override.at)}): this shift is unlocked although the previous shift ${esc(h.override.prev ? shiftLabel(h.override.prev) : "")} was not handed over and taken over${h.override.reason ? `. Reason: ${esc(h.override.reason)}` : ""}.${canOverrideShift() && !readOnly && !(h.out && h.out.at) ? ` <button class="btn sm" data-a="ho-override-off">Cancel override</button>` : ""}</div>` : "") +
       (h.out && h.out.at ? (hoLocked(h) ? `<div class="ho-lockbar ho-done" role="status">🔒 ${esc(tr("Shift remis par"))} ${esc(h.out.by || "?")} (${fmtDT(h.out.at)}) : ${esc(tr("plus aucune modification possible."))} ${canReopenShift() && !readOnly ? `<button class="btn sm" data-a="ho-reopen">${esc(tr("Réactiver la modification"))}</button>` : `<span class="small">${esc(tr("Le Station Lead peut le réactiver."))}</span>`}</div>`
         : `<div class="banner warn">✏️ ${esc(tr("Modification réactivée par"))} ${esc(h.reopen.by || "?")} (${fmtDT(h.reopen.at)}). ${!readOnly ? `<button class="btn sm" data-a="ho-relock">${esc(tr("Terminer et reverrouiller"))}</button>` : ""}</div>`) : "") +
       (hoClosed(h) ? `<div class="banner good">Handover terminé : remis par ${esc(h.out?.by || "?")} et repris par ${esc(h.in.by)} (${fmtDT(h.in.at)}).</div>` : "") +
@@ -167,6 +169,14 @@ function lockCardShell() {
     <label class="chk line"><input type="checkbox" data-a="lock-deleg" ${settings().reopenForemen ? "checked" : ""}> ${esc(tr("Autoriser les Shift Foremen à réactiver un shift remis"))}</label></div></div>`;
 }
 ACTIONS["lock-deleg"] = async el => { try { await patch("settings", "company", { reopenForemen: el.checked }); toast(el.checked ? "Shift Foremen autorisés" : "Réservé au Station Lead"); } catch (e) { el.checked = !el.checked; toast(tr(e.message)); } };
+/* Override : le Station Lead (ou un administrateur) débloque un shift dont le shift précédent n'est pas remis et repris */
+const canOverrideShift = () => { if (isAdmin()) return true; const p = typeof meStaff === "function" ? meStaff() : null; return !!p && p.function === "lead"; };
+ACTIONS["ho-override"] = () => { const id = hoId(...UI.shift), pb = prevBlock(id); if (!pb || !canOverrideShift()) return;
+  const m = modal(`${mHead("Override")}<form><div class="body stack"><div>Unlock <b>${esc(shiftLabel(id))}</b> for handover and take over, although <b>${esc(shiftLabel(pb))}</b> is not handed over and taken over yet. Your name and the time are recorded in the shift and the audit log.</div>
+    ${field("ov-reason", "Reason", "", { type: "textarea", wide: true, ph: "e.g. previous shift not used in the tool" })}</div>
+    <footer><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Override</button></footer></form>`);
+  m.querySelector("form").onsubmit = async e => { e.preventDefault(); await hoPatch(id, { override: { by: meName(), at: new Date().toISOString(), prev: pb, reason: val("ov-reason").trim().slice(0, 300) } }); closeModal(); toast("Shift unlocked"); render(true); }; };
+ACTIONS["ho-override-off"] = () => confirmBox("Cancel the override? The shift is locked again until the previous shift is handed over and taken over.", async () => { await hoPatch(hoId(...UI.shift), { override: null }); render(true); }, "Cancel override");
 ACTIONS["ho-reopen"] = () => { const id = hoId(...UI.shift);
   confirmBox(esc(tr("Réactiver la modification de ce shift remis ? L'action est tracée dans l'historique.")), async () => { await hoPatch(id, { reopen: { by: meName(), at: new Date().toISOString() } }); render(true); }, tr("Réactiver")); };
 ACTIONS["ho-relock"] = async () => { await hoPatch(hoId(...UI.shift), { reopen: null }); toast("Shift verrouillé"); render(true); };
