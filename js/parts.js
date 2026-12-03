@@ -29,6 +29,17 @@ function pmForVisit(v) {
 /* pièces sur un vol de ce jour qu'aucune ligne d'avion du shift ne reconnaît */
 const pmUnmatched = (date, visits) => (S.partMoves || []).filter(m => m.status !== "cancel" && m.fltDate === date && (m.flight || m.reg) && !visits.some(v => pmForVisit(v).includes(m)));
 const pmFltTxt = m => [m.reg, m.flight, m.fltDate ? fmtDate(m.fltDate) : ""].filter(Boolean).join(" · ");
+/* pastille d'un transfert (ligne d'avion du shift, fiche avion) : couleur du statut, AOG en rouge à part */
+const pmBadge = pm => { const st = PM_STATUS[pm.status] || PM_STATUS.prep;
+  return `<button type="button" class="chip pm-chip pm-${esc(pm.status || "prep")} ${st[1]}" data-a="pm-open" data-id="${pm.id}" title="Parts transfer${pm.flight ? " on flight " + esc(pm.flight) : ""}: ${esc([pm.pn, pm.desc].filter(Boolean).join(" "))}">${pm.aog ? `<b class="pm-aog">AOG</b>` : ""}📦 ${esc(pm.dir === "in" ? "IN" : "OUT")} <span class="mono">${esc(pm.pn || "part")}</span>${(pm.files || []).length ? " 📎" : ""} · <b>${esc(st[0])}</b></button>`; };
+/* section « Parts transfers » d'une fiche : transferts liés + bouton pour en créer un, prérempli */
+function pmSection(list, pre) {
+  const add = readOnly ? "" : `<button type="button" class="btn sm" data-a="pm-form" data-dir="out" data-reg="${esc(pre.reg || "")}" data-flt="${esc(pre.flt || "")}" data-fltd="${esc(pre.fltd || "")}">+ New transfer for this aircraft</button>`;
+  return `<div class="f wide pm-sec"><span>Parts transfers</span><div class="row-g wrap">${list.map(pmBadge).join("") || `<span class="muted small">No parts transfer linked.</span>`}</div>
+    <div class="row-g wrap">${add}<a class="small" href="#pieces">All parts transfers</a></div>${list.length ? `<div class="hint">Opening a transfer closes this form: save your changes first.</div>` : ""}</div>`;
+}
+const pmVisitSection = v => pmSection(pmForVisit(v), { reg: v.reg, flt: v.flight, fltd: v.arrDate || (v.ho || "").slice(0, 10) });
+const pmForReg = reg => { const r = normReg(reg || ""); return r ? S.partMoves.filter(m => m.status !== "cancel" && normReg(m.reg || "") === r).sort((a, b) => (pmOpen(b) ? 1 : 0) - (pmOpen(a) ? 1 : 0) || String(b.fltDate || b.date || "").localeCompare(String(a.fltDate || a.date || ""))).slice(0, 8) : []; };
 const pmSort = (a, b) => (b.aog ? 1 : 0) - (a.aog ? 1 : 0) || String(a.eta || a.date || "").localeCompare(String(b.eta || b.date || ""));
 
 VIEWS.pieces = {
@@ -101,7 +112,7 @@ ACTIONS["pm-recv"] = () => {
 };
 ACTIONS["pm-form"] = el => {
   const here = pmHere(), dir = el.dataset.dir || "out";
-  const m = S.partMoves.find(x => x.id === el.dataset.id) || { dir, kind: "station", status: dir === "out" ? "prep" : "sent", date: today(), qty: 1, unit: "EA", cond: "S", cert: "EASA Form 1", from: dir === "in" ? "" : here, to: dir === "in" ? here : "" };
+  const m = S.partMoves.find(x => x.id === el.dataset.id) || { dir, kind: "station", status: dir === "out" ? "prep" : "sent", date: today(), qty: 1, unit: "EA", cond: "S", cert: "EASA Form 1", from: dir === "in" ? "" : here, to: dir === "in" ? here : "" , reg: el.dataset.reg || "", flight: el.dataset.flt || "", fltDate: el.dataset.fltd || "" };
   const places = pmPlaces();
   const mo = modal(`${mHead(m.id ? "Modifier le mouvement" : m.dir === "in" ? "Réception attendue" : "Nouvel envoi")}<form><div class="body"><div class="fields">
     ${field("pf-kind", "Type", m.kind, { type: "select", options: Object.entries(PM_KIND) })}${field("pf-st", "Status", m.status || "prep", { type: "select", options: Object.entries(PM_STATUS).map(([k, v]) => [k, v[0]]) })}${field("pf-date", "Date", m.date, { type: "date" })}

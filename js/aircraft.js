@@ -80,6 +80,7 @@ ACTIONS["ac-form"] = el => {
       <div class="hint">${esc(tr("Construisez l'arbre avec autant de conditions et de groupes ET / OU que nécessaire, ex. E ET (B1 OU B2). E, I, F se lisent sur le Type Rating qui correspond à l'avion (type, modèle, moteur) ; B1, B2, A, C sur les licences de la personne. Par défaut : E, et I en plus pour un 4X-. Il faut aussi l'autorisation compagnie (CRS)."))}</div></div>
     <label class="chk line"><input type="checkbox" id="ac-active" ${a.active !== false ? "checked" : ""}> Servi par la station</label>
     ${field("ac-notes", "Notes", a.notes, { type: "textarea", wide: true })}</fieldset>
+    ${a.id && typeof pmSection === "function" ? pmSection(pmForReg(a.reg), { reg: a.reg }) : ""}
     <div class="hint">${esc(tr("Type, modèle et moteur viennent de la base Avions > Types d'appareils."))}</div>
     ${a.id && a.acType ? `<div class="small"><b>${esc(tr("Peuvent signer"))} ${esc(acName(a))} :</b> ${q.length ? q.sort(staffSort).map(p => esc(p.name)).join(", ") : `<span class="txt-warn">${esc(tr("personne"))}</span>`}</div>
       ${nc.length ? `<div class="small muted"><b>${esc(tr("Qualifiés sans autorisation compagnie (CRS)"))} :</b> ${nc.sort(staffSort).map(p => esc(p.name)).join(", ")}</div>` : ""}` : ""}
