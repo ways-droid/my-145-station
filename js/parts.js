@@ -19,7 +19,7 @@ const pmSort = (a, b) => (b.aog ? 1 : 0) - (a.aog ? 1 : 0) || String(a.eta || a.
 VIEWS.pieces = {
   render() {
     const tab = curTab("pieces", "cours"), open = S.partMoves.filter(pmOpen), aog = open.filter(m => m.aog);
-    return head("Pièces", "Envois et réceptions de pièces de la station. Le stock et les commandes restent dans AMOS.",
+    return head("Parts Transfers", "Envois et réceptions de pièces de la station. Le stock et les commandes restent dans AMOS.",
       readOnly ? "" : `<button class="btn" data-a="pm-form" data-dir="in">Réception attendue</button><button class="btn primary" data-a="pm-form" data-dir="out">Nouvel envoi</button>`) +
       `<div class="pipeline"><div class="panel tile c-yellow"><div class="lbl">À envoyer</div><div class="val">${open.filter(m => m.status === "prep").length}</div></div>
         <div class="panel tile c-blue"><div class="lbl">Expédiés</div><div class="val">${open.filter(m => m.status === "sent").length}</div><div class="note">${open.filter(pmLate).length} en retard</div></div>

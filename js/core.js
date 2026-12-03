@@ -373,8 +373,10 @@ async function init() {
 /* ======================= routage & rendu ======================= */
 const NAV = [
   ["", [["dashboard", "Tableau de bord"]]],
-  ["Station", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["mur", "Mur de la station"], ["fids", "Station FIDS"], ["consignes", "Consignes"], ["avions", "Avions"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Pièces"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["formulaires", "Formulaires"], ["contacts", "Contacts de la station"], ["voyages", "Voyages"]]],
-  ["Clients", [["charge", "Charge Sheet"], ["clients", "Clients"], ["produits", "Articles et prix"]]],
+  /* Station Wall et Station FIDS : boutons dans la bannière de la page Shift (plus dans le menu) */
+  ["Operations", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["formulaires", "Formulaires"], ["voyages", "Voyages"]]],
+  ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
+  ["Clients", [["charge", "Charge Sheet"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
   ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["historique", "Historique"], ["parametres", "Paramètres"]]]
 ];
 const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey" };
