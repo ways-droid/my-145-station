@@ -582,8 +582,17 @@ ok "pièce jointe dans la note" "$(curl -s -H "$B" $U/docs/notes/$NAX)" '"files"
 curl -s -H "$B" -X PUT -d '{"title":"Perso Bea","body":"secret"}' $U/docs/notes/n0 >/dev/null
 R=$(curl -s -H "$A" -X POST -d '{"text":"Montre la note"}' $U/assistant/say); ok "Muninn ne voit pas la note personnelle d'un autre" "$R" 'Vu : .*Introuvable'
 R=$(curl -s -H "$B" -X POST -d '{"text":"Cherche le CT dans Dropbox"}' $U/assistant/say); ok "Muninn lit un PDF Dropbox" "$R" 'Lu : text,document'
+# fichier joint gardé pour les questions suivantes (import par lots : « oui » pour le lot 2) et relisible
+printf '%%PDF-1.4 schedule 4X-ICA 5C901' > $T/sched.pdf
+SF=$(curl -s -H "$B" -F "file=@$T/sched.pdf;type=application/pdf" $U/files | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["id"] ?? "";')
+curl -s -H "$B" -X POST -d "{\"text\":\"Crée les rotations\",\"files\":[{\"id\":\"$SF\",\"name\":\"sched.pdf\"}]}" $U/assistant/say >/dev/null
+curl -s -H "$B" -X POST -d '{"text":"Lot deux OK"}' $U/assistant/say >/dev/null
+ok "PDF toujours lu à la question suivante" "$(tail -1 $T/ai.log | grep -o '"type":"document"' | head -1)" '"type":"document"'
+ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId $SF"
+ok "Muninn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
+ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":25'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":29'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
