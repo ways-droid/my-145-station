@@ -14,7 +14,7 @@
 
 const TERRAIN_HIDDEN     = ['products', 'adminDocs', 'adminFolders', 'chargeLines'];
 const TERRAIN_READONLY   = ['clients', 'settings', 'staff', 'roster', 'labs', 'hotels', 'travel', 'aircraft', 'actypes', 'expiries', 'forms', 'contacts'];
-const STAFF_PUBLIC       = ['name', 'function', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'shift', 'demo'];
+const STAFF_PUBLIC       = ['name', 'function', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'shift', 'demo'];
 
 /* fiche du personnel vue par un rôle terrain : la sienne en entier, celles des autres réduites */
 function staff_mine($d) { $me = (string) ($GLOBALS['ME_EMAIL'] ?? ''); return $me !== '' && mb_strtolower(trim((string) ($d['email'] ?? ''))) === $me; }
@@ -236,14 +236,63 @@ function shift_people($hoId) {
     return array_values(array_unique(array_filter($ids, fn($x) => $x !== '')));
 }
 function roster_base_cell($cur) { while (is_array($cur) && isset($cur['fromShift'])) $cur = is_array($cur['prev'] ?? null) ? $cur['prev'] : null; return is_array($cur) ? $cur : null; }
-function roster_cell_for($date, $sid, $inDay, $inNight, $cur) {
+/* horaires standards par type de contrat (Paramètres → contractShifts), heure locale de la station */
+const CONTRACT_SHIFTS = ['contractor' => [['c' => 'D', 'start' => '08:00', 'end' => '20:00'], ['c' => 'N', 'start' => '20:00', 'end' => '08:00']],
+    'employee' => [['c' => 'E', 'start' => '16:00', 'end' => '00:30'], ['c' => 'N', 'start' => '00:00', 'end' => '08:30'], ['c' => 'D', 'start' => '08:00', 'end' => '16:30']]];
+function contract_hours($sp, $code) {
+    $k = (($sp['contract'] ?? '') === 'employee') ? 'employee' : 'contractor';
+    $set = (array) (coll_docs('settings')['company'] ?? []); $list = (array) (($set['contractShifts'] ?? [])[$k] ?? []);
+    if (!$list) $list = CONTRACT_SHIFTS[$k];
+    foreach ($list as $x) if (($x['c'] ?? '') === $code) return [(string) $x['start'], (string) $x['end']];
+    foreach (CONTRACT_SHIFTS['contractor'] as $x) if ($x['c'] === $code) return [$x['start'], $x['end']];
+    return null;
+}
+/* intervalle en minutes depuis minuit (heure locale) du jour du roster ; une nuit qui commence après minuit est le lendemain */
+function hm_min($hm) { return preg_match('/^(\d{1,2}):(\d{2})$/', (string) $hm, $m) ? (int) $m[1] * 60 + (int) $m[2] : null; }
+function code_span($sp, $code) {
+    $h = contract_hours($sp, $code); if (!$h) return null;
+    $a = hm_min($h[0]); $b = hm_min($h[1]); if ($a === null || $b === null) return null;
+    if ($code === 'N' && $a < 12 * 60) $a += 1440;
+    while ($b <= $a) $b += 1440;
+    return [$a, $b];
+}
+function station_tz() { return function_exists('ai_station_tz') ? ai_station_tz() : new DateTimeZone('Asia/Jerusalem'); }
+/* heures réelles des avions du jour où la personne est CRS / mécanicien (ATA/ATD sinon ETA/ETD, UTC → heure locale) */
+function visit_spans($date, $sid) {
+    $out = []; $tz = station_tz(); $mid = new DateTime($date . ' 00:00', $tz);
+    foreach (coll_docs('shiftItems') as $x) {
+        if (!is_array($x) || ($x['kind'] ?? '') !== 'visit' || !in_array((string) ($x['ho'] ?? ''), ["$date-day", "$date-night"], true)) continue;
+        if (!in_array($sid, array_map('strval', array_merge((array) ($x['crs'] ?? []), (array) ($x['mech'] ?? []))), true)) continue;
+        $hoDay = substr((string) $x['ho'], 0, 10);
+        $t = function ($hm, $d) { if (!preg_match('/^\d{1,2}:\d{2}$/', (string) $hm)) return null; try { return new DateTime(($d ?: '') . ' ' . $hm, new DateTimeZone('UTC')); } catch (Throwable $e) { return null; } };
+        $a = $t((($x['ata'] ?? '') ?: ($x['arr'] ?? '')), (string) (($x['arrDate'] ?? '') ?: $hoDay));
+        $b = $t((($x['atd'] ?? '') ?: ($x['dep'] ?? '')), (string) (($x['depDate'] ?? '') ?: (($x['arrDate'] ?? '') ?: $hoDay)));
+        if ($a && $b && $b <= $a) $b->modify('+1 day');
+        if (!$a && !$b) continue;
+        $am = $a ? (int) round(($a->getTimestamp() - $mid->getTimestamp()) / 60) : null; $bm = $b ? (int) round(($b->getTimestamp() - $mid->getTimestamp()) / 60) : null;
+        $out[] = [$am ?? $bm, $bm ?? $am];
+    }
+    return $out;
+}
+function min_hm($m) { $m = (($m % 1440) + 1440) % 1440; return sprintf('%02d:%02d', intdiv($m, 60), $m % 60); }
+function roster_cell_for($date, $sid, $inDay, $inNight, $cur, $sp = []) {
     $base = roster_base_cell($cur); $c = (string) ($base['c'] ?? '');
     if ($c === 'C' && !empty($base['start'])) return $cur;                 // horaire libre saisi à la main : on n'y touche pas
-    $bDay = $c === 'D'; $bNight = $c === 'N';
+    $bDay = $c === 'D' || $c === 'E'; $bNight = $c === 'N' || $c === 'E';
     $day = $bDay || $inDay; $night = $bNight || $inNight;
     if ($day === $bDay && $night === $bNight) return $base;                 // rien d'ajouté au-delà du roster
-    $cell = $day && $night ? ['c' => 'C', 'start' => '08:00', 'end' => '08:00', 'note' => 'Day + Night', 'fromShift' => "$date-day+night"]
-        : ['c' => $day ? 'D' : 'N', 'fromShift' => $date . ($day ? '-day' : '-night')];
+    if ($day && $night) {
+        /* jour + nuit : C avec les heures réelles. Avions où la personne travaille (heures ARR → DEP) + son horaire du roster ;
+           sans avion, les horaires standards des shifts ajoutés. Corrigé à la main dans le roster (manual) : gardé. */
+        $spans = visit_spans($date, $sid);
+        if ($spans) { if ($bDay || $bNight) $spans[] = code_span($sp, $c); }
+        else foreach ([['D', $day], ['N', $night]] as [$k, $on]) if ($on) $spans[] = code_span($sp, $k);
+        $spans = array_values(array_filter($spans));
+        $st = $spans ? min(array_column($spans, 0)) : 480; $en = $spans ? max(array_column($spans, 1)) : 1920;
+        $cell = ['c' => 'C', 'start' => min_hm($st), 'end' => min_hm($en), 'note' => 'Day + Night', 'fromShift' => "$date-day+night"];
+        if (is_array($cur) && !empty($cur['manual']) && ($cur['c'] ?? '') === 'C') $cell = ['start' => $cur['start'] ?? $cell['start'], 'end' => $cur['end'] ?? $cell['end'], 'manual' => true] + $cell;
+        $cell = ['c' => 'C'] + $cell;
+    } else $cell = ['c' => $day ? 'D' : 'N', 'fromShift' => $date . ($day ? '-day' : '-night')];
     if ($base && !empty($base['duty'])) $cell['duty'] = $base['duty'];
     if ($base) $cell['prev'] = $base;
     return $cell;
@@ -255,7 +304,7 @@ function roster_sync_day($date, $sids, $user) {
         if (!isset($staff[$sid])) continue;
         $id = "{$sid}_{$m[1]}"; $r = get_doc('roster', $id); $doc = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : ['staffId' => $sid, 'month' => $m[1], 'days' => []];
         $days = (array) ($doc['days'] ?? []); $cur = $days[$k] ?? null;
-        $cell = roster_cell_for($date, $sid, in_array($sid, $inD, true), in_array($sid, $inN, true), $cur);
+        $cell = roster_cell_for($date, $sid, in_array($sid, $inD, true), in_array($sid, $inN, true), $cur, (array) $staff[$sid]);
         if (json_encode($cell) === json_encode($cur)) continue;
         if ($cell === null) unset($days[$k]); else $days[$k] = $cell;
         $doc['days'] = $days;

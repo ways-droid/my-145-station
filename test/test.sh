@@ -729,6 +729,20 @@ curl -s -H "$A" -X PUT -d '{"ho":"2026-12-21-night","kind":"visit","reg":"4X-ICA
 ok "CRS d'un avion de nuit + roster D : C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"C","start":"08:00","end":"08:00","note":"Day + Night","fromShift":"2026-12-21-day+night","prev":{"c":"D"}}'
 curl -s -H "$A" -X DELETE $U/docs/shiftItems/vx21 >/dev/null
 ok "avion supprimé : D revenu" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"D"}'
+# jour + nuit avec un avion : heures réelles de l'avion (UTC → heure locale), corrigibles à la main ; employé : horaires du contrat
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-06","shift":"day","extra":["s1"]}' $U/docs/handovers/2026-12-06-day >/dev/null
+curl -s -H "$A" -X PUT -d '{"ho":"2026-12-06-night","kind":"visit","reg":"4X-ICK","arr":"17:05","arrDate":"2026-12-06","dep":"19:05","depDate":"2026-12-06","crs":["s1"],"mech":[]}' $U/docs/shiftItems/vx06 >/dev/null
+ok "C : heures de l'avion en heure locale" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"6":{"c":"C","start":"19:05","end":"21:05"'
+curl -s -H "$A" -X PATCH -d '{"days":{"6":{"c":"C","start":"18:00","end":"23:00","fromShift":"2026-12-06-day+night","manual":true}}}' $U/docs/roster/s1_2026-12 >/dev/null
+curl -s -H "$A" -X PATCH -d '{"notes":"x"}' $U/docs/shiftItems/vx06 >/dev/null
+ok "C corrigé à la main : gardé" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"6":{"c":"C","start":"18:00","end":"23:00"'
+curl -s -H "$A" -X DELETE $U/docs/shiftItems/vx06 >/dev/null; curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-06-day >/dev/null
+curl -s -H "$A" -X PATCH -d '{"contract":"employee"}' $U/docs/staff/s1 >/dev/null
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-07","shift":"day","extra":["s1"]}' $U/docs/handovers/2026-12-07-day >/dev/null
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-07","shift":"night","extra":["s1"]}' $U/docs/handovers/2026-12-07-night >/dev/null
+ok "employé jour + nuit sans avion : horaires du contrat" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"7":{"c":"C","start":"08:00","end":"08:30"'
+curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-07-day >/dev/null; curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-07-night >/dev/null
+curl -s -H "$A" -X PATCH -d '{"contract":"contractor"}' $U/docs/staff/s1 >/dev/null
 # cas existants (avant la règle) recalculés une fois
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_docs (coll,id,data,rev,updated_at,updated_by,deleted) VALUES (?,?,?,?,?,?,0)")->execute(["handovers","2026-12-21-night",json_encode(["date"=>"2026-12-21","shift"=>"night","extra"=>["s1"]]),999999,0,"t"]); $p->prepare("DELETE FROM ways_kv WHERE k=?")->execute(["roster_sync_v"]);' $T/t.db
 ok "shift existant recalculé une fois : C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"C"'

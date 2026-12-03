@@ -121,7 +121,7 @@ function openStaff(id) {
   const p = staff(id); if (!p) return;
   const ed = isOffice() && !readOnly, docs = (p.docs || []).slice().sort((a, b) => (a.old - b.old) || (a.expires || "9").localeCompare(b.expires || "9"));
   modal(`${mHead(esc(p.name))}<div class="body stack">
-    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}${p.active === false ? `<span class="chip">Ne fait plus partie de la station</span>` : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
+    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}<span class="chip ctr-chip ${typeof contractOf === "function" ? contractOf(p) : ""}">${p.contract === "employee" ? "Employee" : "Contractor"}</span>${p.active === false ? `<span class="chip">Ne fait plus partie de la station</span>` : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
     <dl class="kv sm">${[["Employeur", p.employer], ["Station de base", p.base], ["E-mail", p.email], ["Téléphone", p.phone], ["Nationalité", p.nationality]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     <div class="avi"><h3>Licences</h3>${(p.licences || []).length ? `<table class="small"><tbody>${p.licences.map(l => `<tr><td class="mono"><b>${esc(l.cat)}</b></td><td class="mono">${esc(l.number || "")}</td><td>${esc(l.authority || "")}</td><td>${l.expires ? dueChip(l.expires, 60) : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="muted">Aucune licence enregistrée.</div>`}
     <h3>Type Ratings</h3><div>${ratingChips(p) || `<span class="muted">Aucune.</span>`}</div>
@@ -145,7 +145,7 @@ ACTIONS["staff-form"] = el => {
   const isNew = !p.id;
   const m = modal(`${mHead(isNew ? "Nouvelle personne" : esc(p.name))}<form><div class="body stack"><div class="fields">
     ${field("st-name", "Nom et prénom", p.name, { required: true, autofocus: true })}${field("st-fn", "Fonction", p.function, { type: "select", options: Object.entries(STAFF_FN).filter(([k]) => k !== "hq" || isAdmin() || p.function === "hq") })}
-    ${field("st-emp", "Employeur", p.employer, { ph: "Challenge Technic, sous-traitant…" })}${field("st-base", "Station de base", p.base, { ph: "TLV, LGG…", cls: "mono" })}
+    ${field("st-contract", "Contract", p.contract || "contractor", { type: "select", options: [["contractor", "Contractor"], ["employee", "Employee"]] })}${field("st-emp", "Employeur", p.employer, { ph: "Challenge Technic, sous-traitant…" })}${field("st-base", "Station de base", p.base, { ph: "TLV, LGG…", cls: "mono" })}
     ${field("st-email", "E-mail (le même que son compte, pour qu'il voie sa fiche)", p.email, { type: "email" })}${field("st-phone", "Téléphone", p.phone)}
     ${field("st-nat", "Nationalité", p.nationality)}${field("st-shift", "Horaire habituel", p.shift || "", { type: "select", options: [["", "—"], ...Object.entries(SHIFT_LBL)] })}
   </div>
@@ -173,7 +173,7 @@ ACTIONS["staff-form"] = el => {
     const ratings = ratingsOf(typeRatings, approvals);
     const licences = [...m.querySelectorAll(".lic-row")].map(r => ({ cat: r.querySelector(".l-cat").value, number: r.querySelector(".l-num").value.trim(), authority: r.querySelector(".l-auth").value.trim(), expires: r.querySelector(".l-exp").value }));
     const gone = m.querySelector("#st-gone")?.checked;
-    const data = Object.assign(strip(p), { name: val("st-name"), function: val("st-fn"), employer: val("st-emp"), base: val("st-base").toUpperCase(), email: val("st-email").toLowerCase(), phone: val("st-phone"),
+    const data = Object.assign(strip(p), { name: val("st-name"), function: val("st-fn"), contract: val("st-contract"), employer: val("st-emp"), base: val("st-base").toUpperCase(), email: val("st-email").toLowerCase(), phone: val("st-phone"),
       nationality: val("st-nat"), shift: val("st-shift"), notes: val("st-notes"), typeRatings, approvals, ratings, licences, active: !gone, docs: p.docs || [] });
     if (isAdmin()) data.sysAdmin = !!m.querySelector("#st-sysadm")?.checked;
     const id = await save("staff", p.id, data);

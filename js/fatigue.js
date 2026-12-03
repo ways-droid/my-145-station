@@ -12,7 +12,7 @@
 const FAT_DEF = { maxDuty: 13, minRest: 11, maxDays: 7, maxNights: 4, max7: 60 };
 const fatCfg = () => { const s = settings().fatigue || {}, o = {}; for (const k in FAT_DEF) o[k] = +s[k] > 0 ? +s[k] : FAT_DEF[k]; return o; };
 const FH = 3600000;
-const FAT_WORK = ["day", "night", "custom", "pending", "station", "training", "travel", "away", "other"];
+const FAT_WORK = ["day", "night", "evening", "custom", "pending", "station", "training", "travel", "away", "other"];
 function fatIdx() { const m = new Map(); for (const v of S.shiftItems) if (v.kind === "visit") { if (!m.has(v.ho)) m.set(v.ho, []); m.get(v.ho).push(v); } return m; }
 const fatOn = (v, pid) => (v.crs || []).includes(pid) || (v.mech || []).includes(pid) || visitTasks(v).some(t => (t.techs || []).some(x => x.id === pid));
 /* affectations réelles d'une personne dans un shift : { s, e, regs } ou null */
@@ -25,9 +25,12 @@ function fatShift(pid, date, sh, idx) {
 }
 /* service d'un jour : { k, spans [[début, fin]], h, night, on (h sur avion), regs, work } */
 function fatDay(pid, date, idx) {
-  const x = rcell(pid, date), k = x ? rcode(x.c).k : null, spans = [], regs = []; let on = 0, night = false;
-  const win = {}; for (const sh of cellShifts(x)) if (k !== "custom") win[sh] = shiftWindow(hoId(date, sh));
-  if (k === "custom") { const a = hh(x.start), b = hh(x.end); if (a != null) { const m = stationUtc(date, 0), end = b == null ? a + 12 : (b <= a ? b + 24 : b); spans.push([m + a * FH, m + end * FH]); if (end > 24 || a >= 20) night = true; } }
+  const x0 = rcell(pid, date), k = x0 ? rcode(x0.c).k : null, spans = [], regs = []; let on = 0, night = false;
+  /* D / N / E : horaires standards du contrat de la personne (Roster → Codes) */
+  const std = x0 && ["D", "N", "E"].includes(x0.c) && typeof stdHours === "function" ? stdHours(typeof staff === "function" ? staff(pid) : null, x0.c) : null;
+  const x = std ? { c: "C", start: std.start, end: std.end } : x0, kx = std ? "custom" : k, nx = std && x0.c === "N" && hh(std.start) < 12 ? 24 : 0;
+  const win = {}; for (const sh of cellShifts(x)) if (kx !== "custom") win[sh] = shiftWindow(hoId(date, sh));
+  if (kx === "custom") { const a0 = hh(x.start), a = a0 == null ? null : a0 + nx, b0 = hh(x.end), b = b0 == null ? null : b0 + nx; if (a != null) { const m = stationUtc(date, 0), end = b == null ? a + 12 : (b <= a ? b + 24 : b); spans.push([m + a * FH, m + end * FH]); if (end > 24 || a >= 20) night = true; } }
   for (const sh of ["day", "night"]) {
     const act = fatShift(pid, date, sh, idx);
     if (act) { on += (act.e - act.s) / FH; regs.push(...act.regs); const w = win[sh] || shiftWindow(hoId(date, sh)); win[sh] = [w[0], Math.max(w[1], act.e)]; }
@@ -36,7 +39,7 @@ function fatDay(pid, date, idx) {
   spans.sort((p, q) => p[0] - q[0]);
   const merged = []; for (const s of spans) { const l = merged[merged.length - 1]; if (l && s[0] <= l[1]) l[1] = Math.max(l[1], s[1]); else merged.push(s.slice()); }
   const h = merged.reduce((t, s) => t + (s[1] - s[0]) / FH, 0);
-  return { date, k, c: x ? x.c : "", spans: merged, h, night, on, regs, act: on > 0 || regs.length > 0, work: merged.length > 0 || FAT_WORK.includes(k) };
+  return { date, k, c: x0 ? x0.c : "", spans: merged, h, night, on, regs, act: on > 0 || regs.length > 0, work: merged.length > 0 || FAT_WORK.includes(k) };
 }
 const fatR = n => Math.round(n * 10) / 10;
 /* jours from..to d'une personne, avec les alertes ; on remonte 8 jours pour les séries et le repos */

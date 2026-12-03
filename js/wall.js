@@ -7,7 +7,7 @@ const wallClock = tz => { try { return new Intl.DateTimeFormat("fr-BE", { timeZo
 VIEWS.mur = {
   render() {
     const cur = currentShift(), [date, sh] = UI.wallShift || cur, id = hoId(date, sh), h = hoDoc(id) || {}, isCur = cur[0] === date && cur[1] === sh;
-    const visits = hoItems(id, "visit").slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
+    const visits = hoItems(id, "visit").filter(v => !v.target).slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
     const crewIds = Array.from(new Set([...onShift(date, sh).map(p => p.id), ...(h.extra || [])]));
     const on = pid => visits.filter(v => (v.crs || []).includes(pid) || (v.mech || []).includes(pid) || visitTasks(v).some(t => (t.techs || []).some(x => x.id === pid))).map(v => v.reg);
     const sits = typeof sitOpen === "function" ? S.situations.filter(s => sitOpen(s) && s.showInShift).sort(sitSort) : [];
@@ -101,7 +101,7 @@ function fbRegs() {
   const likely = {}; for (const [f, g] of Object.entries(sure)) for (const n of fbNear(f)) if (!sure[n]) likely[n] = g;
   return { sure, likely };
 }
-const fbVisits = () => { const [d, sh] = currentShift(), ids = [hoId(d, sh), hoId(...prevShift(d, sh))]; return S.shiftItems.filter(x => x.kind === "visit" && ids.includes(x.ho) && x.reg); };
+const fbVisits = () => { const [d, sh] = currentShift(), ids = [hoId(d, sh), hoId(...prevShift(d, sh))]; return S.shiftItems.filter(x => x.kind === "visit" && !x.target && ids.includes(x.ho) && x.reg); };
 const fbFls = v => { const x = v.fr24 || {}; return [v.flight, x.live && x.live.flight, x.arr && x.arr.flight, x.dep && x.dep.flight, x.last && x.last.flight, v.fids && v.fids.arr && v.fids.arr.fl, v.fids && v.fids.dep && v.fids.dep.fl].map(fidsNorm).filter(Boolean); };
 async function fbLoad(force) {
   /* compagnies dont on montre TOUS les vols : case « Show all flights in FIDS » de la fiche client (ex. Cargojet) */
