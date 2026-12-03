@@ -753,6 +753,15 @@ curl -s -H "$A" -X PATCH -d '{"contract":"contractor"}' $U/docs/staff/s1 >/dev/n
 # cas existants (avant la règle) recalculés une fois
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_docs (coll,id,data,rev,updated_at,updated_by,deleted) VALUES (?,?,?,?,?,?,0)")->execute(["handovers","2026-12-21-night",json_encode(["date"=>"2026-12-21","shift"=>"night","extra"=>["s1"]]),999999,0,"t"]); $p->prepare("DELETE FROM ways_kv WHERE k=?")->execute(["roster_sync_v"]);' $T/t.db
 ok "shift existant recalculé une fois : C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"C"'
+# découpage 3 × 8 : soirée → E ; soirée + nuit → C « Evening + Night » ; shift remis gardé
+curl -s -H "$A" -X PATCH -d '{"shiftPlan":{"preset":"3x8"}}' $U/docs/settings/company >/dev/null
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-22","shift":"evening","extra":["s1"]}' $U/docs/handovers/2026-12-22-evening >/dev/null
+ok "3x8 : soirée → E" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"22":{"c":"E","fromShift":"2026-12-22-evening"}'
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-22","shift":"night","extra":["s1"]}' $U/docs/handovers/2026-12-22-night >/dev/null
+ok "3x8 : soirée + nuit → C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"22":{"c":"C","start":"16:00","end":"08:00","note":"Evening + Night","fromShift":"2026-12-22-evening+night"'
+curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-22-evening >/dev/null; curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-22-night >/dev/null
+no "3x8 : retiré, case vide" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"22":'
+curl -s -H "$A" -X PATCH -d '{"shiftPlan":{"preset":"2x12"}}' $U/docs/settings/company >/dev/null
 echo "> liens"
 ok "lien entre fiches" "$(curl -s -H "$B" -X PUT -d '{"a":{"coll":"vehicles","id":"v1"},"b":{"coll":"clients","id":"c-001"}}' $U/docs/links/lk-1)" '"ok":true'
 echo "> sécurité de la connexion"

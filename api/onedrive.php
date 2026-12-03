@@ -52,7 +52,7 @@ function od_graph($method, $path, $body = null, $ctype = 'application/json') {
 }
 /* dossier d'un avion du shift : <racine>/<AAAA-MM>/<AAAA-MM-JJ> Day|Night/<IMMAT> */
 function od_item_folder(array $it) {
-    $ho = (string) ($it['ho'] ?? ''); $date = substr($ho, 0, 10); $sh = substr($ho, 11) === 'night' ? 'Night' : 'Day';
+    $ho = (string) ($it['ho'] ?? ''); $date = substr($ho, 0, 10); $sh = function_exists('shift_name') && preg_match(SHIFT_ID_RE, $ho) ? shift_name($ho) : (substr($ho, 11) === 'night' ? 'Night' : 'Day');
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $date = gmdate('Y-m-d');
     return substr($date, 0, 7) . '/' . "$date $sh" . '/' . od_seg(strtoupper((string) ($it['reg'] ?? '')) ?: 'Shift');
 }

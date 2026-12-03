@@ -96,7 +96,7 @@ function notion_write_handover($hoId, array $h, array $items, array $crew, array
     $stn = (string) ($set['stationCode'] ?? ''); $tz = (string) ($set['timeZone'] ?? '') ?: (['TLV' => 'Asia/Jerusalem', 'LGG' => 'Europe/Brussels', 'BRU' => 'Europe/Brussels', 'MLA' => 'Europe/Malta'][strtoupper($stn ?: 'TLV')] ?? '');
     $date = (string) ($h['date'] ?? substr($hoId, 0, 10)); $sh = (string) ($h['shift'] ?? substr($hoId, 11));
     $dmy = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) ? "$m[3]/$m[2]/$m[1]" : $date;
-    $title = trim("$stn $dmy - " . ($sh === 'night' ? 'Night Shift' : 'Day Shift'));
+    $title = trim("$stn $dmy - " . (function_exists('shift_name') ? shift_name($hoId) : ucfirst($sh)) . ' Shift');
     $kind = fn($k) => array_values(array_filter($items, fn($x) => ($x['kind'] ?? '') === $k));
     $byOrder = function ($a, $b) { return ((int) ($a['order'] ?? 0) <=> (int) ($b['order'] ?? 0)) ?: strcmp((string) ($a['arr'] ?? ''), (string) ($b['arr'] ?? '')); };
 
@@ -185,7 +185,7 @@ function notion_routes($route, $parts, $method, $who, $role) {
         }
         if ($act === 'push' && $method === 'POST') {
             $hoId = (string) ($b['ho'] ?? '');
-            if (!preg_match('/^\d{4}-\d{2}-\d{2}-(day|night)$/', $hoId)) fail(400, 'Shift invalide');
+            if (!preg_match(SHIFT_ID_RE, $hoId)) fail(400, 'Shift invalide');
             $r = get_doc('handovers', $hoId); if (!$r || $r['deleted']) fail(404, 'Ce shift n\'a pas encore de fiche.');
             $h = json_decode($r['data'], true) ?: [];
             $items = array_values(array_filter(coll_docs('shiftItems'), fn($x) => ($x['ho'] ?? '') === $hoId));

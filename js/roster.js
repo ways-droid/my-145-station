@@ -9,7 +9,7 @@ const RCODE_DEF = [
   ["D", "Day", "day", "green"], ["N", "Night", "night", "blue"], ["E", "Evening", "evening", "amber"], ["D/N", "Jour ou nuit (à affecter)", "pending", "purple"],
   ["C", "Horaire libre", "custom", "teal"], ["T", "Jour de voyage (aller ou retour)", "travel", "orange"], ["TLV", "À la station, sans shift précis", "station", "grey"],
   ["OJT", "Formation sur le terrain (OJT)", "training", "yellow"], ["TRNG", "Formation", "training", "yellow"], ["OFF", "Repos / congé", "off", "white"]];
-const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", evening: "Evening shift (counts on the day and night shifts)", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / flight mech)" };
+const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", evening: "Evening shift", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / flight mech)" };
 /* type de contrat : chaque type a ses horaires standards (Roster → Codes), en heure locale de la station */
 const CONTRACT_DEF = { contractor: [["D", "08:00", "20:00"], ["N", "20:00", "08:00"]], employee: [["E", "16:00", "00:30"], ["N", "00:00", "08:30"], ["D", "08:00", "16:30"]] };
 const CONTRACT_LBL = { contractor: "Contractor", employee: "Employee" };
@@ -38,15 +38,23 @@ const rosterId = (sid, ym) => `${sid}_${ym}`;
 const rosterDoc = (sid, ym) => S.roster.find(r => r.id === rosterId(sid, ym));
 const rcell = (sid, date) => (rosterDoc(sid, ymOf(date))?.days || {})[String(+date.slice(8))] || null;
 const hh = s => { const m = /^(\d{1,2}):?(\d{2})?$/.exec(s || ""); return m ? +m[1] + (+m[2] || 0) / 60 : null; };
-/* équipes couvertes par une case : "day", "night" */
+/* shifts du découpage couverts par une case : code d'un shift (D, E, N…) → ce shift ; horaire (C, ou D/N/E absent du découpage)
+   → les shifts qu'il recouvre d'au moins 4 h (ou de la moitié d'un shift court) ; une case qui commence la nuit compte pour la nuit de la veille */
 function cellShifts(x, p) {
   if (!x) return [];
-  const k = rcode(x.c).k;
-  if (k === "day") return ["day"]; if (k === "night") return ["night"];
-  if (k === "evening") { const h = stdHours(p, "E"); return h ? cellShifts({ c: "C", start: h.start, end: h.end }) : ["day", "night"]; }
-  if (k === "custom") { const a = hh(x.start), b = hh(x.end); if (a == null) return []; const end = b == null ? a + 12 : (b <= a ? b + 24 : b), out = [];
-    if (Math.min(end, 20) - Math.max(a, 8) >= 4) out.push("day"); if (Math.min(end, 32) - Math.max(a, 20) >= 4 || Math.min(end, 8) - a >= 4) out.push("night"); return out.length ? out : [a >= 8 && a < 20 ? "day" : "night"]; }
-  return [];
+  const k = rcode(x.c).k, plan = shiftPlan(), byCode = plan.filter(s => s.code && s.code === String(x.c || "").toUpperCase()).map(s => s.k);
+  if (byCode.length && k !== "custom") return byCode;
+  let a, b;
+  if (k === "custom") { a = hh(x.start); b = hh(x.end); }
+  else if (k === "day" || k === "night" || k === "evening") { const h = stdHours(p, x.c); if (h) { a = hh(h.start); b = hh(h.end); } else { const d = plan.find(s => shPhase(s) === k) || plan[0]; return [d.k]; } }
+  else return [];
+  if (a == null) return [];
+  let s0 = a * 60, e0 = b == null ? s0 + 720 : (b * 60 <= s0 ? b * 60 + 1440 : b * 60);
+  if (s0 < plan[0].a - 120) { s0 += 1440; e0 += 1440; }
+  const out = plan.filter(s => Math.min(e0, s.b) - Math.max(s0, s.a) >= Math.min(240, (s.b - s.a) / 2)).map(s => s.k);
+  if (out.length) return out;
+  const best = plan.slice().sort((p1, p2) => (Math.min(e0, p2.b) - Math.max(s0, p2.a)) - (Math.min(e0, p1.b) - Math.max(s0, p1.a)))[0];
+  return [best.k];
 }
 const toAssign = date => rosterStaff().filter(p => rcode(rcell(p.id, date)?.c).k === "pending");
 const onShift = (date, sh) => rosterStaff().filter(p => cellShifts(rcell(p.id, date), p).includes(sh));
@@ -56,7 +64,7 @@ const anyI = p => Object.keys(p.ratings || {}).some(t => hasI(p, t));
 /* couverture d'un jour : [{ sh, t, n, nI }] ; gap = aucun qualifié sur un type, ou personne avec I */
 function coverage(date) {
   const out = [];
-  for (const sh of ["day", "night"]) { const ppl = onShift(date, sh);
+  for (const sh of shiftKeys()) { const ppl = onShift(date, sh);
     for (const t of acTypes()) out.push({ sh, t, n: ppl.filter(p => rated(p, t)).length, nI: ppl.filter(p => hasI(p, t)).length });
     out.push({ sh, t: "I", n: ppl.filter(anyI).length, total: ppl.length }); }
   return out;
@@ -72,7 +80,7 @@ function rosterGaps(days = 7) {
 const FRI_OFF_STATIONS = ["TLV", "ETM", "HFA", "SDV", "VDA", "EIY", "RPN", "MTZ"];
 function fridayOff() { const s = settings(); return typeof s.fridayOff === "boolean" ? s.fridayOff : FRI_OFF_STATIONS.includes((s.stationCode || "").toUpperCase()); }
 const dayCls = d => { const w = new Date(d + "T12:00:00").getDay(); return w === 0 || w === 6 ? "we" : w === 5 && fridayOff() ? "fri" : ""; };
-const SH_LBL = { day: "Jour", night: "Nuit" };
+const shLbl = sh => shDefK(sh).name;
 /* contenu d'une case à largeur fixe : un horaire libre s'affiche sur deux lignes (début / fin), le détail reste au survol */
 /* contenu d'une case à largeur fixe : le code seul ; les heures (horaire libre, horaires du contrat) restent au survol */
 const cellHtml = x => !x ? "" : esc(x.c.length > 4 ? x.c.slice(0, 4) : x.c);
@@ -105,7 +113,7 @@ function rosterMonth() {
     <span class="muted small">${brush != null ? "Cliquez ou glissez sur les cases pour appliquer. Cliquez à nouveau sur le code pour arrêter." : "Choisissez un code puis cliquez ou glissez sur les cases. Sans code choisi, un clic ouvre le détail de la case."}</span></div>` : "";
   const cov = dates.map(d => planned(d) ? coverage(d) : null);
   const fat = typeof fatMap === "function" ? fatMap(ppl, dates[0], dates[dates.length - 1]) : {};
-  const covRows = ["day", "night"].flatMap(sh => [...acTypes(), "I"].map(t => `<tr class="rcov"><th class="rname small">${SH_LBL[sh]} · ${t === "I" ? "I (4X-)" : esc(t)}</th>${cov.map(c => { if (!c) return `<td></td>`; const x = c.find(z => z.sh === sh && z.t === t);
+  const covRows = shiftKeys().flatMap(sh => [...acTypes(), "I"].map(t => `<tr class="rcov"><th class="rname small">${esc(shLbl(sh))} · ${t === "I" ? "I (4X-)" : esc(t)}</th>${cov.map(c => { if (!c) return `<td></td>`; const x = c.find(z => z.sh === sh && z.t === t);
     return `<td class="${x.n ? "" : "gap"}${mcls(dates[cov.indexOf(c)])}" title="${esc(x.n + " " + (t === "I" ? tr("avec I") : tr("qualifiés")))}">${x.n}</td>`; }).join("")}</tr>`)).join("");
   const view = `<div class="rbar rview"><label class="chk line small"><input type="checkbox" data-a="roster-col" ${UI.rcol ? "checked" : ""}> ${esc(tr("Griser toute la colonne des week-ends"))}${fridayOff() ? esc(tr(" et vendredis")) : ""}</label>
     ${fridayOff() ? `<label class="small row-g">${esc(tr("Vendredi"))} <input type="range" id="r-fri" min="0" max="100" step="5" value="${UI.rfri}" style="width:110px" aria-label="${esc(tr("Intensité du moucheté du vendredi"))}"></label>` : ""}</div>`;
@@ -117,11 +125,11 @@ function rosterMonth() {
 function rosterToday() {
   const d = today(), cov = coverage(d);
   const list = sh => { const ppl = onShift(d, sh).sort(staffSort);
-    return `<div class="panel pad stack"><h3>${sh === "day" ? "Équipe de jour (08-20 LT)" : "Équipe de nuit (20-08 LT)"}</h3>${ppl.map(p => { const x = rcell(p.id, d); return `<div class="list-row click" data-a="staff-open" data-id="${p.id}"><span><b>${esc(p.name)}</b><div class="muted small">${esc(STAFF_FN[p.function] || "")}</div></span><span>${ratingChips(p)} ${rcode(x.c).k === "custom" ? `<span class="chip">${esc(cellTxt(x))}</span>` : ""}</span></div>`; }).join("") || `<div class="muted">Personne de prévu.</div>`}
+    return `<div class="panel pad stack"><h3>${esc(shDefK(sh).name)} shift (${minHm(shDefK(sh).a)}-${minHm(shDefK(sh).b)} LT)</h3>${ppl.map(p => { const x = rcell(p.id, d); return `<div class="list-row click" data-a="staff-open" data-id="${p.id}"><span><b>${esc(p.name)}</b><div class="muted small">${esc(STAFF_FN[p.function] || "")}</div></span><span>${ratingChips(p)} ${rcode(x.c).k === "custom" ? `<span class="chip">${esc(cellTxt(x))}</span>` : ""}</span></div>`; }).join("") || `<div class="muted">Personne de prévu.</div>`}
       <div class="row-g wrap">${cov.filter(x => x.sh === sh).map(x => `<span class="chip ${x.n ? "good" : "bad"}">${x.t === "I" ? "I (4X-)" : esc(x.t)} : ${x.n}</span>`).join("")}</div></div>`; };
   const pend = toAssign(d).sort(staffSort);
   const away = rosterStaff().map(p => [p, rcell(p.id, d)]).filter(([, x]) => x && !cellShifts(x).length && rcode(x.c).k !== "pending").sort((a, b) => staffSort(a[0], b[0]));
-  return `${pend.length ? `<div class="banner warn">${plural(pend.length, "personne")} en D/N aujourd'hui, équipe à affecter : ${pend.map(p => esc(p.name)).join(", ")}</div>` : ""}<div class="grid2 grid-even">${list("day")}${list("night")}</div>${away.length ? `<div class="panel pad stack" style="margin-top:16px"><h3>Hors équipe aujourd'hui</h3>${away.map(([p, x]) => `<div class="list-row"><span>${esc(p.name)}</span><span class="rcode rc-${rcode(x.c).col}">${esc(x.c)}</span><span class="muted small">${esc(tr(rcode(x.c).l))}</span></div>`).join("")}</div>` : ""}`;
+  return `${pend.length ? `<div class="banner warn">${plural(pend.length, "personne")} en D/N aujourd'hui, équipe à affecter : ${pend.map(p => esc(p.name)).join(", ")}</div>` : ""}<div class="grid2 grid-even">${shiftKeys().map(list).join("")}</div>${away.length ? `<div class="panel pad stack" style="margin-top:16px"><h3>Hors équipe aujourd'hui</h3>${away.map(([p, x]) => `<div class="list-row"><span>${esc(p.name)}</span><span class="rcode rc-${rcode(x.c).col}">${esc(x.c)}</span><span class="muted small">${esc(tr(rcode(x.c).l))}</span></div>`).join("")}</div>` : ""}`;
 }
 function rosterCodes() {
   const ed = isAdmin() && !readOnly;
@@ -255,7 +263,7 @@ ACTIONS["roster-export"] = async () => {
   const rows = [[tr("Nom"), tr("Fonction"), tr("Licences"), ...acTypes(), ...dates.map(d => +d.slice(8))]];
   for (const p of ppl) rows.push([p.name, STAFF_FN[p.function] || "", licText(p), ...acTypes().map(t => (p.ratings || {})[t] || ""), ...dates.map(d => cellTxt(rcell(p.id, d)))]);
   rows.push([]);
-  for (const sh of ["day", "night"]) for (const t of [...acTypes(), "I"]) rows.push([`${tr(SH_LBL[sh])} · ${t === "I" ? "I (4X-)" : t}`, "", "", ...acTypes().map(() => ""), ...dates.map(d => planned(d) ? coverage(d).find(x => x.sh === sh && x.t === t).n : "")]);
+  for (const sh of shiftKeys()) for (const t of [...acTypes(), "I"]) rows.push([`${shLbl(sh)} · ${t === "I" ? "I (4X-)" : t}`, "", "", ...acTypes().map(() => ""), ...dates.map(d => planned(d) ? coverage(d).find(x => x.sh === sh && x.t === t).n : "")]);
   rows.push([]); rows.push([tr("Codes")]); for (const c of rcodes()) rows.push([c.c, tr(c.l)]);
   const ws = window.XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 26 }, { wch: 14 }, { wch: 10 }, ...acTypes().map(() => ({ wch: 6 })), ...dates.map(() => ({ wch: 5 }))];
   const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, ym);
@@ -266,6 +274,6 @@ ACTIONS["roster-export"] = async () => {
 /* ---- tableau de bord ---- */
 WIDGETS.roster_today = { h: 8, t: "Équipes du jour", ic: "🗓", c: "blue", m: "roster", size: "m", d: "Qui est de jour et de nuit aujourd'hui, et les trous de couverture des 7 prochains jours.",
   r() { const d = today(), g = rosterGaps(7), names = sh => onShift(d, sh).sort(staffSort).map(p => esc(p.name)).join(", ") || `<span class="muted">${esc(tr("personne"))}</span>`;
-    return `<div class="stack small"><div><b>${esc(tr("Jour"))}</b> · ${names("day")}</div><div><b>${esc(tr("Nuit"))}</b> · ${names("night")}</div>
-      ${g.length ? `<div class="banner warn small">${g.length} coverage ${g.length > 1 ? "gaps" : "gap"} in the next 7 days: ${g.slice(0, 4).map(x => `${fmtDate(x.d)} ${tr(SH_LBL[x.sh])} ${x.t === "I" ? "I (4X-)" : esc(x.t)}`).join(" · ")}${g.length > 4 ? " …" : ""}</div>` : ""}</div>${wLink("roster", "Ouvrir le roster")}`; },
+    return `<div class="stack small">${shiftKeys().map(sh => `<div><b>${esc(shLbl(sh))}</b> · ${names(sh)}</div>`).join("")}
+      ${g.length ? `<div class="banner warn small">${g.length} coverage ${g.length > 1 ? "gaps" : "gap"} in the next 7 days: ${g.slice(0, 4).map(x => `${fmtDate(x.d)} ${esc(shLbl(x.sh))} ${x.t === "I" ? "I (4X-)" : esc(x.t)}`).join(" · ")}${g.length > 4 ? " …" : ""}</div>` : ""}</div>${wLink("roster", "Ouvrir le roster")}`; },
   go() { UI.tab.roster = "mois"; } };

@@ -33,7 +33,7 @@ const AI_MAX_WRITES = 25;   // jamais exposées telles quelles à l'assistant
 const AI_LABELS = [
     'staff' => "personnel de la station (name, function, employer, email, phone, licences [{cat, number, expires}], typeRatings [{t: type (code de la base actypes), m: modèle ou vide = tous, e: moteur ou vide = tous, lic: E+I (E EASA, I approbation israélienne, F FAA), crs: true si autorisation compagnie de signer}] — approvals [{code, label, types: [] = tous les types}] = approvals généraux — ratings est recalculé, ne l'écris pas, docs [{type, number, expires}] = visas, permis de travail, badges, examens…)",
     'roster' => "roster de la station, un document par personne et par mois (id <staffId>_<AAAA-MM>, staffId, month, days {jour du mois: {c = code, start, end, note}}). Codes : D jour 08-20, N nuit 20-08, D/N jour ou nuit à affecter, C horaire libre (start-end), T jour de voyage, TLV à la station sans shift, OJT/TRNG formation, OFF repos, code de 3 lettres d'une autre station = détaché / flight mech ; duty = cadre fm (flight mech, noir) ou out (outstation, bleu) ; fiches des déplacements dans travel (kind duty : legs, hotels, taxis, out/back)",
-    'handovers' => 'fiches de shift (id <date>-day|night : foreman, extra, checks Station Control, out/in = remise et reprise du shift)',
+    'handovers' => 'fiches de shift (id <date>-<clé du shift, ex. day|evening|night selon le découpage> : foreman, extra, checks Station Control, out/in = remise et reprise du shift)',
     'shiftItems' => 'lignes des shifts (ho = id du shift ; kind visit = avion : reg, acType, arr, dep UTC, crs, mech = staffIds, tasks = Tech Log [{text défaut/tâche, action, logPage, wo, techs [{id, h}], mhrs} ; sp = tâche spéciale non maintenance (ex. COMAT offload) : text + spDone ; chaque tâche que tu écris est marquée « encodée par Muninn – à vérifier » : une personne doit la valider avant la remise du shift, tu ne peux pas la valider toi-même], planned, done, mhrs = textes recalculés depuis tasks, atl = LogBook n° arrivée, open ; kind todo = travail non terminé ; kind equip = matériel : user, item, qty)',
     'travel' => 'voyages du personnel (kind flight|hotel, staffId, status booked|cancel ; vol : date, from, to, airline, flightNo, dep, arr, pnr ; hôtel : hotelId, checkIn, checkOut, room, conf ; cost, currency)',
     'aircraft' => 'avions servis par la station (reg = immatriculation, clientId = compagnie, acType, variant = modèle, engines = moteur, modeS = code Mode S hex (choisis dans actypes), licRule = conditions pour signer, arbre {op: "and"|"or", items: [code | sous-arbre]} avec les codes des catégories de settings.condCats (par défaut E, I, F sur le Type Rating ; B1, B2, A, C sur la licence), licences = codes « Type Rating » de licRule, amosRef, active, notes) — la maintenance et la navigabilité restent dans AMOS',
@@ -289,6 +289,7 @@ function ai_system($who, $role) {
         . "- Parts Transfers (partMoves) : un avion peut être donné par la fin de son immatriculation (« CAZ » = 9H-CAZ, « CAH » = 9H-CAH). Pour la pièce « à bord de » un avion : search_records partMoves avec l'immat ; si rien, regarde aircraftFromShift, ou cherche l'avion dans shiftItems pour son n° de vol puis partMoves par ce vol (flight). En cours = status prep, onboard, offloaded ou sent. Changer le statut (« la pièce de CAZ est à bord ») : update_record status + la date/heure et le nom correspondants. Pour envoyer sa photo : whatsapp_send_file avec le fileId de ses files. Pour ajouter une photo reçue à un transfert : add_part_file (dis lequel ; s'il y en a plusieurs en cours sur l'avion, demande lequel).\n"
         . "- Si un résultat d'outil indique qu'il n'a pas été conservé ou a été raccourci, relance l'outil au lieu de supposer son contenu. N'affirme jamais avoir vérifié quelque chose que tu n'as pas vu.\n"
         . "- Ne décris jamais le résultat d'une écriture au-delà de ce que l'outil t'a renvoyé (ex. « shifts dédoublés », « aucun doublon ») : vérifie d'abord avec get_record / search_records, ou ne l'affirme pas.\n"
+        . "- Découpage des shifts de la station (heure locale) : " . implode(' · ', array_map(fn($x) => $x['name'] . ' (id <date>-' . $x['k'] . ', code roster ' . $x['code'] . ') ' . min_hm($x['a']) . '-' . min_hm($x['b']), shift_plan())) . ". La date d'un shift est le jour où commence le premier shift ; un shift qui commence après minuit appartient à la veille.\n"
         . "- Après une écriture, dis en une phrase ce que tu as fait et cite la fiche ; l'utilisateur voit un bouton pour l'ouvrir ou l'annuler.\n"
         . "- Fichier joint plus tôt : il reste disponible toute la conversation. S'il n'est plus sous tes yeux (import par lots, question suivante), relis-le avec read_attachment (fileId du « Fichier joint ») ; ne demande jamais à la personne de le renvoyer." . (($rf = ai_recent_files()) ? " Fichiers joints de cette conversation : " . implode(' ; ', array_map(fn($id, $n) => "$n · fileId $id", array_keys($rf), $rf)) . "." : '') . "\n"
         . "- Fichier joint (photo, capture d'écran, PDF, Excel, Word, CSV) : lis-le et utilise-le pour la question. Exemples station : page de Tech Log ou de LogBook (immatriculation, défauts, actions, LogPage n°, WO n°) → propose de remplir le Tech Log de l'avion dans le shift ; planning de vols ou liste de rotations → propose les avions du shift (ARR/DEP UTC) ; roster officiel Excel → propose_roster_import ; liste de formations → propose les mises à jour. Montre ce que tu as lu et demande avant d'écrire si ce n'est pas demandé clairement. Les données aviation restent en anglais.\n"
@@ -658,7 +659,7 @@ function ai_out_msgs($msgs) {
 }
 /* écritures de Muninn : mêmes contrôles que pour un employé Bureau (perm_write), notées dans l'historique au nom de Muninn */
 /* collections dont l'identifiant est fixé par le contenu, comme dans l'outil :
-   roster = <staffId>_<AAAA-MM> (une fiche par personne et par mois), handovers = <AAAA-MM-JJ>-day|night */
+   roster = <staffId>_<AAAA-MM> (une fiche par personne et par mois), handovers = <AAAA-MM-JJ>-<clé du shift> */
 function ai_natural_id($coll, array $data) {
     if ($coll === 'roster') {
         $sid = (string) ($data['staffId'] ?? ''); $m = (string) ($data['month'] ?? '');
@@ -669,7 +670,7 @@ function ai_natural_id($coll, array $data) {
     }
     if ($coll === 'handovers') {
         $d = (string) ($data['date'] ?? ''); $sh = (string) ($data['shift'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !in_array($sh, ['day', 'night'], true)) return ['error' => 'Passation : date (AAAA-MM-JJ) et shift (day|night) obligatoires.'];
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !in_array($sh, shift_keys(), true)) return ['error' => 'Passation : date (AAAA-MM-JJ) et shift (' . implode('|', shift_keys()) . ') obligatoires.'];
         return ['id' => "$d-$sh"];
     }
     return [];
@@ -733,8 +734,7 @@ function ai_station_tz() {
 }
 function ai_utc($s) { $s = trim((string) $s); if (!preg_match('/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):?(\d{2})/', $s, $m)) return null; return new DateTimeImmutable(sprintf('%s %02d:%s:00', $m[1], (int) $m[2], $m[3]), new DateTimeZone('UTC')); }
 function ai_shift_of(DateTimeImmutable $t, DateTimeZone $tz) {
-    $l = $t->setTimezone($tz); $h = (int) $l->format('G'); $d = $l->format('Y-m-d');
-    if ($h >= 20) return "$d-night"; if ($h < 8) return $l->modify('-1 day')->format('Y-m-d') . '-night'; return "$d-day";
+    return shift_of_utc($t, $tz);
 }
 function ai_rot_rows($in) {
     $tz = ai_station_tz(); $rows = []; $err = [];
@@ -969,7 +969,7 @@ function ai_write($who, $role, $tool, $in, &$actions) {
    avant d'être enregistré sur la fiche du shift et envoyé avec la page Notion. Rien n'est écrit ici. */
 function ai_shift_summary($who, $role, $b) {
     if (aik('ai_key') === '') fail(400, "Muninn n'est pas encore configuré : un administrateur doit saisir la clé API dans Paramètres.");
-    $ho = (string) ($b['ho'] ?? ''); if (!preg_match('/^\d{4}-\d{2}-\d{2}-(day|night)$/', $ho)) fail(400, 'Shift inconnu');
+    $ho = (string) ($b['ho'] ?? ''); if (!preg_match(SHIFT_ID_RE, $ho)) fail(400, 'Shift inconnu');
     $us = ai_usage(); if ($us['usd'] >= ai_cap()) fail(429, 'Plafond mensuel de l\'assistant atteint.');
     $staff = coll_docs('staff'); $nm = fn($id) => (string) ($staff[$id]['name'] ?? '');
     $h = (array) (coll_docs('handovers')[$ho] ?? []); $lines = [];
