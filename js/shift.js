@@ -120,7 +120,10 @@ VIEWS.shift = {
     const tabsH = (typeof wxBanner === "function" ? wxBanner() : "") + tabs("shift", [["shift", "Shift"], ["briefing", "Briefing"], ["all", "All shifts"]]);
     if (curTab("shift", "shift") === "briefing" && typeof shiftBriefing === "function") return top + tabsH + shiftBriefing(id, date, sh);
     if (curTab("shift", "shift") === "all") return top + tabsH + shiftMonthList(date);
+    /* shift vide : aucun avion, aucune ligne Station / Other, aucune tâche ou matériel */
+    const noAct = !S.shiftItems.some(x => x.ho === id);
     return top + tabsH +
+      (noAct ? `<div class="no-act" role="status"><span aria-hidden="true">∅</span> No activity input for this shift</div>` : "") +
       (prevBlock(id) && !hoClosed(h) && !(h.out && h.out.at) ? `<div class="ho-lockbar" role="status">🔒 ${esc(tr("Ce shift peut être préparé et encodé, mais pas encore remis ni repris : le shift précédent"))} <button class="linkbtn" data-a="shift-go" data-n="-1">${esc(shiftLabel(prevBlock(id)))}</button> ${esc(tr("n'est pas encore remis et repris."))}${canOverrideShift() && !readOnly ? ` <button class="btn sm" data-a="ho-override" title="Station Lead: unlock this shift for handover and take over, recorded in the audit log">Override</button>` : ""}</div>` : "") +
       (h.override && h.override.at ? `<div class="banner warn">⚠ Override by ${esc(h.override.by || "?")} (${fmtDT(h.override.at)}): this shift is unlocked although the previous shift ${esc(h.override.prev ? shiftLabel(h.override.prev) : "")} was not handed over and taken over${h.override.reason ? `. Reason: ${esc(h.override.reason)}` : ""}.${canOverrideShift() && !readOnly && !(h.out && h.out.at) ? ` <button class="btn sm" data-a="ho-override-off">Cancel override</button>` : ""}</div>` : "") +
       (h.out && h.out.at ? (hoLocked(h) ? `<div class="ho-lockbar ho-done" role="status">🔒 ${esc(tr("Shift remis par"))} ${esc(h.out.by || "?")} (${fmtDT(h.out.at)}) : ${esc(tr("plus aucune modification possible."))} ${canReopenShift() && !readOnly ? `<button class="btn sm" data-a="ho-reopen">${esc(tr("Réactiver la modification"))}</button>` : `<span class="small">${esc(tr("Le Station Lead peut le réactiver."))}</span>`}</div>`
@@ -144,11 +147,12 @@ function shiftMonthList(date) {
     const ks = [...shiftKeys(), ...S.handovers.filter(h => h.id.slice(0, 10) === ds0 && !shiftKeys().includes(h.id.slice(11)) && h.out && h.out.at).map(h => h.id.slice(11))].sort((p, q) => shKey(hoId(ds0, p)).localeCompare(shKey(hoId(ds0, q))));
     for (const sh of ks) {
     const ds = ds0, id = hoId(ds, sh), sd = shDefOf(id), h = hoDoc(id) || {}, n = hoItems(id, "visit").length;
+    const empty = !S.shiftItems.some(x => x.ho === id) && shKey(id) <= shKey(hoId(...cur));
     const state = hoClosed(h) ? ["good", "Handed over and received"] : h.out && h.out.at ? ["warn", "Handed over · not received"] : n || (h.checks && Object.keys(h.checks).length) ? ["info", "In progress"] : null;
     const isCur = cur[0] === ds && cur[1] === sh, isSel = sel[0] === ds && sel[1] === sh;
     rows.push(`<button type="button" class="sm-row${isCur ? " cur" : ""}${isSel ? " sel" : ""}" data-a="shift-open" data-d="${ds}" data-sh="${sh}"><span class="sm-flag" aria-hidden="true">${flag}</span>
       <span class="sm-t">${String(d).padStart(2, "0")} ${MON3[m - 1]} ${String(y).slice(2)} ${esc(sd.name.toUpperCase())} HANDOVER ${sd.start || minHm(sd.a)}LT TO ${sd.end || minHm(sd.b)}LT</span>
-      ${isCur ? `<span class="chip sm good">Current shift</span>` : ""}${n ? `<span class="chip sm">${n} aircraft</span>` : ""}${state ? `<span class="chip sm ${state[0]}">${state[1]}</span>` : ""}${h.notion?.url ? `<span class="chip sm" title="Sent to Notion">Notion ✓</span>` : ""}</button>`);
+      ${isCur ? `<span class="chip sm good">Current shift</span>` : ""}${n ? `<span class="chip sm">${n} aircraft</span>` : ""}${state ? `<span class="chip sm ${state[0]}">${state[1]}</span>` : ""}${empty ? `<span class="chip sm no-act-chip">No activity</span>` : ""}${h.notion?.url ? `<span class="chip sm" title="Sent to Notion">Notion ✓</span>` : ""}</button>`);
   } }
   return `<div class="card sm-card"><div class="row-g wrap sm-head"><button class="btn sm" data-a="shift-month" data-n="-1" aria-label="Previous month">‹</button><h2 class="sm-title">${esc(st || "STATION")} - ${MON3[m - 1]} ${y}</h2><button class="btn sm" data-a="shift-month" data-n="1" aria-label="Next month">›</button>
     ${ym !== cur[0].slice(0, 7) ? `<button class="btn sm" data-a="shift-month" data-n="0">This month</button>` : ""}</div><div class="sm-list">${rows.join("")}</div></div>`;
