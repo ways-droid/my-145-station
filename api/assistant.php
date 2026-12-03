@@ -20,6 +20,8 @@ const AI_VDOC_TYPES = ['assurance' => 'Assurance', 'ct' => 'Contrôle technique'
     'badge' => 'Badge aéroport', 'leasing' => 'Contrat de leasing / location', 'autre' => 'Autre document'];
 require_once __DIR__ . '/rosterx.php';
 const AI_FILE_MAX = 15 * 1048576;
+const AI_FILE_TURNS = 12;     // questions pendant lesquelles le dernier fichier joint reste lu en entier
+const AI_FILE_RECENT = 8;     // fichiers joints récents que Muninn peut relire (read_attachment)
 const AI_DEFAULT_MODEL = 'claude-sonnet-5-5';
 const AI_BUDGET = 40;          // secondes de travail par appel avant de rendre la main au navigateur
 const AI_MAX_STEPS = 30;       // tours d'outils par question (sur l'ensemble des reprises)
@@ -222,6 +224,8 @@ function ai_tools($role) {
                 ...(is_office($role) || $role === 'terrain' ? [['name' => 'propose_whatsapp_message', 'description' => "Prépare un message WhatsApp à envoyer de la part de la personne qui te parle à un membre de l'équipe (compte de l'outil dont le numéro est connu). Rien n'est envoyé : montre le destinataire et le texte exact, demande « oui » pour confirmer, puis confirm_action avec le token. Texte rédigé comme la personne l'a demandé, sans rien inventer.",
          'input_schema' => ['type' => 'object', 'properties' => ['to' => ['type' => 'string', 'description' => 'nom du destinataire'], 'text' => ['type' => 'string', 'description' => 'texte exact du message (1000 caractères maximum)']], 'required' => ['to', 'text']]]] : []),
 ] : []),
+        ['name' => 'read_attachment', 'description' => "Relit en entier un fichier joint plus tôt dans la conversation (PDF, photo, Excel, Word, CSV) à partir de son fileId. Utilise-le dès que tu as besoin du contenu d'un fichier qui n'est plus sous tes yeux (ex. lot suivant d'un import), au lieu de demander à la personne de le renvoyer.",
+         'input_schema' => ['type' => 'object', 'properties' => ['fileId' => ['type' => 'string']], 'required' => ['fileId']]],
         ['name' => 'remember', 'description' => "Retiens une connaissance utile à toute l'équipe pour les prochaines fois : une façon de faire de l'entreprise, une convention, une préférence de travail, une correction qu'on t'a faite (ex. « Les transports Airside se facturent avec l'article EXP »). Jamais d'information personnelle ni le contenu privé d'une conversation : seulement une règle de travail générale, en une phrase.",
          'input_schema' => ['type' => 'object', 'properties' => ['note' => ['type' => 'string']], 'required' => ['note']]],
         ['name' => 'confirm_action', 'description' => "Exécute une action proposée plus tôt (propose_delete, propose_share_note, propose_rotations, propose_roster_import, propose_roster_changes ou message WhatsApp), UNIQUEMENT après que la personne a répondu « oui » dans un message ultérieur. token = celui renvoyé par la proposition. Refusé par le serveur dans la même réponse que la proposition.",
@@ -268,7 +272,9 @@ function ai_system($who, $role) {
         . (function_exists('wa_configured') && wa_configured() ? "- Message WhatsApp à un collègue (« dis à Marc sur WhatsApp que… ») : propose_whatsapp_message (destinataire + texte exact), montre-le, attends « oui », puis confirm_action. Ne l'envoie jamais sans ce oui ; un seul destinataire par proposition.\n" : '')
         . (function_exists('wa_relay_for') && ($rl = wa_relay_for((string) ($who['user']['id'] ?? ''))) ? "- Pour contexte : le " . date('d/m H:i', $rl['at']) . ", tu as transmis à cette personne sur WhatsApp ce message de {$rl['from']} : « " . mb_substr($rl['text'], 0, 400) . " ». Si elle y répond, propose de transmettre sa réponse à {$rl['from']} (propose_whatsapp_message).\n" : '')
         . "- Si un résultat d'outil indique qu'il n'a pas été conservé ou a été raccourci, relance l'outil au lieu de supposer son contenu. N'affirme jamais avoir vérifié quelque chose que tu n'as pas vu.\n"
+        . "- Ne décris jamais le résultat d'une écriture au-delà de ce que l'outil t'a renvoyé (ex. « shifts dédoublés », « aucun doublon ») : vérifie d'abord avec get_record / search_records, ou ne l'affirme pas.\n"
         . "- Après une écriture, dis en une phrase ce que tu as fait et cite la fiche ; l'utilisateur voit un bouton pour l'ouvrir ou l'annuler.\n"
+        . "- Fichier joint plus tôt : il reste disponible toute la conversation. S'il n'est plus sous tes yeux (import par lots, question suivante), relis-le avec read_attachment (fileId du « Fichier joint ») ; ne demande jamais à la personne de le renvoyer." . (($rf = ai_recent_files()) ? " Fichiers joints de cette conversation : " . implode(' ; ', array_map(fn($id, $n) => "$n · fileId $id", array_keys($rf), $rf)) . "." : '') . "\n"
         . "- Fichier joint (photo, capture d'écran, PDF, Excel, Word, CSV) : lis-le et utilise-le pour la question. Exemples station : page de Tech Log ou de LogBook (immatriculation, défauts, actions, LogPage n°, WO n°) → propose de remplir le Tech Log de l'avion dans le shift ; planning de vols ou liste de rotations → propose les avions du shift (ARR/DEP UTC) ; roster officiel Excel → propose_roster_import ; liste de formations → propose les mises à jour. Montre ce que tu as lu et demande avant d'écrire si ce n'est pas demandé clairement. Les données aviation restent en anglais.\n"
         . "- Planning de vols (capture d'écran Oracle « Aircraft and Crew Management » ou autre diagramme de Gantt) : une ligne par immatriculation (colonne de gauche), axe du temps en haut (jours puis heures ; « Profile time zone GMT » = heures en UTC). Chaque barre de vol porte « STN HH:MM » au départ, le n° de vol au milieu, « HH:MM STN » à l'arrivée, et sous la barre « HH:MM-HH:MM » et « DEP-ARR » (ex. 21:00-07:30 TLV-LGG). Les blocs gris ou colorés sans n° de vol (WEEKLY MAINTENANCE, AOG, BOROSCOPE INSPECTION, A/C NOT AVAILABLE, SPARE, FREIGHTER CONVERSION) ne sont pas des vols : mets-les en note de la rotation concernée. Lis les petits textes dans les tuiles en pleine résolution. Pour la station (" . ai_station_tz()->getName() . ") : une rotation = une barre qui ARRIVE à la station, puis la barre suivante de la même immatriculation qui en REPART (vol, heure). Date de chaque heure = jour de l'axe au-dessus ; un vol qui passe minuit arrive le lendemain. Fais propose_rotations avec toutes les rotations de la période (heures UTC), montre le tableau qu'il renvoie et attends « oui » avant confirm_action. Si un texte est illisible ou ambigu, dis-le plutôt que d'inventer.\n"
         . "- Fichier joint sans consigne et document de véhicule : identifie ce que c'est (contrôle technique, carte verte, certificat d'immatriculation, contrat de leasing…), lis les informations utiles (plaque, VIN, dates, organisme, n°, défauts), retrouve le véhicule avec search_records (collection vehicles, par plaque ou VIN) et range-le avec add_vehicle_document. "
@@ -411,19 +417,35 @@ function ai_file_blocks($files, $expand) {
             elseif (($txt = ai_office_text("$dir/$id", $mime, (string) $meta['name'])) !== null && trim($txt) !== '') $blocks[] = ['type' => 'document', 'source' => ['type' => 'text', 'media_type' => 'text/plain', 'data' => mb_substr($txt, 0, 150000)], 'title' => mb_substr((string) $meta['name'], 0, 200)];
             else { $blocks[] = ['type' => 'text', 'text' => "$label (format non lisible : envoyez un PDF, une photo, un Excel, un Word ou un CSV)"]; continue; }
         }
-        $blocks[] = ['type' => 'text', 'text' => $label . ($expand ? '' : ' (déjà lu plus haut)')];
+        $blocks[] = ['type' => 'text', 'text' => $label . ($expand ? '' : " (contenu non renvoyé : relis-le avec read_attachment si tu en as besoin)")];
     }
     return $blocks;
+}
+/* fichiers joints récents de la conversation (fil enregistré) : seuls ceux-là peuvent être relus */
+function ai_recent_files() { return (array) ($GLOBALS['AI_FILES'] ?? []); }
+function ai_set_recent_files($view, $msgs = []) {
+    $f = [];
+    foreach ((array) $view as $m) if (($m['role'] ?? '') === 'user') foreach ((array) ($m['files'] ?? []) as $x) if (!empty($x['id'])) $f[$x['id']] = (string) ($x['name'] ?? '');
+    foreach ((array) $msgs as $m) if (($m['role'] ?? '') === 'user') foreach ((array) ($m['files'] ?? $m['_files'] ?? []) as $x) if (!empty($x['id'])) $f[preg_replace('/[^a-f0-9]/', '', (string) $x['id'])] = (string) ($x['name'] ?? '');
+    $GLOBALS['AI_FILES'] = array_slice($f, -AI_FILE_RECENT, null, true);
+}
+function ai_read_attachment($fid) {
+    $fid = preg_replace('/[^a-f0-9]/', '', $fid);
+    if ($fid === '' || !array_key_exists($fid, ai_recent_files())) return ['error' => "fileId inconnu dans cette conversation : utilise celui d'un « Fichier joint » récent."];
+    $b = ai_file_blocks([['id' => $fid]], true);
+    return ['_blocks' => $b];
 }
 function ai_clean_in($msgs) {
     $out = []; $lastFiles = -1;
     foreach ((array) $msgs as $i => $m) if (($m['role'] ?? '') === 'user' && !empty($m['files'])) $lastFiles = $i;
     $lastUser = -1; foreach ((array) $msgs as $i => $m) if (($m['role'] ?? '') === 'user' && (is_string($m['content'] ?? null) || !empty($m['files']))) $lastUser = $i;
+    /* le dernier fichier joint reste lu en entier pendant les AI_FILE_TURNS questions qui suivent (ex. import par lots : « oui » pour le lot suivant) */
+    $after = 0; if ($lastFiles >= 0) foreach ((array) $msgs as $i => $m) if ($i > $lastFiles && ($m['role'] ?? '') === 'user' && is_string($m['content'] ?? null)) $after++;
     foreach ((array) $msgs as $i => $m) {
         $role = ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
-        if ($role === 'user' && !empty($m['files'])) {   // question avec fichier(s) : lu en entier seulement pour la question en cours
+        if ($role === 'user' && !empty($m['files'])) {   // question avec fichier(s) : lu en entier pour la question en cours et les suivantes proches
             $txt = trim((string) ($m['content'] ?? '')) ?: "(Fichier déposé sans consigne : identifie-le et propose quoi en faire.)";
-            $out[] = ['role' => 'user', 'content' => array_merge(ai_file_blocks($m['files'], $i === $lastUser), [['type' => 'text', 'text' => mb_substr($txt, 0, 8000)]]), '_files' => $m['files']];
+            $out[] = ['role' => 'user', 'content' => array_merge(ai_file_blocks($m['files'], $i === $lastUser || ($i === $lastFiles && $after <= AI_FILE_TURNS)), [['type' => 'text', 'text' => mb_substr($txt, 0, 8000)]]), '_files' => $m['files']];
             continue;
         }
         $c = $m['content'] ?? '';
@@ -453,6 +475,7 @@ function ai_no_thinking($msgs) {
 function ai_chat($who, $role, $msgs) { out(['ok' => true] + ai_run($who, $role, $msgs)); }
 function ai_run($who, $role, $msgs) {
     $t0 = microtime(true);
+    if (!isset($GLOBALS['AI_FILES'])) ai_set_recent_files([], $msgs);
     $msgs = ai_compact(ai_clean_in($msgs));
     if (!$msgs || end($msgs)['role'] !== 'user') fail(400, 'Message manquant');
     $text = ''; $actions = [];
@@ -491,6 +514,7 @@ function ai_run($who, $role, $msgs) {
         $results = [];
         foreach ($uses as $u) {
             if ($u['name'] === 'remember') $r = ai_remember($who, (array) ($u['input'] ?? []));
+            elseif ($u['name'] === 'read_attachment') $r = ai_read_attachment((string) (($u['input'] ?? [])['fileId'] ?? ''));
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
@@ -573,6 +597,7 @@ function ai_say_core($who, $role, $b, $via = null) {
         $msgs = ai_ctx_trim(array_merge($t['msgs'], [$files ? ['role' => 'user', 'content' => $text, 'files' => $files] : ['role' => 'user', 'content' => $text]]));
         ai_thread_save($who, $t);
     }
+    ai_set_recent_files($t['view']);
     $GLOBALS['AI_Q'] = 0; foreach ($t['view'] as $qi => $vm) if (($vm['role'] ?? '') === 'user') { $GLOBALS['AI_Q'] = $qi + 1; $GLOBALS['AI_QTEXT'] = (string) ($vm['text'] ?? ''); }   // question en cours (confirmations)
     try { $r = ai_run($who, $role, $msgs); }
     catch (Throwable $e) { $t['view'][] = ['role' => 'bot', 'err' => true, 'text' => $e->getMessage(), 'at' => now_ms()]; unset($t['pending']); ai_thread_save($who, $t); throw $e; }

@@ -57,6 +57,7 @@ if (preg_match('/Roster muninn (\d{4}-\d{2})/', $question, $rm)) { if ($lastRes 
 if (str_contains($question, 'Dis à Bea')) { if ($lastRes !== null) { $say('Proposé : ' . $lastRes); exit; } $tu('tu_wm', 'propose_whatsapp_message', ['to' => 'bea', 'text' => 'Passe au garage avant 16 h, merci']); exit; }
 if (str_contains($question, 'Partage la note')) { if ($lastRes !== null) { $say('Proposé : ' . $lastRes); exit; } preg_match('/note=(\w+)/', $question, $nm); $tu('tu_ns', 'propose_share_note', ['id' => $nm[1] ?? '']); exit; }
 if (str_contains($question, 'Joins fichier')) { if ($lastRes !== null) { $say('Joint : ' . $lastRes); exit; } preg_match('/note=(\w+) file=(\w+)/', $question, $jm); $tu('tu_nf', 'add_note_file', ['noteId' => $jm[1] ?? '', 'fileId' => $jm[2] ?? '']); exit; }
+if (preg_match('/Relis fichier=(\w+)/', $question, $rm)) { if ($last['role'] === 'user' && is_array($last['content'] ?? null) && isset($last['content'][0]['tool_use_id'])) { $c = $last['content'][0]['content'] ?? ''; $say('Relu : ' . (is_array($c) ? implode(',', array_column($c, 'type')) : $c)); exit; } $tu('tu_ra', 'read_attachment', ['fileId' => $rm[1]]); exit; }
 if (str_contains($question, 'Montre la note')) { if ($lastRes !== null) { $say('Vu : ' . $lastRes); exit; } $tu('tu_ng', 'get_record', ['collection' => 'notes', 'id' => 'n0']); exit; }
 // envoi d'un fichier sur WhatsApp : reprend le dernier fileId vu dans la conversation
 if (str_contains($question, 'Envoie-moi')) {
