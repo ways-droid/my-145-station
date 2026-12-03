@@ -711,6 +711,19 @@ curl -s -H "$A" -X PATCH -d '{"date":"2026-12-16","shift":"day","extra":["s1"]}'
 ok "ajouté au shift de jour : D, ancienne case gardée" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"16":{"c":"D","fromShift":"2026-12-16-day","prev":{"c":"OFF"}}'
 curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-16-day >/dev/null; curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-15-night >/dev/null
 R=$(curl -s -H "$A" $U/docs/roster/s1_2026-12); ok "retiré du shift : ancienne case revenue" "$R" '"16":{"c":"OFF"}'; no "retiré du shift : N enlevé" "$R" '"15":'
+# jour + nuit le même jour (ajouts ou roster D + ajout de nuit) : C 08:00-08:00 ; retirer un des deux rend l'autre
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-20","shift":"day","extra":["s1"]}' $U/docs/handovers/2026-12-20-day >/dev/null
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-20","shift":"night","extra":["s1"]}' $U/docs/handovers/2026-12-20-night >/dev/null
+ok "jour + nuit : C au roster" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"20":{"c":"C","start":"08:00","end":"08:00","note":"Day + Night","fromShift":"2026-12-20-night"'
+curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-20-day >/dev/null
+ok "jour retiré : il reste N" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"20":{"c":"N","fromShift":"2026-12-20-night"}'
+curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-20-night >/dev/null
+no "nuit retirée : case vide" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"20":'
+curl -s -H "$A" -X PATCH -d '{"days":{"16":{"c":"OFF"},"21":{"c":"D"}}}' $U/docs/roster/s1_2026-12 >/dev/null
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-21","shift":"night","extra":["s1"]}' $U/docs/handovers/2026-12-21-night >/dev/null
+ok "roster D + ajout de nuit : C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"C","start":"08:00","end":"08:00","note":"Day + Night","fromShift":"2026-12-21-night","prev":{"c":"D"}}'
+curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-21-night >/dev/null
+ok "nuit retirée : D revenu" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"21":{"c":"D"}'
 echo "> liens"
 ok "lien entre fiches" "$(curl -s -H "$B" -X PUT -d '{"a":{"coll":"vehicles","id":"v1"},"b":{"coll":"clients","id":"c-001"}}' $U/docs/links/lk-1)" '"ok":true'
 echo "> sécurité de la connexion"

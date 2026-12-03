@@ -224,7 +224,7 @@ function tools_terrain_write($op, $old, $new) {
 
 /* personne ajoutée à un shift (handovers.extra) : le roster suit tout seul, sans le mode édition du roster.
    La case reçoit D (jour) ou N (nuit) avec fromShift et l'ancienne case (prev) ; si on la retire du shift, l'ancienne case revient.
-   Une case qui couvre déjà ce shift (D, N, horaire libre) ne change pas. */
+   Sur le jour ET la nuit du même jour : C 08:00-08:00 (horaire libre). Une case qui couvre déjà ce shift (D, N, horaire libre) ne change pas. */
 function ho_roster_sync($hoId, $old, $new, $user) {
     if (!preg_match('/^(\d{4}-\d{2})-(\d{2})-(day|night)$/', (string) $hoId, $m)) return;
     $ex = fn($d) => array_values(array_unique(array_map('strval', (array) (($d ?? [])['extra'] ?? []))));
@@ -238,12 +238,22 @@ function ho_roster_sync($hoId, $old, $new, $user) {
         if (in_array($sid, $add, true)) {
             $c = is_array($cur) ? (string) ($cur['c'] ?? '') : '';
             if ($c === $code || ($c === 'C' && !empty($cur['start'])) ) continue;
-            $cell = ['c' => $code, 'fromShift' => $hoId] + (is_array($cur) && !empty($cur['duty']) ? ['duty' => $cur['duty']] : []);
+            $other = $code === 'D' ? 'N' : 'D';
+            /* déjà sur l'autre shift du même jour (roster ou ajout) : jour + nuit = horaire libre C 08:00-08:00 */
+            $cell = $c === $other ? ['c' => 'C', 'start' => '08:00', 'end' => '08:00', 'note' => 'Day + Night', 'fromShift' => $hoId]
+                : ['c' => $code, 'fromShift' => $hoId];
+            $cell += is_array($cur) && !empty($cur['duty']) ? ['duty' => $cur['duty']] : [];
             if (is_array($cur)) $cell['prev'] = $cur;
             $days[$k] = $cell;
         } else {
-            if (!is_array($cur) || ($cur['fromShift'] ?? '') !== $hoId) continue;
-            if (!empty($cur['prev']) && is_array($cur['prev'])) $days[$k] = $cur['prev']; else unset($days[$k]);
+            if (!is_array($cur)) continue;
+            if (($cur['fromShift'] ?? '') === $hoId) { if (!empty($cur['prev']) && is_array($cur['prev'])) $days[$k] = $cur['prev']; else unset($days[$k]); }
+            elseif (($cur['c'] ?? '') === 'C' && is_array($cur['prev'] ?? null) && ($cur['prev']['fromShift'] ?? '') === $hoId) {
+                /* jour + nuit, on retire le shift ajouté en premier : il ne reste que l'autre */
+                $left = ['c' => $code === 'D' ? 'N' : 'D', 'fromShift' => (string) $cur['fromShift']] + (!empty($cur['duty']) ? ['duty' => $cur['duty']] : []);
+                if (is_array($cur['prev']['prev'] ?? null)) $left['prev'] = $cur['prev']['prev'];
+                $days[$k] = $left;
+            } else continue;
         }
         $doc["days"] = $days;
         write_doc('roster', $id, $doc, $user);
