@@ -19,7 +19,7 @@ VIEWS.mur = {
         <button class="btn sm" data-a="wall-exit">${esc(tr("Quitter"))}</button></div></div>
       <div class="row-g wrap wall-sel"><button class="btn sm" data-a="wall-go" data-n="-1" aria-label="Previous shift">‹</button><button class="btn sm" data-a="wall-go" data-n="1" aria-label="Next shift">›</button>
         <input type="date" id="wall-date" value="${esc(date)}" aria-label="Date"><div class="wall-dn">${shiftKeys().map(k => { const ph = shPhase(shDefK(k)); return `<button data-a="wall-sh" data-sh="${k}" class="${k === sh ? "on " : ""}${ph}">${{ day: "☀️", evening: "🌇", night: "🌙" }[ph]} ${esc(shDefK(k).name.toUpperCase())}</button>`; }).join("")}</div>
-        ${isCur ? `<span class="chip good">Current shift</span>` : `<button class="btn sm primary" data-a="wall-now">Back to current shift</button>`}</div>` +
+        ${isCur ? `<span class="wall-cur" role="status"><i aria-hidden="true"></i>CURRENT SHIFT</span>` : `<button class="btn sm primary" data-a="wall-now">Back to current shift</button>`}</div>` +
       (typeof wxBanner === "function" ? wxBanner() : "") +
       `<div class="wall-grid"><div class="wall-acs">${visits.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t)), c = visitCheck(v);   // une tâche reste au Mur tant que son cadre n'est pas vert
         return `<div class="wall-ac ${visitOff(v) ? "v-off" : c.ok ? "" : "warn"}"><div class="wall-reg"><b class="${regState(v)}">${esc(v.reg || "")}</b><span>${esc(v.acType || "")}</span></div>
