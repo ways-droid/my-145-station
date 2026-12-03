@@ -5,7 +5,8 @@
    partMoves/<id> = { dir: out|in, kind, status: prep|sent|received|cancel, aog, date, pn, desc, serial, qty, unit, cond: S|U|core,
                       cert, certNo, amosRef, from, to, reg, carrier, awb, sentAt, eta, receivedAt, receivedBy, certOk, files[], notes } */
 const PM_KIND = { station: "Transfert entre stations", supplier: "Fournisseur", repair: "Réparation", loan: "Prêt / emprunt", customer: "Client", other: "Autre" };
-const PM_STATUS = { prep: ["À envoyer", "warn"], sent: ["Expédié", "info"], received: ["Reçu", "good"], cancel: ["Annulé", ""] };
+/* statut : In preparation → On board (dans l'avion) → Offloaded (déchargée à l'arrivée) → Received (le magasinier l'a reçue) ; Expédié = envoyé par transporteur */
+const PM_STATUS = { prep: ["In preparation", "warn"], onboard: ["On board", "info"], offloaded: ["Offloaded", "violet"], sent: ["Expédié", "info"], received: ["Received", "good"], cancel: ["Annulé", ""] };
 const PM_COND = { S: "Serviceable", U: "Unserviceable", core: "Core / pour réparation" };
 const PM_CERT = ["EASA Form 1", "FAA 8130-3", "CAAI Form 1", "CoC", "Autre"];
 const pmOpen = m => m.status !== "received" && m.status !== "cancel";
@@ -36,7 +37,7 @@ VIEWS.pieces = {
     return head("Parts Transfers", "Envois et réceptions de pièces de la station. Le stock et les commandes restent dans AMOS.",
       readOnly ? "" : `<button class="btn" data-a="pm-form" data-dir="in">Réception attendue</button><button class="btn primary" data-a="pm-form" data-dir="out">Nouvel envoi</button>`) +
       `<div class="pipeline"><div class="panel tile c-yellow"><div class="lbl">À envoyer</div><div class="val">${open.filter(m => m.status === "prep").length}</div></div>
-        <div class="panel tile c-blue"><div class="lbl">Expédiés</div><div class="val">${open.filter(m => m.status === "sent").length}</div><div class="note">${open.filter(pmLate).length} en retard</div></div>
+        <div class="panel tile c-blue"><div class="lbl">On board / shipped</div><div class="val">${open.filter(m => m.status === "sent" || m.status === "onboard").length}</div><div class="note">${open.filter(pmLate).length} en retard</div></div>
         <div class="panel tile c-red ${aog.length ? "alert" : ""}"><div class="lbl">AOG</div><div class="val">${aog.length}</div></div></div>` +
       tabs("pieces", [["cours", "En cours", open.length, aog.length > 0], ["fini", "Reçus et annulés"]]) + pmList(tab === "cours");
   }
@@ -60,15 +61,17 @@ ACTIONS["pm-open"] = el => openPm(el.dataset.id);
 async function openPm(id) {
   const m = await waitFind("partMoves", id); if (!m) return;
   const act = readOnly ? "" : [
-    m.status === "prep" && m.dir === "out" ? `<button class="btn primary" data-a="pm-sent">Marquer envoyé</button>` : "",
-    pmOpen(m) ? `<button class="btn ${m.dir === "in" || m.status === "sent" ? "primary" : ""}" data-a="pm-recv">${m.dir === "in" ? "Réceptionné" : "Reçu à destination"}</button>` : "",
+    m.status === "prep" && (m.flight || m.reg) ? `<button class="btn primary" data-a="pm-st" data-st="onboard">✈ On board</button>` : "",
+    ["prep", "onboard", "sent"].includes(m.status) && (m.flight || m.reg) ? `<button class="btn ${m.status === "onboard" ? "primary" : ""}" data-a="pm-st" data-st="offloaded">Offloaded</button>` : "",
+    m.status === "prep" && m.dir === "out" && !m.flight ? `<button class="btn primary" data-a="pm-sent">Marquer envoyé</button>` : "",
+    pmOpen(m) ? `<button class="btn ${m.dir === "in" || m.status === "sent" ? "primary" : ""}" data-a="pm-recv">${m.flight || m.reg ? "Received (store keeper)" : m.dir === "in" ? "Réceptionné" : "Reçu à destination"}</button>` : "",
     pmOpen(m) ? `<button class="btn" data-a="pm-cancel">Annuler</button>` : ""].join("");
   const mo = modal(`${mHead(`${m.aog ? `<span class="chip bad">AOG</span> ` : ""}<span class="mono">${esc(m.pn || "")}</span> ${esc(m.desc || "")} ${pmChip(m)}`)}<div class="body">
     <dl class="kv"><dt>Mouvement</dt><dd>${esc(tr(m.dir === "in" ? "Réception" : "Envoi"))} · ${esc(tr(PM_KIND[m.kind] || "—"))}</dd><dt>De → vers</dt><dd class="mono">${esc(m.from || "?")} → ${esc(m.to || "?")}</dd>
     ${m.serial ? `<dt>N° de série (S/N)</dt><dd class="mono">${esc(m.serial)}</dd>` : ""}<dt>Quantité</dt><dd>${esc(m.qty ?? "")} ${esc(m.unit || "")}</dd><dt>État de la pièce</dt><dd>${esc(tr(PM_COND[m.cond] || "—"))}</dd>
     <dt>Certificat</dt><dd>${esc([m.cert, m.certNo].filter(Boolean).join(" · ") || "—")}</dd><dt>Réf. AMOS</dt><dd class="mono">${esc(m.amosRef || "—")}</dd>${m.reg || m.flight ? `<dt>Aircraft / flight</dt><dd class="mono">${esc(pmFltTxt(m))}</dd>` : ""}
     <dt>Transport</dt><dd>${m.awb ? `${esc(CARRIERS[m.carrier]?.[0] || "")} ${pmTrack(m) ? `<a href="${esc(pmTrack(m))}" target="_blank" rel="noopener" class="mono">${esc(m.awb)} ↗</a>` : `<span class="mono">${esc(m.awb)}</span>`}` : "—"}</dd>
-    ${m.sentAt ? `<dt>Envoyé le</dt><dd>${fmtDate(m.sentAt)}</dd>` : ""}${m.eta ? `<dt>Arrivée prévue</dt><dd class="${pmLate(m) ? "txt-warn" : ""}">${fmtDate(m.eta)}</dd>` : ""}
+    ${m.sentAt ? `<dt>Envoyé le</dt><dd>${fmtDate(m.sentAt)}</dd>` : ""}${m.onboardAt ? `<dt>On board</dt><dd>${fmtDT(m.onboardAt)}${m.onboardBy ? " · " + esc(m.onboardBy) : ""}</dd>` : ""}${m.offloadedAt ? `<dt>Offloaded</dt><dd>${fmtDT(m.offloadedAt)}${m.offloadedBy ? " · " + esc(m.offloadedBy) : ""}</dd>` : ""}${m.eta ? `<dt>Arrivée prévue</dt><dd class="${pmLate(m) ? "txt-warn" : ""}">${fmtDate(m.eta)}</dd>` : ""}
     ${m.receivedAt ? `<dt>Reçu le</dt><dd>${fmtDate(m.receivedAt)}${m.receivedBy ? " · " + esc(m.receivedBy) : ""}${m.certOk ? ` <span class="chip good sm">${esc(tr("Certificat vérifié"))}</span>` : m.certOk === false ? ` <span class="chip warn sm">${esc(tr("Certificat à vérifier"))}</span>` : ""}</dd>` : ""}</dl>
     ${m.notes ? `<div class="quote">${esc(m.notes)}</div>` : ""}
     <h3>Photos and attachments</h3><div class="row-g wrap pm-files">${(m.files || []).map(f => /^image\//.test(f.mime || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name || "") ? `<a class="pm-thumb" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener" title="${esc(f.name || "")}"><img src="${esc(blobUrl(f.id))}" alt="${esc(f.name || "Photo")}" loading="lazy"></a>` : `<a class="btn sm" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener">${esc(f.name || "Document")}</a>`).join("") || `<span class="muted small">No photo or document yet (Form 1, delivery note, photos of the part…).</span>`}
@@ -84,6 +87,8 @@ async function openPm(id) {
   });
 }
 const curPm = () => S.partMoves.find(x => x.id === document.querySelector(".modal")?.dataset.pm);
+ACTIONS["pm-st"] = async el => { const m = curPm(); if (!m) return; const st = el.dataset.st, at = new Date().toISOString(), by = (ME && ME.name) || "";
+  await patch("partMoves", m.id, Object.assign({ status: st }, st === "onboard" ? { onboardAt: at, onboardBy: by } : { offloadedAt: at, offloadedBy: by })); toast(PM_STATUS[st][0]); openPm(m.id); };
 ACTIONS["pm-sent"] = async () => { const m = curPm(); if (!m) return; await patch("partMoves", m.id, { status: "sent", sentAt: m.sentAt || today() }); toast("Marqué envoyé"); openPm(m.id); };
 ACTIONS["pm-cancel"] = () => { const m = curPm(); if (!m) return; confirmBox("Annuler ce mouvement de pièce ?", async () => { await patch("partMoves", m.id, { status: "cancel" }); closeModal(); }, "Annuler le mouvement"); };
 ACTIONS["pm-recv"] = () => {
@@ -99,7 +104,7 @@ ACTIONS["pm-form"] = el => {
   const m = S.partMoves.find(x => x.id === el.dataset.id) || { dir, kind: "station", status: dir === "out" ? "prep" : "sent", date: today(), qty: 1, unit: "EA", cond: "S", cert: "EASA Form 1", from: dir === "in" ? "" : here, to: dir === "in" ? here : "" };
   const places = pmPlaces();
   const mo = modal(`${mHead(m.id ? "Modifier le mouvement" : m.dir === "in" ? "Réception attendue" : "Nouvel envoi")}<form><div class="body"><div class="fields">
-    ${field("pf-kind", "Type", m.kind, { type: "select", options: Object.entries(PM_KIND) })}${field("pf-date", "Date", m.date, { type: "date" })}
+    ${field("pf-kind", "Type", m.kind, { type: "select", options: Object.entries(PM_KIND) })}${field("pf-st", "Status", m.status || "prep", { type: "select", options: Object.entries(PM_STATUS).map(([k, v]) => [k, v[0]]) })}${field("pf-date", "Date", m.date, { type: "date" })}
     ${field("pf-pn", "Part number (P/N)", m.pn, { cls: "mono", required: true, autofocus: true })}${field("pf-desc", "Désignation", m.desc)}${field("pf-sn", "N° de série / lot", m.serial, { cls: "mono" })}
     ${field("pf-qty", "Quantité", m.qty, { type: "number", step: "0.01", min: 0 })}${field("pf-unit", "Unité", m.unit, { ph: "EA" })}${field("pf-cond", "État de la pièce", m.cond, { type: "select", options: Object.entries(PM_COND) })}
     ${field("pf-cert", "Certificat", m.cert, { type: "select", options: [["", "—"], ...PM_CERT.map(c => [c, c])] })}${field("pf-certno", "N° de certificat", m.certNo, { cls: "mono" })}${field("pf-amos", "Réf. AMOS (commande, transfert…)", m.amosRef, { cls: "mono" })}
@@ -117,7 +122,7 @@ ACTIONS["pm-form"] = el => {
   ["pf-flt", "pf-fltd", "pf-reg"].forEach(k => mo.querySelector("#" + k).addEventListener("input", mt)); mt();
   mo.querySelector("form").onsubmit = async e => {
     e.preventDefault();
-    const awb = val("pf-awb").trim(), data = Object.assign({ files: [] }, strip(m), { kind: val("pf-kind"), date: val("pf-date") || today(), pn: val("pf-pn").trim().toUpperCase(), desc: val("pf-desc"), serial: val("pf-sn").trim().toUpperCase(),
+    const awb = val("pf-awb").trim(), data = Object.assign({ files: [] }, strip(m), { kind: val("pf-kind"), status: val("pf-st") || m.status, date: val("pf-date") || today(), pn: val("pf-pn").trim().toUpperCase(), desc: val("pf-desc"), serial: val("pf-sn").trim().toUpperCase(),
       qty: +val("pf-qty") || 0, unit: val("pf-unit"), cond: val("pf-cond"), cert: val("pf-cert"), certNo: val("pf-certno").trim(), amosRef: val("pf-amos").trim(), from: val("pf-from").trim().toUpperCase(), to: val("pf-to").trim().toUpperCase(),
       reg: val("pf-reg").trim().toUpperCase(), flight: normFlt(val("pf-flt")), fltDate: val("pf-fltd"), carrier: val("pf-car"), awb, eta: val("pf-eta"), aog: mo.querySelector("#pf-aog").checked, notes: val("pf-notes") });
     if (!m.id && m.dir === "out" && awb) { data.status = "sent"; data.sentAt = data.date; }
