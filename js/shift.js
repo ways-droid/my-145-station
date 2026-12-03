@@ -58,13 +58,22 @@ function prevBlock(id) {
   return pid;
 }
 
+/* petit visuel jour / nuit à côté du titre : soleil qui tourne doucement, ou lune et étoiles qui scintillent */
+function dnBadge(sh) {
+  const day = sh === "day";
+  const icon = day
+    ? `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="dn-rays">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<line x1="12" y1="1.8" x2="12" y2="4.6" transform="rotate(${a} 12 12)"/>`).join("")}</g><circle cx="12" cy="12" r="5"/></svg>`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="dn-moon" d="M15.5 3.2a8.6 8.6 0 1 0 5.3 13.9A7 7 0 0 1 15.5 3.2z"/><circle class="dn-star s1" cx="19" cy="5" r="1.1"/><circle class="dn-star s2" cx="22" cy="10" r=".8"/><circle class="dn-star s3" cx="16.5" cy="9.5" r=".6"/></svg>`;
+  return `<span class="dn-badge ${day ? "day" : "night"}" title="${day ? "Day shift, 08:00-20:00 LT" : "Night shift, 20:00-08:00 LT"}">${icon}<span>${day ? "Day" : "Night"}</span></span>`;
+}
+
 VIEWS.shift = {
   after() { if (typeof wxLoad === "function") wxLoad(); if (SERVER && !FR24) fr24Status().then(s => { if (s && s.configured) { render(true); fr24AutoRun(); } }); else if (SERVER) fr24AutoRun(); if (SERVER && !NOTION) notionStatus().then(s => { if (s && s.configured) render(true); }); if (SERVER && !OD) odStatus(); },
   render() {
     if (!UI.shift) UI.shift = currentShift();
     const [date, sh] = UI.shift, id = hoId(date, sh), h = hoDoc(id) || {}, cur = currentShift(), isCur = cur[0] === date && cur[1] === sh;
     const visits = hoItems(id, "visit"), bad = visits.filter(v => !visitCheck(v).ok).length;
-    const top = head("Shift", "Planning des avions et handover : les 5 sections du handover de la station", "",
+    const top = head("Shift " + dnBadge(sh), "Planning des avions et handover : les 5 sections du handover de la station", "",
       `<div class="row-g wrap"><button class="btn sm" data-a="shift-go" data-n="-1" aria-label="Shift précédent">‹</button><b class="rmonth">${esc(shiftName(date, sh))}</b><button class="btn sm" data-a="shift-go" data-n="1" aria-label="Shift suivant">›</button>
         <input type="date" id="shift-date" value="${esc(date)}" aria-label="Date"><div class="seg">${Object.keys(SHIFTS).map(k => `<button data-a="shift-sh" data-sh="${k}" class="${k === sh ? "on" : ""}">${k === "day" ? "Jour" : "Nuit"}</button>`).join("")}</div>
         <a class="btn sm" href="#mur" target="_blank" rel="noopener" title="${esc(tr("Plein écran pour la TV du bureau"))}">📺 ${esc(tr("Mur"))}</a>
