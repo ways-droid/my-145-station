@@ -409,7 +409,7 @@ function techLogHtml(v) {
   return `<div class="tl">${ts.map(t => { if (t.sp) return `<div class="tl-row tl-box tl-sp${tlFull(t) ? " full" : ""}"><div class="tl-d"><span class="chip sm sp-chip">SPECIAL TASK</span> <span class="sp-txt">${esc(t.text || "—")}</span></div>
       <div class="tl-a ${t.spDone ? "" : "tl-open"}">${t.spDone ? `✔ Done · ${esc(t.spDone.by || "")}` : "To do"}</div></div>`;
     const meta = [t.logPage ? "LP " + t.logPage : "", t.wo ? "WO " + t.wo : ""].filter(Boolean).join(" · "), who = (t.techs || []).map(x => sName(x.id) + (numH(x.h) ? " " + fmtH(numH(x.h)) + "h" : "")).join(", ");
-    return `<div class="tl-row tl-box${tlFull(t) ? " full" : ""} ${t.unc ? "tl-row-unc" : ""} ${t.ai && !t.ok ? "tl-row-ai" : ""}"><div class="tl-d">${aiTaskChip(v, t)}${t.unc ? `<span class="chip sm bad unc-chip">✔ ${esc(tr("Non terminée · passée au shift suivant"))}</span> ` : ""}${t.from && uncSrc(t.from) ? `<span class="chip sm warn">${esc(tr("Reprise du shift précédent"))}</span> ` : ""}${esc(t.text || "—")}${meta ? `<div class="mono muted">${esc(meta)}</div>` : ""}</div>
+    return `<div class="tl-row tl-box${tlFull(t, visitNonAc(v)) ? " full" : ""} ${t.unc ? "tl-row-unc" : ""} ${t.ai && !t.ok ? "tl-row-ai" : ""}"><div class="tl-d">${aiTaskChip(v, t)}${t.unc ? `<span class="chip sm bad unc-chip">✔ ${esc(tr("Non terminée · passée au shift suivant"))}</span> ` : ""}${t.from && uncSrc(t.from) ? `<span class="chip sm warn">${esc(tr("Reprise du shift précédent"))}</span> ` : ""}${esc(t.text || "—")}${meta ? `<div class="mono muted">${esc(meta)}</div>` : ""}</div>
       <div class="tl-a ${t.action || taken.has(t.id) ? "" : "tl-open"}">${t.action ? esc(t.action) : taken.has(t.id) ? `<span class="muted">${esc(tr("Reprise par un shift suivant"))}</span>` : esc(tr("À faire"))}${who || taskH(t) ? `<div class="muted">${[who ? esc(who) : "", taskH(t) ? `<b>${fmtH(taskH(t))} h</b>` : ""].filter(Boolean).join(" · ")}</div>` : ""}</div></div>`; }).join("")}</div>`;
 }
 
@@ -460,7 +460,8 @@ function crsLeadUi(m, t) {
 }
 /* tâche du Tech Log complète : cadre vert (défaut, action, LogPage, WO, au moins un technicien, heures) */
 /* tâche spéciale (non maintenance, ex. COMAT offload) : verte quand décrite et cochée « Done » */
-const tlFull = t => t.sp ? !!(String(t.text || "").trim() && t.spDone) : !!(String(t.text || "").trim() && String(t.action || "").trim() && String(t.logPage || "").trim() && String(t.wo || "").trim() && (t.techs || []).length && taskH(t) > 0);
+/* lignes Station / Other : pas de LogPage ni de WO */
+const tlFull = (t, nonac) => t.sp ? !!(String(t.text || "").trim() && t.spDone) : !!(String(t.text || "").trim() && String(t.action || "").trim() && (nonac || (String(t.logPage || "").trim() && String(t.wo || "").trim())) && (t.techs || []).length && taskH(t) > 0);
 const crsLeadOf = m => { const r = m.querySelector('#vi-crs input[type="radio"]:checked'), crs = picked(m, "vi-crs"), l = r && crs.includes(r.value) ? r.value : "";
   return { crs: crs.sort((a, b) => (b === l) - (a === l)), crsLead: l }; };
 const picked = (m, id) => [...m.querySelectorAll(`#${id} input[type="checkbox"]:checked`)].map(i => i.value);
@@ -492,7 +493,7 @@ ACTIONS["visit-form"] = el => {
   /* Station / Other : pas d'immatriculation, de type, de vol, de LogBook ni de CHT ; ETA / ETD deviennent Start / End */
   const AC_ONLY = ["vi-reg", "vi-ac", "vi-ata", "vi-atd", "vi-flt", "vi-atl", "vi-stand"];
   const tgtUi = () => {
-    const ac = tgt === "ac";
+    const ac = tgt === "ac"; m.classList.toggle("vi-nonac", !ac); $t.querySelectorAll(".tl-card[data-ti]").forEach(c => { const t = tasks[+c.dataset.ti]; if (t) c.classList.toggle("full", tlFull(t, !ac)); });
     m.querySelectorAll(".vi-tgt button").forEach(b => b.classList.toggle("on", b.dataset.tgt === tgt));
     for (const k of AC_ONLY) { const i = m.querySelector("#" + k); if (!i) continue; i.closest("label").style.display = ac ? "" : "none"; if (k === "vi-reg") i.required = ac; }
     m.querySelector(".cht-f").style.display = ac ? "" : "none"; m.querySelector("#vi-client").style.display = ac ? "" : "none";
@@ -530,11 +531,11 @@ ACTIONS["visit-form"] = el => {
       <div class="row-g wrap"><span class="chip sm sp-chip">SPECIAL TASK · not maintenance</span></div>
       <label class="f"><span>Task</span><textarea data-k="text" rows="2" class="sp-txt" placeholder="e.g. Offload COMAT from bulk and place in stores">${esc(t.text || "")}</textarea></label>
       <div class="row-g wrap"><label class="chk sp-done"><input type="checkbox" data-k="spDone" ${t.spDone ? "checked" : ""}> Done${t.spDone ? ` · ${esc(t.spDone.by || "")}` : ""}</label>
-        <button type="button" class="btn sm danger tl-del" data-tidel="${i}">${esc(tr("Retirer"))}</button></div></div>` : `<div class="tl-card${tlFull(t) ? " full" : ""}" data-ti="${i}" title="Frame turns green when Defect / Task, Action taken, LogPage no., WO no., a technician and the hours are filled">
+        <button type="button" class="btn sm danger tl-del" data-tidel="${i}">${esc(tr("Retirer"))}</button></div></div>` : `<div class="tl-card${tlFull(t, tgt !== "ac") ? " full" : ""}" data-ti="${i}" title="Frame turns green when Defect / Task, Action taken, LogPage no., WO no., a technician and the hours are filled">
       ${t.ai ? `<div class="${t.ok ? "ai-ok" : "ai-todo"}">${t.ok ? `✔ ${esc(tr("Vérifié et validé par"))} ${esc(t.ok.by || "")}` : `<span class="chip sm warn">✦ ${esc(tr("Encodée par Muninn – à vérifier"))}</span>`} <label class="chk ai-chk"><input type="checkbox" data-k="ok" ${t.ok ? "checked" : ""}> ${esc(tr("J'ai vérifié, c'est validé"))}</label></div>` : ""}
       <div class="tl-2"><label class="f"><span>${esc(tr("Défaut / tâche"))}</span><textarea data-k="text" rows="2">${esc(t.text || "")}</textarea></label>
         <label class="f"><span>${esc(tr("Action / travail fait"))}</span><textarea data-k="action" rows="2" placeholder="${esc(tr("Vide = à faire"))}">${esc(t.action || "")}</textarea></label></div>
-      <div class="row-g wrap tl-meta"><label class="f"><span>LogPage n°</span><input class="mono" data-k="logPage" value="${esc(t.logPage || "")}"></label><label class="f"><span>WO n°</span><input class="mono" data-k="wo" value="${esc(t.wo || "")}"></label>
+      <div class="row-g wrap tl-meta"><label class="f tl-lw"><span>LogPage n°</span><input class="mono" data-k="logPage" value="${esc(t.logPage || "")}"></label><label class="f tl-lw"><span>WO n°</span><input class="mono" data-k="wo" value="${esc(t.wo || "")}"></label>
         <div class="f tl-techs"><span>${esc(tr("Techniciens et MHRS"))}</span><div class="row-g wrap">${(t.techs || []).map((x, j) => `<span class="tl-tech">${esc(sName(x.id))} <input class="mono" data-tj="${j}" value="${esc(x.h ?? "")}" placeholder="h" inputmode="decimal"> <button type="button" class="x" data-tdel="${j}" aria-label="${esc(tr("Retirer"))}">×</button></span>`).join("")}
           <select data-tadd><option value="">+ ${esc(tr("technicien"))}</option>${people.filter(p => !(t.techs || []).some(x => x.id === p.id)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
           ${(t.techs || []).some(x => numH(x.h)) ? "" : `<label class="tl-tot">${esc(tr("ou total"))} <input class="mono" data-k="mhrs" value="${esc(t.mhrs || "")}" placeholder="h" inputmode="decimal"></label>`}</div></div>
@@ -549,7 +550,7 @@ ACTIONS["visit-form"] = el => {
     if (e.target.dataset.k === "ok") { if (e.target.checked) t.ok = { by: meName(), at: new Date().toISOString() }; else delete t.ok; drawTasks(); return; }
     if (e.target.dataset.k === "equip") t.equip = e.target.checked; else if (e.target.dataset.k === "unc") { t.unc = e.target.checked; e.target.closest(".tl-unc").classList.toggle("on", t.unc); } else if (e.target.dataset.k) t[e.target.dataset.k] = e.target.value; else if (e.target.dataset.tj != null) t.techs[+e.target.dataset.tj].h = e.target.value;
     if (e.target.dataset.tj != null || e.target.dataset.k === "mhrs") { const b = $t.querySelector(".tl-add b"); if (b) b.textContent = fmtH(tasks.reduce((a, x) => a + taskH(x), 0)) || "0"; }
-    c.classList.toggle("full", tlFull(t)); });
+    c.classList.toggle("full", tlFull(t, tgt !== "ac")); });
   $t.addEventListener("change", e => { if (e.target.matches("[data-tadd]") && e.target.value) { const t = tasks[+e.target.closest("[data-ti]").dataset.ti]; t.techs = [...(t.techs || []), { id: e.target.value, h: "" }]; drawTasks(); }
     if (e.target.dataset.tj != null) drawTasks(); });
   $t.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const c = b.closest("[data-ti]");
@@ -769,7 +770,7 @@ ACTIONS["ho-sign"] = el => {
   const eq = equipTodo(id), ck = (hoDoc(id) || {}).checks || {}, miss = stationChecks().filter(c => !ck[c]), aiN = aiTaskPending(id);
   /* chaque avion : Arrival Flight No., Arrival LogBook No. et toutes les tâches du Tech Log complètes (cadres verts) */
   const inc = hoItems(id, "visit").filter(v => !visitOff(v)).map(v => ({ v, why: [!visitNonAc(v) && !String(v.flight || "").trim() && "Arrival Flight No.", !visitNonAc(v) && !String(v.atl || "").trim() && "Arrival LogBook No.",
-    visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t)).length && `${visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t)).length} Tech Log task(s) not complete`,
+    visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t, visitNonAc(v))).length && `${visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t, visitNonAc(v))).length} Tech Log task(s) not complete`,
     visitTasks(v).filter(t => t.sp && !tlFull(t)).length && `${visitTasks(v).filter(t => t.sp && !tlFull(t)).length} special task(s) not done`].filter(Boolean) })).filter(x => x.why.length);
   const noLead = hoItems(id, "visit").filter(v => !visitOff(v) && !visitNonAc(v) && !(v.crsLead && (v.crs || []).includes(v.crsLead)));
   if (k === "out" && (eq.length || miss.length || aiN || inc.length)) { modal(`${mHead(tr("Shift pas encore remis"))}<div class="body stack">
