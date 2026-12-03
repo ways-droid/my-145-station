@@ -6,10 +6,17 @@
    Couverture : pour chaque jour et chaque équipe (jour 08-20, nuit 20-08), nombre de personnes présentes qualifiées
    par type d'avion, et nombre avec I (approbation israélienne, requise pour signer les avions 4X-). */
 const RCODE_DEF = [
-  ["D", "Jour (08-20 LT)", "day", "green"], ["N", "Nuit (20-08 LT)", "night", "blue"], ["D/N", "Jour ou nuit (à affecter)", "pending", "purple"],
+  ["D", "Day", "day", "green"], ["N", "Night", "night", "blue"], ["E", "Evening", "evening", "amber"], ["D/N", "Jour ou nuit (à affecter)", "pending", "purple"],
   ["C", "Horaire libre", "custom", "teal"], ["T", "Jour de voyage (aller ou retour)", "travel", "orange"], ["TLV", "À la station, sans shift précis", "station", "grey"],
   ["OJT", "Formation sur le terrain (OJT)", "training", "yellow"], ["TRNG", "Formation", "training", "yellow"], ["OFF", "Repos / congé", "off", "white"]];
-const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / flight mech)" };
+const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", evening: "Evening shift (counts on the day and night shifts)", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / flight mech)" };
+/* type de contrat : chaque type a ses horaires standards (Roster → Codes), en heure locale de la station */
+const CONTRACT_DEF = { contractor: [["D", "08:00", "20:00"], ["N", "20:00", "08:00"]], employee: [["E", "16:00", "00:30"], ["N", "00:00", "08:30"], ["D", "08:00", "16:30"]] };
+const CONTRACT_LBL = { contractor: "Contractor", employee: "Employee" };
+const contractOf = p => p && p.contract === "employee" ? "employee" : "contractor";
+const contractShifts = k => { const s = (settings().contractShifts || {})[k]; return Array.isArray(s) && s.length ? s : CONTRACT_DEF[k].map(([c, start, end]) => ({ c, start, end })); };
+const stdHours = (p, c) => contractShifts(contractOf(p)).find(x => x.c === c) || (c === "D" || c === "N" ? contractShifts("contractor").find(x => x.c === c) : null);
+const ltTxt = (a, b) => `${a} - ${b} LT`;
 const rcodes = () => { const lbl = settings().rosterLabels || {}; return RCODE_DEF.map(([c, l, k, col]) => ({ c, l: lbl[c] || l, k, col })); };
 const rcode = c => rcodes().find(x => x.c === c) || (/^[A-Z]{3}$/.test(c || "") ? { c, l: "Détaché · " + c, k: "away", col: "red" } : { c, l: c, k: "other", col: "grey" });
 /* mode édition : le roster ne se modifie qu'après l'avoir activé (bouton), avec un cadre très visible jusqu'à ce qu'on le désactive */
@@ -32,16 +39,17 @@ const rosterDoc = (sid, ym) => S.roster.find(r => r.id === rosterId(sid, ym));
 const rcell = (sid, date) => (rosterDoc(sid, ymOf(date))?.days || {})[String(+date.slice(8))] || null;
 const hh = s => { const m = /^(\d{1,2}):?(\d{2})?$/.exec(s || ""); return m ? +m[1] + (+m[2] || 0) / 60 : null; };
 /* équipes couvertes par une case : "day", "night" */
-function cellShifts(x) {
+function cellShifts(x, p) {
   if (!x) return [];
   const k = rcode(x.c).k;
   if (k === "day") return ["day"]; if (k === "night") return ["night"];
+  if (k === "evening") { const h = stdHours(p, "E"); return h ? cellShifts({ c: "C", start: h.start, end: h.end }) : ["day", "night"]; }
   if (k === "custom") { const a = hh(x.start), b = hh(x.end); if (a == null) return []; const end = b == null ? a + 12 : (b <= a ? b + 24 : b), out = [];
     if (Math.min(end, 20) - Math.max(a, 8) >= 4) out.push("day"); if (Math.min(end, 32) - Math.max(a, 20) >= 4 || Math.min(end, 8) - a >= 4) out.push("night"); return out.length ? out : [a >= 8 && a < 20 ? "day" : "night"]; }
   return [];
 }
 const toAssign = date => rosterStaff().filter(p => rcode(rcell(p.id, date)?.c).k === "pending");
-const onShift = (date, sh) => rosterStaff().filter(p => cellShifts(rcell(p.id, date)).includes(sh));
+const onShift = (date, sh) => rosterStaff().filter(p => cellShifts(rcell(p.id, date), p).includes(sh));
 const rated = (p, t) => !!(p.ratings || {})[t];
 const hasI = (p, t) => ratingHas(p, t, "I");
 const anyI = p => Object.keys(p.ratings || {}).some(t => hasI(p, t));
@@ -66,8 +74,9 @@ function fridayOff() { const s = settings(); return typeof s.fridayOff === "bool
 const dayCls = d => { const w = new Date(d + "T12:00:00").getDay(); return w === 0 || w === 6 ? "we" : w === 5 && fridayOff() ? "fri" : ""; };
 const SH_LBL = { day: "Jour", night: "Nuit" };
 /* contenu d'une case à largeur fixe : un horaire libre s'affiche sur deux lignes (début / fin), le détail reste au survol */
-const cellHtml = x => !x ? "" : rcode(x.c).k === "custom" && x.start ? `<span class="rtt">${esc(x.start.replace(":00", ""))}</span><span class="rtt">${esc((x.end || "").replace(":00", ""))}</span>` : esc(x.c.length > 4 ? x.c.slice(0, 4) : x.c);
-const cellTxt = x => !x ? "" : rcode(x.c).k === "custom" && x.start ? `${x.start.replace(":00", "")}-${(x.end || "").replace(":00", "")}` : x.c;
+/* contenu d'une case à largeur fixe : le code seul ; les heures (horaire libre, horaires du contrat) restent au survol */
+const cellHtml = x => !x ? "" : esc(x.c.length > 4 ? x.c.slice(0, 4) : x.c);
+const cellTxt = (x, p) => { if (!x) return ""; if (rcode(x.c).k === "custom" && x.start) return ltTxt(x.start, x.end || "?"); const h = p && ["D", "N", "E"].includes(x.c) ? stdHours(p, x.c) : null; return h ? ltTxt(h.start, h.end) : x.c; };
 
 VIEWS.roster = {
   render() {
@@ -101,8 +110,8 @@ function rosterMonth() {
   const view = `<div class="rbar rview"><label class="chk line small"><input type="checkbox" data-a="roster-col" ${UI.rcol ? "checked" : ""}> ${esc(tr("Griser toute la colonne des week-ends"))}${fridayOff() ? esc(tr(" et vendredis")) : ""}</label>
     ${fridayOff() ? `<label class="small row-g">${esc(tr("Vendredi"))} <input type="range" id="r-fri" min="0" max="100" step="5" value="${UI.rfri}" style="width:110px" aria-label="${esc(tr("Intensité du moucheté du vendredi"))}"></label>` : ""}</div>`;
   return `${bar}${view}<div class="panel"><div class="tablewrap rwrap"><table class="roster ${brush != null ? "painting" : ""}" style="--fri-a:${(UI.rfri / 100 * 0.6).toFixed(3)}"><thead><tr><th class="rname">Nom</th>${dates.map(d => `<th class="${dayCls(d)}${mcls(d)} ${d === today() ? "today" : ""}"${mcls(d) ? ` title="${esc(MONTHS[+d.slice(5, 7) - 1])}"` : ""}><span>${["S", "M", "T", "W", "T", "F", "S"][wd(d)]}</span>${+d.slice(8)}${mcls(d) ? `<em class="rmlbl">${esc(MONTHS[+d.slice(5, 7) - 1].slice(0, 3))}</em>` : ""}</th>`).join("")}</tr></thead><tbody>
-    ${ppl.map(p => `<tr><th class="rname"><a href="#" data-a="staff-open" data-id="${p.id}">${esc(p.name)}</a><div class="muted small">${esc([STAFF_FN[p.function], Object.entries(p.ratings || {}).map(([t, l]) => t.replace(/^B/, "") + " " + l).join(" · ")].filter(Boolean).join(" · "))}</div></th>
-      ${dates.map(d => { const x = rcell(p.id, d), c = x ? rcode(x.c) : null; const fa = (fat[p.id] || {})[d]; return `<td class="rc ${c ? "rc-" + c.col : ""}${x && x.duty ? " rd-" + x.duty : ""} ${UI.rcol ? dayCls(d) : ""}${mcls(d)} ${d === today() ? "today" : ""}${fa ? " rfat" : ""}" data-rc="${p.id}|${d}" title="${esc([c ? tr(c.l) + (x.note && isOffice() ? " · " + x.note : "") : "", x && x.duty && typeof DUTY !== "undefined" ? DUTY[x.duty].l : "", x && (rcode(x.c).k === "custom" || x.c.length > 4) ? cellTxt(x) : "", ...(fa || []).map(a => "⚠ " + a)].filter(Boolean).join("\n"))}">${cellHtml(x)}${x && x.note ? "<i class=\"rnote\"></i>" : ""}</td>`; }).join("")}</tr>`).join("")}
+    ${ppl.map(p => `<tr><th class="rname"><a href="#" data-a="staff-open" data-id="${p.id}">${esc(p.name)}</a> <span class="ctr-tag ${contractOf(p)}" title="${esc(CONTRACT_LBL[contractOf(p)])}">${contractOf(p) === "employee" ? "EMP" : "CTR"}</span><div class="muted small">${esc([STAFF_FN[p.function], Object.entries(p.ratings || {}).map(([t, l]) => t.replace(/^B/, "") + " " + l).join(" · ")].filter(Boolean).join(" · "))}</div></th>
+      ${dates.map(d => { const x = rcell(p.id, d), c = x ? rcode(x.c) : null; const fa = (fat[p.id] || {})[d]; return `<td class="rc ${c ? "rc-" + c.col : ""}${x && ["D", "N", "E"].includes(x.c) && contractOf(p) === "employee" ? " remp" : ""}${x && x.duty ? " rd-" + x.duty : ""} ${UI.rcol ? dayCls(d) : ""}${mcls(d)} ${d === today() ? "today" : ""}${fa ? " rfat" : ""}" data-rc="${p.id}|${d}" title="${esc([c ? tr(c.l) + (x.note && isOffice() ? " · " + x.note : "") : "", x && x.duty && typeof DUTY !== "undefined" ? DUTY[x.duty].l : "", x && (rcode(x.c).k === "custom" || x.c.length > 4 || ["D", "N", "E"].includes(x.c)) ? cellTxt(x, p) + (["D", "N", "E"].includes(x.c) ? " · " + CONTRACT_LBL[contractOf(p)] : "") : "", ...(fa || []).map(a => "⚠ " + a)].filter(Boolean).join("\n"))}">${cellHtml(x)}${x && x.note ? "<i class=\"rnote\"></i>" : ""}</td>`; }).join("")}</tr>`).join("")}
     ${covRows}<tr class="rcov"><th class="rname small">D/N à affecter</th>${dates.map((d, i) => { const k = cov[i] ? toAssign(d).length : 0; return `<td class="${k ? "todo" : ""}">${k || ""}</td>`; }).join("")}</tr></tbody></table></div><div class="pad hint">Couverture : nombre de personnes présentes qualifiées sur le type, par équipe. En rouge : personne de qualifié (ou personne avec I pour signer les 4X-). Les autorisations de signer restent dans AMOS.</div></div>`;
 }
 function rosterToday() {
@@ -119,8 +128,18 @@ function rosterCodes() {
   return `<form class="panel" id="f-rcodes"><div class="tablewrap"><table><thead><tr><th>Code</th><th>Libellé</th><th>Compte comme</th></tr></thead><tbody>
     ${rcodes().map(c => `<tr><td><span class="rcode rc-${c.col}">${esc(c.c)}</span></td><td>${ed ? `<input class="rc-lbl" data-c="${esc(c.c)}" value="${esc(c.l)}">` : esc(c.l)}</td><td class="muted">${esc(RKIND_LBL[c.k])}</td></tr>`).join("")}
     <tr><td><span class="rcode rc-red">LGG</span></td><td class="muted">Code de 3 lettres d'une autre station</td><td class="muted">${RKIND_LBL.away}</td></tr>
-    </tbody></table></div>${ed ? `<div class="pad"><button class="btn primary">Enregistrer les libellés</button></div>` : ""}</form>`;
+    </tbody></table></div>${ed ? `<div class="pad"><button class="btn primary">Enregistrer les libellés</button></div>` : ""}</form>
+  <form class="panel" id="f-cshifts" style="margin-top:14px"><div class="pad"><h3>Standard shifts per contract</h3><div class="muted small">Station local time. A contractor or an employee follows these hours in the roster (D, N, E).</div></div><div class="tablewrap"><table><thead><tr><th>Contract</th><th>Code</th><th>Start</th><th>End</th></tr></thead><tbody>
+    ${Object.keys(CONTRACT_DEF).flatMap(k => contractShifts(k).map(x => `<tr><td>${esc(CONTRACT_LBL[k])}</td><td><span class="rcode rc-${rcode(x.c).col}${k === "employee" ? " remp" : ""}">${esc(x.c)}</span></td>
+      <td><input type="time" class="cs-t" data-k="${k}" data-c="${esc(x.c)}" data-f="start" value="${esc(x.start)}" ${ed ? "" : "disabled"}></td><td><input type="time" class="cs-t" data-k="${k}" data-c="${esc(x.c)}" data-f="end" value="${esc(x.end)}" ${ed ? "" : "disabled"}></td></tr>`)).join("")}
+    </tbody></table></div>${ed ? `<div class="pad"><button class="btn primary">Save the hours</button></div>` : ""}</form>`;
 }
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "f-cshifts") return; e.preventDefault();
+  const out = {}; for (const k of Object.keys(CONTRACT_DEF)) out[k] = contractShifts(k).map(x => ({ c: x.c, start: x.start, end: x.end }));
+  e.target.querySelectorAll(".cs-t").forEach(i => { const r = out[i.dataset.k].find(x => x.c === i.dataset.c); if (r && /^\d{2}:\d{2}$/.test(i.value)) r[i.dataset.f] = i.value; });
+  await saveSettings({ contractShifts: out }); toast("Hours saved");
+});
 document.addEventListener("submit", async e => {
   if (e.target.id !== "f-rcodes") return; e.preventDefault();
   const lbl = {}; e.target.querySelectorAll(".rc-lbl").forEach(i => { const def = RCODE_DEF.find(x => x[0] === i.dataset.c); if (i.value.trim() && i.value.trim() !== def[1]) lbl[i.dataset.c] = i.value.trim(); });
@@ -175,7 +194,7 @@ const brushCell = () => UI.rbrush ? Object.assign({ c: UI.rbrush }, rcode(UI.rbr
 function paintTd(td) {
   if (!rPaint || rPaint.has(td.dataset.rc)) return;
   rPaint.add(td.dataset.rc); const x = brushCell(), c = x && rcode(x.c);
-  td.className = `rc ${c ? "rc-" + c.col : ""} painted`; td.textContent = cellTxt(x);
+  td.className = `rc ${c ? "rc-" + c.col : ""} painted`; td.textContent = x ? x.c : "";
 }
 document.addEventListener("pointerdown", e => {
   const td = e.target.closest && e.target.closest("td[data-rc]"); if (!td || UI.rbrush == null || !rosterEd()) return;
@@ -213,6 +232,8 @@ document.addEventListener("click", e => {
     ev.preventDefault();
     let c = val("rc-code"); if (c === "?") { c = val("rc-st").toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) { toast("Code de station : 3 lettres, ex. LGG."); return; } }
     const cell = c ? Object.assign({ c }, rcode(c).k === "custom" ? { start: val("rc-start"), end: val("rc-end") } : {}, val("rc-note") ? { note: val("rc-note") } : {}, val("rc-duty") ? { duty: val("rc-duty") } : {}) : null;
+    /* case calculée depuis les shifts (jour + nuit) corrigée à la main : elle garde son lien au shift et ses heures ne sont plus recalculées */
+    if (cell && x.fromShift && c === x.c) Object.assign(cell, { fromShift: x.fromShift }, x.prev ? { prev: x.prev } : {}, c === "C" && (cell.start !== x.start || cell.end !== x.end || x.manual) ? { manual: true } : {});
     const to = m.querySelector("#rc-until")?.checked ? val("rc-to") : d, ch = [];
     for (let x2 = d; x2 <= to && ch.length < 370; x2 = addDays(x2, 1)) ch.push([sid, x2, cell]);
     closeModal(); await rosterSet(ch); toast("Roster enregistré");

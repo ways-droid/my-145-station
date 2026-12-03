@@ -30,7 +30,7 @@ const numQty = s => { const m = /(\d+(?:[.,]\d+)?)/.exec(String(s || "")); retur
 /* propositions de lignes pour les shifts du mois qui n'ont pas encore de lignes */
 function chProposals(ym) {
   const done = new Set(S.chargeLines.map(l => l.src && l.src.item + "|" + l.src.part).filter(Boolean)), out = [], taken = [], rotOf = {};
-  const visits = S.shiftItems.filter(x => x.kind === "visit" && (x.ho || "").startsWith(ym) && x.reg).sort((a, b) => (a.ho + (a.arr || "")).localeCompare(b.ho + (b.arr || "")));
+  const visits = S.shiftItems.filter(x => x.kind === "visit" && (x.ho || "").startsWith(ym) && x.reg && !x.target).sort((a, b) => (a.ho + (a.arr || "")).localeCompare(b.ho + (b.arr || "")));
   for (const v of visits) {
     const date = v.ho.slice(0, 10), c = client(v.clientId) || clientOfReg(v.reg); if (!c) continue;
     const sameRot = S.chargeLines.find(l => l.src && l.src.item === v.id);

@@ -188,6 +188,9 @@ const onGround = v => { if (!v.reg || (v.chtOff && String(v.chtBy || "").trim())
   const landed = !!v.ata || !!(r && r.arr && !r.arr.eta && r.arr.ms != null), gone = !!v.atd || !!(r && r.dep); return landed && !gone; };
 const groundTag = v => onGround(v) ? `<div class="gnd-tag">GROUND${v.stand ? " PK " + esc(v.stand) : ""}</div>` : "";
 const visitOff = v => !!(v.chtOff && String(v.chtBy || "").trim());
+/* ligne du shift qui n'est pas un avion : tâches de la station (Station) ou autres (Other) ; pas de vol, de LogBook ni de Flightradar24 */
+const NONAC = { station: "Station", other: "Other" };
+const visitNonAc = v => !!(v && NONAC[v.target]);
 const hasWork = v => !!((v.tasks || []).length || (v.crs || []).length || (v.mech || []).length || v.planned || v.done || v.notes || v.mhrs || v.atl || v.cht || v.chtOff || (v.scans || []).length);
 /* shift (id) qui contient un instant UTC, à l'heure de la station */
 function shiftOfUtc(ms) {
@@ -373,7 +376,7 @@ ACTIONS["vo-toggle"] = el => { UI.voOpen = UI.voOpen || new Set(); const g = el.
 /* 2. travail prévu / fait par avion */
 function shiftVisits(id) {
   const rows = hoItems(id, "visit"), ed = hoEd(id);
-  return sec(2, "Travail du shift (prévu et fait)", "Un avion par ligne. Le client est retrouvé par l'immatriculation. La CRS se fait dans AMOS.", (FR24 && FR24.configured && (rows.length || (S.aircraft || []).length) ? `<button class="btn sm" data-a="fr24-track" data-ho="${id}">Flightradar24</button>` : "") + (ed ? `<button class="btn sm primary" data-a="visit-form" data-ho="${id}">Ajouter un avion</button>` : ""),
+  return sec(2, "Travail du shift (prévu et fait)", "Un avion par ligne. Le client est retrouvé par l'immatriculation. La CRS se fait dans AMOS.", (FR24 && FR24.configured && (rows.length || (S.aircraft || []).length) ? `<button class="btn sm" data-a="fr24-track" data-ho="${id}">Flightradar24</button>` : "") + (ed ? `<button class="btn sm" data-a="visit-form" data-ho="${id}" data-tgt="station" title="Tasks not on an aircraft: Station or Other">Station / Other</button><button class="btn sm primary" data-a="visit-form" data-ho="${id}">Ajouter un avion</button>` : ""),
     (aiTaskPending(id) ? `<div class="banner warn">✦ ${plural(aiTaskPending(id), "tâche")} ${esc(tr("du Tech Log encodée(s) par Muninn : vérifiez chacune et cochez « J'ai vérifié, c'est validé ». Le shift ne peut pas être remis avant."))}</div>` : "") +
     (FR24ERR && rows.length ? `<div class="banner warn">${esc(tr(FR24ERR))}</div>` : "") +
     (rows.length ? `<div class="tablewrap"><table class="visits"><thead><tr><th>Avion</th><th>ARR / DEP (UTC)</th><th>CRS</th><th>Mécanos</th><th>Tech Log : défaut / tâche → action</th><th>MHRS</th><th title="${esc(tr("LogBook n° d'arrivée"))}">LogBook</th></tr></thead>${rows.map(v => { const ck = visitCheck(v), c = clientOfReg(v.reg);
@@ -388,9 +391,9 @@ function shiftVisits(id) {
       const gid = visitGid(v), open = UI.voOpen && UI.voOpen.has(gid);
       const tog = other.length ? `<button type="button" class="vo-tog ${open ? "on" : ""}" data-a="vo-toggle" data-g="${esc(gid)}" title="${esc(tr(open ? "Masquer les données des autres shifts" : "Afficher les données des autres shifts"))}">${open ? "▾" : "▸"} ${esc(tr(plural(other.length, "autre shift", "autres shifts")))} <span class="vo-n">(${[prev.length ? "↑" + prev.length : "", next.length ? "↓" + next.length : ""].filter(Boolean).join(" ")})</span></button>` : "";
       if (!open) { prev.length = 0; next.length = 0; }
-      return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
-        <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">ETA</span> <b>${esc(zHM(v.arr))}</b>${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">ETD</span> <b>${esc(zHM(v.dep))}</b>${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>
-          <div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${fr24Line(v)}</div>${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
+      return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${visitNonAc(v) ? `<span class="chip nonac ${esc(v.target)}">${esc(NONAC[v.target])}</span>` : `${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>`}${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
+        <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">${visitNonAc(v) ? "START" : "ETA"}</span> <b>${esc(zHM(v.arr))}</b>${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">${visitNonAc(v) ? "END" : "ETD"}</span> <b>${esc(zHM(v.dep))}</b>${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>
+          ${visitNonAc(v) ? "" : `<div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${fr24Line(v)}</div>`}${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
         <td class="small">${techLogHtml(v)}${v.notes ? `<div class="muted">${esc(v.notes)}</div>` : ""}</td><td class="mono small">${fmtH(visitH(v))}</td><td class="mono small">${esc(v.atl || "")}</td></tr>` + next.map((x, i) => ghost(x, i, "next")).join("") + `</tbody>`; }).join("")}</table></div>`
       : `<div class="pad muted">Aucun avion pour ce shift.</div>`));
 }
@@ -419,12 +422,13 @@ const crsLeadOf = m => { const r = m.querySelector('#vi-crs input[type="radio"]:
   return { crs: crs.sort((a, b) => (b === l) - (a === l)), crsLead: l }; };
 const picked = (m, id) => [...m.querySelectorAll(`#${id} input[type="checkbox"]:checked`)].map(i => i.value);
 ACTIONS["visit-form"] = el => {
-  const v = S.shiftItems.find(i => i.id === el.dataset.id) || { kind: "visit", ho: el.dataset.ho, crs: [], mech: [] };
+  const v = S.shiftItems.find(i => i.id === el.dataset.id) || Object.assign({ kind: "visit", ho: el.dataset.ho, crs: [], mech: [] }, el.dataset.tgt ? { target: el.dataset.tgt } : {});
+  let tgt = NONAC[v.target] ? v.target : "ac";
   const h = hoDoc(v.ho) || {}, [date, sh] = [v.ho.slice(0, 10), v.ho.slice(11)];
   const crew = Array.from(new Set([...onShift(date, sh).map(p => p.id), ...(h.extra || []), ...(v.crs || []), ...(v.mech || [])])).map(staff).filter(Boolean).sort(staffSort);
   const others = staffActive().filter(p => !crew.includes(p)).sort(staffSort);
   const certs = crew.filter(p => (p.licences || []).length || staffTR(p).length);
-  const m = modal(`${mHead(v.id ? "Avion · " + esc(v.reg) : "Nouvel avion")}<form><div class="body stack"><div class="fields">
+  const m = modal(`${mHead(v.id ? (NONAC[v.target] ? esc(NONAC[v.target]) : "Avion · " + esc(v.reg)) : "Nouvel avion")}<form><div class="body stack"><div class="seg vi-tgt" role="group" aria-label="Aircraft, Station or Other">${[["ac", "✈ Aircraft"], ["station", "Station"], ["other", "Other"]].map(([k, l]) => `<button type="button" data-tgt="${k}" class="${k === tgt ? "on" : ""}">${l}</button>`).join("")}</div><div class="fields">
     ${field("vi-reg", "Immatriculation", v.reg, { cls: "mono", ph: "9H-ABC", required: true, autofocus: true })}<datalist id="vi-regs">${(S.aircraft || []).filter(a => a.active !== false).map(a => `<option value="${esc(a.reg)}">${esc([a.acType, a.variant].filter(Boolean).join(" "))}</option>`).join("")}</datalist>${field("vi-ac", "Type d'avion", v.acType || "", { type: "select", options: [["", "—"], ...acTypes().map(t => [t, t])] })}
     ${field("vi-arr", "ETA prévue (UTC)", v.arr, { ph: "14:35", cls: "mono" })}${field("vi-arrd", "Date d'arrivée (UTC)", v.arrDate || "", { type: "date" })}${field("vi-dep", "ETD prévue (UTC)", v.dep, { ph: "17:10", cls: "mono" })}${field("vi-depd", "Date de départ (UTC)", v.depDate || "", { type: "date" })}
     ${field("vi-ata", "ATA (UTC)", v.ata || "", { ph: "14:41", cls: "mono" })}${field("vi-atd", "ATD (UTC)", v.atd || "", { ph: "17:22", cls: "mono" })}
@@ -440,7 +444,21 @@ ACTIONS["visit-form"] = el => {
     <label class="chk"><input type="checkbox" id="vi-open" ${v.open ? "checked" : ""}> Travail non terminé : à reprendre par le shift suivant</label>
     <div class="err" id="vi-warn"></div>${v.id ? odScansHtml(v) : ""}</div>
     <footer>${v.id ? `<div class="left"><button type="button" class="btn danger" data-a="item-del" data-id="${v.id}">Supprimer</button></div>` : ""}<button type="button" class="btn" data-close>Annuler</button><button class="btn primary" ${dis()}>Enregistrer</button></footer></form>`, "lg");
-  const cur = () => ({ reg: val("vi-reg").toUpperCase(), acType: val("vi-ac"), crs: picked(m, "vi-crs") });
+  const cur = () => tgt === "ac" ? { reg: val("vi-reg").toUpperCase(), acType: val("vi-ac"), crs: picked(m, "vi-crs"), target: "" } : { reg: NONAC[tgt].toUpperCase(), acType: "", crs: picked(m, "vi-crs"), target: tgt };
+  /* Station / Other : pas d'immatriculation, de type, de vol, de LogBook ni de CHT ; ETA / ETD deviennent Start / End */
+  const AC_ONLY = ["vi-reg", "vi-ac", "vi-ata", "vi-atd", "vi-flt", "vi-atl", "vi-stand"];
+  const tgtUi = () => {
+    const ac = tgt === "ac";
+    m.querySelectorAll(".vi-tgt button").forEach(b => b.classList.toggle("on", b.dataset.tgt === tgt));
+    for (const k of AC_ONLY) { const i = m.querySelector("#" + k); if (!i) continue; i.closest("label").style.display = ac ? "" : "none"; if (k === "vi-reg") i.required = ac; }
+    m.querySelector(".cht-f").style.display = ac ? "" : "none"; m.querySelector("#vi-client").style.display = ac ? "" : "none";
+    const lb = (k, a, b) => { const l = m.querySelector("#" + k)?.closest("label"), n = l && l.firstChild; if (n && n.nodeType === 3) n.textContent = ac ? a : b; };
+    const pk = (k, a, b) => { const sp = m.querySelector("#" + k)?.previousElementSibling; if (sp) sp.textContent = ac ? a : b; };
+    pk("vi-crs", tr("CRS (affectés à cet avion)"), "CRS (assigned)"); pk("vi-mech", tr("Mécanos / aides"), "Mechanics / helpers");
+    lb("vi-arr", tr("ETA prévue (UTC)"), "Start (UTC)"); lb("vi-dep", tr("ETD prévue (UTC)"), "End (UTC)"); lb("vi-arrd", tr("Date d'arrivée (UTC)"), "Start date (UTC)"); lb("vi-depd", tr("Date de départ (UTC)"), "End date (UTC)");
+    if (!v.id && m.querySelector("header h2")) m.querySelector("header h2").textContent = ac ? tr("Nouvel avion") : NONAC[tgt];
+  };
+  m.querySelectorAll(".vi-tgt button").forEach(b => b.onclick = () => { tgt = b.dataset.tgt; tgtUi(); });
   /* date de départ proposée : première occurrence de l'heure DEP après l'arrivée (23:00 → 05:00 = le lendemain) ; modifiable */
   let depTouched = !!v.depDate, arrTouched = !!v.arrDate;
   const times = () => ({ ho: v.ho, arr: val("vi-arr"), dep: val("vi-dep"), arrDate: val("vi-arrd"), depDate: val("vi-depd"), fr24: v.fr24 });
@@ -514,22 +532,22 @@ ACTIONS["visit-form"] = el => {
   /* Arrival Flight No. et Arrival LogBook No. : rouge tant que vide, vert une fois rempli ; texte bleu = rempli par Flightradar24 */
   m.querySelector("#vi-chton").onchange = e => { m.querySelector(".cht-by").style.display = e.target.checked ? "none" : ""; if (!e.target.checked) m.querySelector("#vi-chtby").focus(); };
   const reqUpd = () => m.querySelectorAll(".req-f").forEach(i => { i.classList.toggle("ok", !!i.value.trim()); i.classList.toggle("ko", !i.value.trim()); });
-  m.querySelectorAll(".req-f").forEach(i => i.addEventListener("input", () => { if (i.id === "vi-flt") i.classList.remove("auto-f"); reqUpd(); })); reqUpd(); upd();
+  m.querySelectorAll(".req-f").forEach(i => i.addEventListener("input", () => { if (i.id === "vi-flt") i.classList.remove("auto-f"); reqUpd(); })); reqUpd(); upd(); tgtUi();
   const add = m.querySelector("#vi-add");
   if (add) add.onchange = () => { const p = staff(add.value); if (!p) return; for (const box of ["vi-crs", "vi-mech"]) m.querySelector("#" + box).insertAdjacentHTML("beforeend", `<label class="chk"><input type="checkbox" value="${p.id}"> <span class="sp-nm" data-sid="${p.id}">${esc(p.name)}</span></label>`); upd(); add.querySelector(`option[value="${p.id}"]`).remove(); add.value = ""; };
   m.querySelector("form").onsubmit = async e => {
     e.preventDefault();
-    const c = clientOfReg(val("vi-reg")), reg = val("vi-reg").toUpperCase();
-    const dup = hoItems(v.ho, "visit").find(x => x.id !== v.id && normReg(x.reg) === normReg(reg));
+    const c = tgt === "ac" ? clientOfReg(val("vi-reg")) : null, reg = cur().reg;
+    const dup = tgt === "ac" && hoItems(v.ho, "visit").find(x => x.id !== v.id && normReg(x.reg) === normReg(reg));
     if (dup && !m.dataset.dupOk) { const w = m.querySelector("#vi-warn");
       w.innerHTML = `<div class="banner warn">${esc(tr("Cet avion est déjà dans ce shift. Est-ce une erreur, ou un autre vol ?"))}<div class="row-g wrap" style="margin-top:6px"><button type="button" class="btn sm" data-dupx>${esc(tr("C'est une erreur"))}</button><button type="button" class="btn sm primary" data-dupok>${esc(tr("Autre vol : enregistrer"))}</button></div></div>`;
       w.querySelector("[data-dupx]").onclick = () => closeModal();
       w.querySelector("[data-dupok]").onclick = () => { m.dataset.dupOk = "1"; m.querySelector("form").requestSubmit(); }; return; }
-    if (!m.querySelector("#vi-chton").checked && !val("vi-chtby").trim()) { m.querySelector("#vi-warn").textContent = "CHT does not cover this aircraft: fill in who covers it."; m.querySelector("#vi-chtby").focus(); return; }
+    if (tgt === "ac" && !m.querySelector("#vi-chton").checked && !val("vi-chtby").trim()) { m.querySelector("#vi-warn").textContent = "CHT does not cover this aircraft: fill in who covers it."; m.querySelector("#vi-chtby").focus(); return; }
     if (["vi-arr", "vi-dep", "vi-ata", "vi-atd"].some(k => val(k) && !hmOk(val(k)))) { m.querySelector("#vi-warn").textContent = tr("Heure invalide : format HH:MM (UTC)."); return; }
     const t = visitTimes(times());
     const arrDate = val("vi-arr") ? (val("vi-arrd") || (t.arr != null ? new Date(t.arr).toISOString().slice(0, 10) : "")) : "";
-    const data = Object.assign(strip(v), cur(), { clientId: c ? c.id : "", arr: hmNorm(val("vi-arr")), dep: hmNorm(val("vi-dep")), ata: val("vi-ata") ? hmNorm(val("vi-ata")) : "", atd: val("vi-atd") ? hmNorm(val("vi-atd")) : "", arrDate, depDate: val("vi-dep") ? val("vi-depd") : "", flight: val("vi-flt"), flightAuto: !!(v.flightAuto && val("vi-flt") === v.flight), atl: val("vi-atl"), stand: val("vi-stand").trim().toUpperCase(), chtOff: !document.getElementById("vi-chton").checked, chtBy: document.getElementById("vi-chton").checked ? "" : val("vi-chtby"), ...crsLeadOf(m),
+    const data = Object.assign(strip(v), cur(), { clientId: c ? c.id : "", arr: hmNorm(val("vi-arr")), dep: hmNorm(val("vi-dep")), ata: val("vi-ata") ? hmNorm(val("vi-ata")) : "", atd: val("vi-atd") ? hmNorm(val("vi-atd")) : "", arrDate, depDate: val("vi-dep") ? val("vi-depd") : "", flight: tgt === "ac" ? val("vi-flt") : "", flightAuto: tgt === "ac" && !!(v.flightAuto && val("vi-flt") === v.flight), atl: tgt === "ac" ? val("vi-atl") : "", stand: tgt === "ac" ? val("vi-stand").trim().toUpperCase() : "", chtOff: tgt === "ac" && !document.getElementById("vi-chton").checked, chtBy: tgt === "ac" && !document.getElementById("vi-chton").checked ? val("vi-chtby") : "", ...crsLeadOf(m),
       mech: picked(m, "vi-mech"), notes: val("vi-notes"), open: m.querySelector("#vi-open").checked, order: v.order || Date.now() });
     /* Tech Log : lignes vides retirées ; textes prévu / fait et total MHRS recalculés pour la Charge Sheet, Notion et Muninn */
     const tl = tasks.filter(t => t.text.trim() || t.action.trim()).map(t => Object.assign(t, { text: t.text.trim(), action: (t.action || "").trim(), techs: (t.techs || []).filter(x => x.id) }));
@@ -540,7 +558,7 @@ ACTIONS["visit-form"] = el => {
     await visitSync(Object.assign({}, data, { id }));
     await taskEquipSync(Object.assign({}, data, { id }));
     await taskUncSync(Object.assign({}, data, { id }));
-    const n = visitShifts(data).length; toast(n > 1 ? tr("Avion enregistré") + " · " + plural(n, "shift") : "Avion enregistré");
+    const n = visitShifts(data).length; toast(visitNonAc(data) ? "Saved" : n > 1 ? tr("Avion enregistré") + " · " + plural(n, "shift") : "Avion enregistré");
   };
 };
 
@@ -706,10 +724,10 @@ ACTIONS["ho-sign"] = el => {
   /* et tous les contrôles Station Control (section 4) doivent être cochés */
   const eq = equipTodo(id), ck = (hoDoc(id) || {}).checks || {}, miss = stationChecks().filter(c => !ck[c]), aiN = aiTaskPending(id);
   /* chaque avion : Arrival Flight No., Arrival LogBook No. et toutes les tâches du Tech Log complètes (cadres verts) */
-  const inc = hoItems(id, "visit").filter(v => !visitOff(v)).map(v => ({ v, why: [!String(v.flight || "").trim() && "Arrival Flight No.", !String(v.atl || "").trim() && "Arrival LogBook No.",
+  const inc = hoItems(id, "visit").filter(v => !visitOff(v)).map(v => ({ v, why: [!visitNonAc(v) && !String(v.flight || "").trim() && "Arrival Flight No.", !visitNonAc(v) && !String(v.atl || "").trim() && "Arrival LogBook No.",
     visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t)).length && `${visitTasks(v).filter(t => !t.sp && !t.unc && !tlFull(t)).length} Tech Log task(s) not complete`,
     visitTasks(v).filter(t => t.sp && !tlFull(t)).length && `${visitTasks(v).filter(t => t.sp && !tlFull(t)).length} special task(s) not done`].filter(Boolean) })).filter(x => x.why.length);
-  const noLead = hoItems(id, "visit").filter(v => !visitOff(v) && !(v.crsLead && (v.crs || []).includes(v.crsLead)));
+  const noLead = hoItems(id, "visit").filter(v => !visitOff(v) && !visitNonAc(v) && !(v.crsLead && (v.crs || []).includes(v.crsLead)));
   if (k === "out" && (eq.length || miss.length || aiN || inc.length)) { modal(`${mHead(tr("Shift pas encore remis"))}<div class="body stack">
     ${inc.length ? `<div>Aircraft not complete (section 2, frames must be green):</div><ul>${inc.map(x => `<li><b class="mono">${esc(x.v.reg || "")}</b> · ${esc(x.why.join(", "))}</li>`).join("")}</ul>` : ""}
     ${aiN ? `<div>✦ ${plural(aiN, "tâche")} ${esc(tr("du Tech Log encodée(s) par Muninn à vérifier et valider (section 2) :"))}</div><ul>${hoItems(id, "visit").flatMap(v => visitTasks(v).filter(t => t.ai && !t.ok).map(t => `<li><b class="mono">${esc(v.reg || "")}</b> · ${esc(t.text || "")}</li>`)).join("")}</ul>` : ""}
@@ -765,7 +783,7 @@ const shiftWindow = id => { const d = id.slice(0, 10), night = id.slice(11) === 
 /* clic sur Flightradar24 : les avions du shift, plus ceux de la section Avions ; un avion suivi qui vole vers la station
    et n'est pas encore dans le shift y est ajouté (ligne créée automatiquement). La mise à jour automatique ne crée rien. */
 async function fr24Run(id, quiet, create = !quiet) {
-  let vs = hoItems(id, "visit").filter(v => v.reg);
+  let vs = hoItems(id, "visit").filter(v => v.reg && !visitNonAc(v));
   const isCur = id === hoId(...currentShift());   // les avions ne sont ajoutés que dans le shift en cours
   const fleet = !create || !isCur ? [] : (S.aircraft || []).filter(a => a.active !== false && a.reg && !vs.some(v => normReg(v.reg) === normReg(a.reg)));
   if (!vs.length && !fleet.length) { if (!quiet) toast("Aucune immatriculation dans ce shift."); return; }
@@ -804,7 +822,7 @@ const FR24_EVERY = 60 * 60000;
 let fr24Auto = {};
 function fr24AutoRun() {
   if (!FR24 || !FR24.configured || readOnly) return;
-  const [d, sh] = currentShift(), id = hoId(d, sh), vs = hoItems(id, "visit").filter(v => v.reg);
+  const [d, sh] = currentShift(), id = hoId(d, sh), vs = hoItems(id, "visit").filter(v => v.reg && !visitNonAc(v));
   if (!vs.length && !(S.aircraft || []).some(a => a.active !== false)) return;
   const last = Math.max(fr24Auto[id] || 0, Date.parse((hoDoc(id) || {}).fr24At) || 0);
   if (Date.now() - last < FR24_EVERY) return;
