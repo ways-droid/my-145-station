@@ -7,9 +7,11 @@ const wallClock = tz => { try { return new Intl.DateTimeFormat("fr-BE", { timeZo
 VIEWS.mur = {
   render() {
     const cur = currentShift(), [date, sh] = UI.wallShift || cur, id = hoId(date, sh), h = hoDoc(id) || {}, isCur = cur[0] === date && cur[1] === sh;
+    /* lignes Station / Other du shift : cartes à part, après les avions */
+    const others = hoItems(id, "visit").filter(v => visitNonAc(v)).slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
     const visits = hoItems(id, "visit").filter(v => !v.target).slice().sort((a, b) => String(a.arr || "99").localeCompare(String(b.arr || "99")));
     const crewIds = Array.from(new Set([...onShift(date, sh).map(p => p.id), ...(h.extra || [])]));
-    const on = pid => visits.filter(v => (v.crs || []).includes(pid) || (v.mech || []).includes(pid) || visitTasks(v).some(t => (t.techs || []).some(x => x.id === pid))).map(v => v.reg);
+    const on = pid => [...visits, ...others].filter(v => (v.crs || []).includes(pid) || (v.mech || []).includes(pid) || visitTasks(v).some(t => (t.techs || []).some(x => x.id === pid))).map(v => visitNonAc(v) ? NONAC[v.target] : v.reg);
     const sits = typeof sitOpen === "function" ? S.situations.filter(s => sitOpen(s) && s.showInShift).sort(sitSort) : [];
     const todo = hoItems(id, "todo").filter(x => !x.done);
     return `<div class="wall-top"><div><div class="wall-st">${esc(stationIata())} · ${esc(settings().stationName || settings().name || "")}</div><div class="wall-sh">${esc(shiftName(date, sh))}${h.foreman ? ` · ${esc(tr("Shift Foreman"))} ${esc(staff(h.foreman)?.name || h.foreman)}` : ""}</div></div>
@@ -24,7 +26,12 @@ VIEWS.mur = {
           <div class="wall-t"><span>ARR <b>${esc(zHM(v.arr))}</b></span><span>DEP <b>${esc(zHM(v.dep))}</b></span></div>${fr24Times(v)}
           <div class="wall-who"><span class="lbl">CRS</span> ${crsHtml(v, ", ") || `<span class="txt-bad">${esc(tr("à affecter"))}</span>`}</div>
           ${(v.mech || []).length ? `<div class="wall-who"><span class="lbl">${esc(tr("Mécanos"))}</span> ${(v.mech || []).map(sName).map(esc).join(", ")}</div>` : ""}
-          ${open.length ? `<ul class="wall-tasks">${open.slice(0, 5).map(t => `<li class="${t.from ? "carry" : ""}${t.sp ? " sp" : ""}">${t.sp ? "★ " : ""}${esc(t.text)}</li>`).join("")}${open.length > 5 ? `<li>… +${open.length - 5}</li>` : ""}</ul>` : visitTasks(v).length ? `<div class="wall-done">✓ ${esc(tr("Tout fait"))}</div>` : ""}</div>`; }).join("") || `<div class="wall-empty">${esc(tr("Aucun avion encodé pour ce shift."))}</div>`}</div>
+          ${open.length ? `<ul class="wall-tasks">${open.slice(0, 5).map(t => `<li class="${t.from ? "carry" : ""}${t.sp ? " sp" : ""}">${t.sp ? "★ " : ""}${esc(t.text)}</li>`).join("")}${open.length > 5 ? `<li>… +${open.length - 5}</li>` : ""}</ul>` : visitTasks(v).length ? `<div class="wall-done">✓ ${esc(tr("Tout fait"))}</div>` : ""}</div>`; }).join("")}${others.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t, true)), all = visitTasks(v);
+        return `<div class="wall-ac wall-st-card"><div class="wall-reg"><b>${esc(NONAC[v.target])}</b>${v.notes ? `<span>${esc(String(v.notes).slice(0, 60))}</span>` : ""}</div>
+          ${v.arr || v.dep ? `<div class="wall-t"><span>START <b>${esc(zHM(v.arr))}</b></span><span>END <b>${esc(zHM(v.dep))}</b></span></div>` : ""}
+          ${(v.crs || []).length ? `<div class="wall-who"><span class="lbl">CRS</span> ${(v.crs || []).map(sName).map(esc).join(", ")}</div>` : ""}
+          ${(v.mech || []).length ? `<div class="wall-who"><span class="lbl">${esc(tr("Mécanos"))}</span> ${(v.mech || []).map(sName).map(esc).join(", ")}</div>` : ""}
+          ${open.length ? `<ul class="wall-tasks">${open.slice(0, 5).map(t => `<li class="${t.from ? "carry" : ""}${t.sp ? " sp" : ""}">${t.sp ? "★ " : ""}${esc(t.text)}</li>`).join("")}${open.length > 5 ? `<li>… +${open.length - 5}</li>` : ""}</ul>` : all.length ? `<div class="wall-done">✓ ${esc(tr("Tout fait"))}</div>` : `<div class="muted">No task</div>`}</div>`; }).join("")}${visits.length || others.length ? "" : `<div class="wall-empty">${esc(tr("Aucun avion encodé pour ce shift."))}</div>`}</div>
         <aside class="wall-side"><h3>${esc(tr("Équipe"))} (${crewIds.length})</h3>${crewIds.map(staff).filter(Boolean).sort(staffSort).map(p => `<div class="wall-p"><b>${esc(p.name)}</b><span>${on(p.id).map(esc).join(" · ") || `<i>${esc(tr("libre"))}</i>`}</span></div>`).join("") || `<div class="muted">${esc(tr("Personne au roster pour ce shift."))}</div>`}
           ${todo.length ? `<h3>${esc(tr("Travail repris"))}</h3>${todo.map(x => `<div class="wall-p"><b class="mono">${esc(x.reg || "")}</b><span>${esc(x.text || "")}</span></div>`).join("")}` : ""}
           ${sits.length ? `<h3>⚠ ${esc(tr("Situations ouvertes"))}</h3>${sits.map(s => `<div class="wall-p"><b>${esc(sitName(s))}</b><span>${esc(sitParty(s))}</span></div>`).join("")}` : ""}
