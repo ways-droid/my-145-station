@@ -30,7 +30,7 @@ function log_label($coll, $d) {
     if (!is_array($d)) return '';
     if ($coll === 'notes') return empty($d['team']) ? 'Note personnelle' : trim('Note d\'équipe ' . mb_substr((string) ($d['title'] ?? ''), 0, 80));
     if ($coll === 'roster') { $n = ''; foreach (coll_docs('staff') as $id => $s) if ((string) $id === (string) ($d['staffId'] ?? '')) $n = (string) ($s['name'] ?? ''); return trim('Roster ' . ($d['month'] ?? '') . ' ' . $n); }
-    if ($coll === 'handovers') return trim('Shift ' . ($d['date'] ?? '') . ' ' . (($d['shift'] ?? '') === 'night' ? 'nuit' : 'jour'));
+    if ($coll === 'handovers') return trim('Shift ' . ($d['date'] ?? '') . ' ' . (string) ($d['shift'] ?? ''));
     if ($coll === 'shiftItems') return trim(['visit' => 'Avion', 'todo' => 'Travail non terminé', 'equip' => 'Matériel'][$d['kind'] ?? ''] ?? 'Shift') . ' ' . ($d['reg'] ?? '') . ' · ' . ($d['ho'] ?? '');
     if ($coll === 'chargeLines') return trim('Charge Sheet ' . ($d['rotation'] ?? '') . ' ' . ($d['workType'] ?? ''));
     if ($coll === 'travel') { $n = (string) (coll_docs('staff')[(string) ($d['staffId'] ?? '')]['name'] ?? ''); return trim((($d['kind'] ?? '') === 'hotel' ? 'Hôtel ' . ($d['checkIn'] ?? '') : 'Vol ' . ($d['date'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '')) . ' ' . $n); }

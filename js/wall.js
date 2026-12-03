@@ -16,7 +16,7 @@ VIEWS.mur = {
         <div class="wall-clk"><div><b>${esc(wallClock(stationTz() || undefined))}</b><span>${esc(tr("Local"))} (LT)</span></div><div><b>${esc(wallClock("UTC"))}</b><span>UTC (Z)</span></div>
         <button class="btn sm" data-a="wall-exit">${esc(tr("Quitter"))}</button></div></div>
       <div class="row-g wrap wall-sel"><button class="btn sm" data-a="wall-go" data-n="-1" aria-label="Previous shift">‹</button><button class="btn sm" data-a="wall-go" data-n="1" aria-label="Next shift">›</button>
-        <input type="date" id="wall-date" value="${esc(date)}" aria-label="Date"><div class="wall-dn">${Object.keys(SHIFTS).map(k => `<button data-a="wall-sh" data-sh="${k}" class="${k === sh ? "on " : ""}${k}">${k === "day" ? "☀️ DAY" : "🌙 NIGHT"}</button>`).join("")}</div>
+        <input type="date" id="wall-date" value="${esc(date)}" aria-label="Date"><div class="wall-dn">${shiftKeys().map(k => { const ph = shPhase(shDefK(k)); return `<button data-a="wall-sh" data-sh="${k}" class="${k === sh ? "on " : ""}${ph}">${{ day: "☀️", evening: "🌇", night: "🌙" }[ph]} ${esc(shDefK(k).name.toUpperCase())}</button>`; }).join("")}</div>
         ${isCur ? `<span class="chip good">Current shift</span>` : `<button class="btn sm primary" data-a="wall-now">Back to current shift</button>`}</div>` +
       (typeof wxBanner === "function" ? wxBanner() : "") +
       `<div class="wall-grid"><div class="wall-acs">${visits.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t)), c = visitCheck(v);   // une tâche reste au Mur tant que son cadre n'est pas vert
@@ -42,7 +42,7 @@ function wallGantt(id) {
     if (v.kind !== "visit" || !v.reg) continue;
     const t = visitTimes(v); if (t.arr == null && t.dep == null) continue;
     /* heure manquante : on borne au shift de l'escale elle-même (pas au shift affiché), et la barre est marquée « heure inconnue » */
-    const own = /^\d{4}-\d{2}-\d{2}-(day|night)$/.test(v.ho || "") ? shiftWindow(v.ho) : [a, b];
+    const own = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(v.ho || "") ? shiftWindow(v.ho) : [a, b];
     const s0 = t.arr ?? Math.min(t.dep, own[0]), s1 = t.dep ?? Math.max(t.arr, own[1]);
     if (s1 < w0 || s0 > w1) continue;
     const k = `${v.reg}|${t.arr ?? ""}|${t.dep ?? ""}`; if (seen.has(k)) continue; seen.add(k);

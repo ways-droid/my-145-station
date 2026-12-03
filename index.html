@@ -398,6 +398,7 @@ body.wall .app { grid-template-columns: 1fr; } body.wall nav.side, body.wall .to
 .wall-sel { align-items: center; gap: 10px; } .wall-sel > .btn { font-size: 22px; padding: 8px 16px; } .wall-sel input[type=date] { font-size: 18px; padding: 8px; }
 .wall-dn { display: flex; gap: 8px; } .wall-dn button { font-size: 24px; font-weight: 800; padding: 12px 28px; border-radius: 12px; border: 2px solid #ccd; background: #fff; color: #667; cursor: pointer; letter-spacing: 1px; }
 .wall-dn button.day.on { background: #fff3c4; border-color: #f5b301; color: #7a5200; box-shadow: 0 0 0 3px #f5b30155; } .wall-dn button.night.on { background: #1c2a5e; border-color: #1c2a5e; color: #fff; box-shadow: 0 0 0 3px #1c2a5e55; }
+.wall-dn button.evening.on { background: #ffe2cc; border-color: #e0703a; color: #7a2e00; box-shadow: 0 0 0 3px #e0703a55; }
 .wall-st { font-size: 34px; font-weight: 800; } .wall-sh { font-size: 20px; color: var(--muted); }
 .wall-clk { display: flex; gap: 22px; align-items: center; } .wall-clk div { text-align: center; } .wall-clk b { display: block; font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums; } .wall-clk span { font-size: 13px; color: var(--muted); }
 .wall-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; } .wall-acs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; align-content: start; }
@@ -1143,6 +1144,11 @@ table.vlist a.btn { white-space: nowrap; } .wf-tile .val.sm { font-size: 13px; l
 .dn-badge.night .dn-moon { fill: #f3f0c8; }
 .dn-badge.night .dn-star { fill: #fff; animation: dn-twinkle 2.6s ease-in-out infinite; }
 .dn-badge.night .dn-star.s2 { animation-delay: .9s; } .dn-badge.night .dn-star.s3 { animation-delay: 1.7s; }
+.dn-badge.evening { background: linear-gradient(135deg, #ff9a5a, #b8456b); color: #fff4ea; }
+.dn-badge.evening .dn-sunset { fill: #ffe08a; }
+.dn-badge.evening line { stroke: #ffe08a; stroke-width: 1.6; stroke-linecap: round; }
+.dn-badge.evening .dn-rays { animation: dn-glow 3s ease-in-out infinite; }
+@keyframes dn-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 .head h1:has(.dn-badge.day)::after { background: linear-gradient(90deg, #ffb347, #e07b00); } .head h1:has(.dn-badge.night)::after { background: linear-gradient(90deg, #463a8c, #1c2550); }
 @keyframes dn-spin { to { transform: rotate(360deg); } }
 @keyframes dn-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }

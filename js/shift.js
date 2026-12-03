@@ -3,26 +3,58 @@
    Une fiche par shift (jour 08-20, nuit 20-08, heure de la station), avec les 5 sections du handover Notion
    approuvé par l'autorité : 1. travail non terminé, 2. travail prévu / fait par avion, 3. équipement et matériel,
    4. Station Control (contrôles de fin de shift), 5. manpower et signatures des chefs d'équipe.
-   handovers/<AAAA-MM-JJ>-<day|night> = { date, shift, foreman, extra[], checks{}, out{by,at}, in{by,at} }
+   handovers/<AAAA-MM-JJ>-<clé du shift : day, evening, night… selon le découpage> = { date, shift, foreman, extra[], checks{}, out{by,at}, in{by,at} }
    shiftItems/<id> = { ho, kind: todo|visit|equip, … } (une ligne = un document : plusieurs personnes saisissent en même temps)
    Le bouton Notion écrit la page du shift sous la page Notion choisie dans Paramètres (api/notion.php). Rien ici ne remplace la CRS dans AMOS. */
-const SHIFTS = { day: "Jour (08-20 LT)", night: "Nuit (20-08 LT)" };
+/* découpage des shifts de la station (Paramètres → Shift split) : 2 × 12 h, 3 × 8 h ou personnalisé. L'id d'un shift reste
+   <date>-<clé> ; la date est le jour où commence le premier shift du découpage (la nuit de 00:00 en 3 × 8 appartient à la veille).
+   Un shift remis garde son horaire d'alors (shDef sur la fiche) : changer le découpage ne touche pas les shifts remis. */
+const SHIFT_PRESETS = {
+  "2x12": [{ k: "day", name: "Day", code: "D", start: "08:00", end: "20:00" }, { k: "night", name: "Night", code: "N", start: "20:00", end: "08:00" }],
+  "3x8": [{ k: "day", name: "Day", code: "D", start: "08:00", end: "16:30" }, { k: "evening", name: "Evening", code: "E", start: "16:00", end: "00:30" }, { k: "night", name: "Night", code: "N", start: "00:00", end: "08:30" }]
+};
+const SHIFT_LEGACY = { day: { k: "day", name: "Day", code: "D", a: 480, b: 1200 }, evening: { k: "evening", name: "Evening", code: "E", a: 960, b: 1470 }, night: { k: "night", name: "Night", code: "N", a: 1200, b: 1920 } };
+const hmMin = s => { const m = /^(\d{1,2}):?(\d{2})$/.exec(String(s || "").trim()); return m ? +m[1] * 60 + +m[2] : null; };
+const minHm = m => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
+/* liste → définitions avec a / b en minutes depuis minuit du jour du shift (b > a ; un shift après minuit est le lendemain) */
+function planDefs(list) {
+  const l = (list || []).filter(x => x && x.k && hmMin(x.start) != null && hmMin(x.end) != null); if (!l.length) return null;
+  const base = hmMin(l[0].start);
+  return l.map(x => { const st = hmMin(x.start), a = base + (st - base + 1440) % 1440, d = (hmMin(x.end) - st + 1440) % 1440 || 1440;
+    return { k: String(x.k), name: String(x.name || x.k), code: String(x.code || "").toUpperCase(), start: minHm(st), end: minHm(st + d), a, b: a + d }; }).sort((p, q) => p.a - q.a);
+}
+let planMemo = ["", null];
+function shiftPlan() {
+  const p = settings().shiftPlan || {}, key = JSON.stringify(p); if (planMemo[0] === key && planMemo[1]) return planMemo[1];
+  const defs = (p.preset === "custom" && planDefs(p.shifts)) || planDefs(SHIFT_PRESETS[p.preset] || SHIFT_PRESETS["2x12"]);
+  planMemo = [key, defs]; return defs;
+}
+const shiftKeys = () => shiftPlan().map(x => x.k);
+/* définition d'un shift : celle figée sur la fiche remise, sinon celle du découpage, sinon l'ancien horaire */
+function shDefOf(id) {
+  const h = hoDoc(id), k = id.slice(11);
+  if (h && h.shDef && h.shDef.a != null) return h.shDef;
+  const d = shiftPlan().find(x => x.k === k) || SHIFT_LEGACY[k]; if (d) return Object.assign({ start: minHm(d.a), end: minHm(d.b) }, d);
+  return { k, name: k, code: "", start: "08:00", end: "20:00", a: 480, b: 1200 };
+}
+const shDefK = sh => shiftPlan().find(x => x.k === sh) || SHIFT_LEGACY[sh] || { k: sh, name: sh, code: "", a: 480, b: 1200 };
+const shTitle = (d, sh) => { const x = shDefOf(hoId(d, sh)); return `${x.name} (${x.start || minHm(x.a)}-${x.end || minHm(x.b)} LT)`; };
 /* contrôles du handover approuvé (modifiables dans Paramètres), écrits dans Notion deux par ligne */
 const STATION_CHECKS = ["Tool Check Per MOE 2.6.5", "Temp / Humidity Per MOE 2.3.1", "Cleanliness of Office", "Line Vans Cleaned and Restocked"];
 const stationChecks = () => { const s = String(settings().stationChecks || "").split("\n").map(x => x.trim()).filter(Boolean); return s.length ? s : STATION_CHECKS; };
 const hoId = (date, sh) => `${date}-${sh}`;
 const hoDoc = id => S.handovers.find(h => h.id === id);
 const hoItems = (id, kind) => S.shiftItems.filter(x => x.ho === id && (!kind || x.kind === kind)).sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.arr || "").localeCompare(String(b.arr || "")));
-const prevShift = (date, sh) => sh === "night" ? [date, "day"] : [addDays(date, -1), "night"];
-const nextShift = (date, sh) => sh === "day" ? [date, "night"] : [addDays(date, 1), "day"];
+/* shift précédent / suivant dans le découpage (un ancien shift hors découpage est rattaché au shift qui contient son début) */
+function prevShift(date, sh) { const ks = shiftKeys(), i = ks.indexOf(sh);
+  if (i < 0) { const id = shiftOfUtc(shiftWindow(hoId(date, sh))[0]); return [id.slice(0, 10), id.slice(11)]; }
+  return i > 0 ? [date, ks[i - 1]] : [addDays(date, -1), ks[ks.length - 1]]; }
+function nextShift(date, sh) { const ks = shiftKeys(), i = ks.indexOf(sh);
+  if (i < 0) { const id = shiftOfUtc(shiftWindow(hoId(date, sh))[1] - 60000); return id === hoId(date, sh) ? [addDays(date, 1), ks[0]] : nextShift(id.slice(0, 10), id.slice(11)); }
+  return i < ks.length - 1 ? [date, ks[i + 1]] : [addDays(date, 1), ks[0]]; }
 /* shift en cours à l'heure de la station (fuseau des paramètres, sinon celui de l'appareil) */
-function currentShift() {
-  let d = new Date(), date = today(), h = d.getHours();
-  try { if (stationTz()) { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: stationTz(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
-    date = `${p.year}-${p.month}-${p.day}`; h = +p.hour % 24; } } catch { }
-  return h >= 20 ? [date, "night"] : h < 8 ? [addDays(date, -1), "night"] : [date, "day"];
-}
-const shiftName = (date, sh) => `${fmtDate(date)} · ${tr(SHIFTS[sh])}`;
+function currentShift() { const id = shiftOfUtc(Date.now()); return [id.slice(0, 10), id.slice(11)]; }
+const shiftName = (date, sh) => `${fmtDate(date)} · ${shTitle(date, sh)}`;
 const sName = id => staff(id)?.name || "?";
 /* contrôle des qualifications d'un avion : au moins un CRS affecté qui a le droit de le signer. Avec la fiche de l'avion
    (section Avions) : Type Rating sur le type, le modèle et le moteur, conditions ET / OU de la fiche, autorisation compagnie.
@@ -59,12 +91,16 @@ function prevBlock(id) {
 }
 
 /* petit visuel jour / nuit à côté du titre : soleil qui tourne doucement, ou lune et étoiles qui scintillent */
-function dnBadge(sh) {
-  const day = sh === "day";
-  const icon = day
+/* jour (début entre 05 h et 14 h), soirée (14 h - 20 h) ou nuit, d'après l'heure de début du shift */
+const shPhase = x => { const h = ((x.a % 1440) + 1440) % 1440 / 60; return h >= 5 && h < 14 ? "day" : h >= 14 && h < 20 ? "evening" : "night"; };
+function dnBadge(sh, date) {
+  const x = date ? shDefOf(hoId(date, sh)) : shDefK(sh), ph = shPhase(x);
+  const icon = ph === "day"
     ? `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="dn-rays">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => `<line x1="12" y1="1.8" x2="12" y2="4.6" transform="rotate(${a} 12 12)"/>`).join("")}</g><circle cx="12" cy="12" r="5"/></svg>`
+    : ph === "evening"
+    ? `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="dn-rays">${[-90, -45, 0, 45, 90].map(a => `<line x1="12" y1="5" x2="12" y2="7.6" transform="rotate(${a} 12 15)"/>`).join("")}</g><path class="dn-sunset" d="M6.5 15a5.5 5.5 0 0 1 11 0z"/><line class="dn-horizon" x1="3" y1="15.5" x2="21" y2="15.5"/><line class="dn-horizon" x1="6" y1="19" x2="18" y2="19"/></svg>`
     : `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="dn-moon" d="M15.5 3.2a8.6 8.6 0 1 0 5.3 13.9A7 7 0 0 1 15.5 3.2z"/><circle class="dn-star s1" cx="19" cy="5" r="1.1"/><circle class="dn-star s2" cx="22" cy="10" r=".8"/><circle class="dn-star s3" cx="16.5" cy="9.5" r=".6"/></svg>`;
-  return `<span class="dn-badge ${day ? "day" : "night"}" title="${day ? "Day shift, 08:00-20:00 LT" : "Night shift, 20:00-08:00 LT"}">${icon}<span>${day ? "Day" : "Night"}</span></span>`;
+  return `<span class="dn-badge ${ph}" title="${esc(x.name)} shift, ${x.start || minHm(x.a)}-${x.end || minHm(x.b)} LT">${icon}<span>${esc(x.name)}</span></span>`;
 }
 
 VIEWS.shift = {
@@ -73,9 +109,9 @@ VIEWS.shift = {
     if (!UI.shift) UI.shift = currentShift();
     const [date, sh] = UI.shift, id = hoId(date, sh), h = hoDoc(id) || {}, cur = currentShift(), isCur = cur[0] === date && cur[1] === sh;
     const visits = hoItems(id, "visit"), bad = visits.filter(v => !visitCheck(v).ok).length;
-    const top = head("Shift " + dnBadge(sh), "Planning des avions et handover : les 5 sections du handover de la station", "",
+    const top = head("Shift " + dnBadge(sh, date), "Planning des avions et handover : les 5 sections du handover de la station", "",
       `<div class="row-g wrap"><button class="btn sm" data-a="shift-go" data-n="-1" aria-label="Shift précédent">‹</button><b class="rmonth">${esc(shiftName(date, sh))}</b><button class="btn sm" data-a="shift-go" data-n="1" aria-label="Shift suivant">›</button>
-        <input type="date" id="shift-date" value="${esc(date)}" aria-label="Date"><div class="seg">${Object.keys(SHIFTS).map(k => `<button data-a="shift-sh" data-sh="${k}" class="${k === sh ? "on" : ""}">${k === "day" ? "Jour" : "Nuit"}</button>`).join("")}</div>
+        <input type="date" id="shift-date" value="${esc(date)}" aria-label="Date"><div class="seg">${[...shiftKeys(), ...(shiftKeys().includes(sh) ? [] : [sh])].map(k => `<button data-a="shift-sh" data-sh="${k}" class="${k === sh ? "on" : ""}">${esc(shDefOf(hoId(date, k)).name)}</button>`).join("")}</div>
         <a class="btn sm" href="#mur" target="_blank" rel="noopener" title="${esc(tr("Plein écran pour la TV du bureau"))}">📺 Station Wall</a><a class="btn sm" href="#fids" target="_blank" rel="noopener" title="Arrivals and departures board for the customers, full screen">🛫 Station FIDS</a>
         ${isCur ? `<span class="chip good">Shift en cours</span>` : `<button class="btn sm" data-a="shift-now">Shift en cours</button>`}
         ${h.notion?.url ? `<a class="btn sm" href="${esc(h.notion.url)}" target="_blank" rel="noopener" title="${esc(tr("Envoyé par") + " " + (h.notion.by || "") + " · " + fmtDT(h.notion.at))}">Page Notion ↗</a>` : ""}
@@ -101,14 +137,17 @@ function shiftMonthList(date) {
   const ym = UI.shiftMonth || date.slice(0, 7), [y, m] = ym.split("-").map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const st = stationIata(), flag = STATION_FLAG[st] || "✈", cur = currentShift(), sel = UI.shift || cur;
   const rows = [];
-  for (let d = 1; d <= days; d++) for (const sh of ["day", "night"]) {
-    const ds = `${ym}-${String(d).padStart(2, "0")}`, id = hoId(ds, sh), h = hoDoc(id) || {}, n = hoItems(id, "visit").length;
+  for (let d = 1; d <= days; d++) { const ds0 = `${ym}-${String(d).padStart(2, "0")}`;
+    /* shifts du découpage, plus les shifts remis d'un ancien découpage qui ont des données */
+    const ks = [...shiftKeys(), ...S.handovers.filter(h => h.id.slice(0, 10) === ds0 && !shiftKeys().includes(h.id.slice(11)) && h.out && h.out.at).map(h => h.id.slice(11))].sort((p, q) => shKey(hoId(ds0, p)).localeCompare(shKey(hoId(ds0, q))));
+    for (const sh of ks) {
+    const ds = ds0, id = hoId(ds, sh), sd = shDefOf(id), h = hoDoc(id) || {}, n = hoItems(id, "visit").length;
     const state = hoClosed(h) ? ["good", "Handed over and received"] : h.out && h.out.at ? ["warn", "Handed over · not received"] : n || (h.checks && Object.keys(h.checks).length) ? ["info", "In progress"] : null;
     const isCur = cur[0] === ds && cur[1] === sh, isSel = sel[0] === ds && sel[1] === sh;
     rows.push(`<button type="button" class="sm-row${isCur ? " cur" : ""}${isSel ? " sel" : ""}" data-a="shift-open" data-d="${ds}" data-sh="${sh}"><span class="sm-flag" aria-hidden="true">${flag}</span>
-      <span class="sm-t">${String(d).padStart(2, "0")} ${MON3[m - 1]} ${String(y).slice(2)} ${sh === "day" ? "DAY HANDOVER 08:00LT TO 20:00LT" : "NIGHT HANDOVER 20:00LT TO 08:00LT"}</span>
+      <span class="sm-t">${String(d).padStart(2, "0")} ${MON3[m - 1]} ${String(y).slice(2)} ${esc(sd.name.toUpperCase())} HANDOVER ${sd.start || minHm(sd.a)}LT TO ${sd.end || minHm(sd.b)}LT</span>
       ${isCur ? `<span class="chip sm good">Current shift</span>` : ""}${n ? `<span class="chip sm">${n} aircraft</span>` : ""}${state ? `<span class="chip sm ${state[0]}">${state[1]}</span>` : ""}${h.notion?.url ? `<span class="chip sm" title="Sent to Notion">Notion ✓</span>` : ""}</button>`);
-  }
+  } }
   return `<div class="card sm-card"><div class="row-g wrap sm-head"><button class="btn sm" data-a="shift-month" data-n="-1" aria-label="Previous month">‹</button><h2 class="sm-title">${esc(st || "STATION")} - ${MON3[m - 1]} ${y}</h2><button class="btn sm" data-a="shift-month" data-n="1" aria-label="Next month">›</button>
     ${ym !== cur[0].slice(0, 7) ? `<button class="btn sm" data-a="shift-month" data-n="0">This month</button>` : ""}</div><div class="sm-list">${rows.join("")}</div></div>`;
 }
@@ -181,7 +220,8 @@ ACTIONS["item-del"] = el => {
 const VISIT_SHARED = ["reg", "acType", "clientId", "arr", "dep", "arrDate", "depDate", "flight", "flightAuto", "stand"];
 const visitGid = v => v.visitId || v.id;
 const visitGroup = v => S.shiftItems.filter(x => x.kind === "visit" && visitGid(x) === visitGid(v));
-const shKey = id => id.slice(0, 10) + (id.endsWith("night") ? "1" : "0");
+/* clé de tri d'un shift : date + minute de début */
+const shKey = id => id.slice(0, 10) + String(shDefK(id.slice(11)).a).padStart(4, "0");
 /* rotation non couverte par CHT (case décochée et « Covered by » rempli) : grisée, inactive, ne bloque pas la remise */
 /* avion au sol à la station : arrivé (ATA saisie ou atterrissage Flightradar24) et pas encore reparti */
 const onGround = v => { if (!v.reg || (v.chtOff && String(v.chtBy || "").trim())) return false; const r = v.fr24 ? fr24Rot(v) : null;
@@ -194,10 +234,12 @@ const visitNonAc = v => !!(v && NONAC[v.target]);
 const hasWork = v => !!((v.tasks || []).length || (v.crs || []).length || (v.mech || []).length || v.planned || v.done || v.notes || v.mhrs || v.atl || v.cht || v.chtOff || (v.scans || []).length);
 /* shift (id) qui contient un instant UTC, à l'heure de la station */
 function shiftOfUtc(ms) {
-  const d = new Date(ms); let date = iso(d), h = d.getHours();
-  try { const tz = stationTz(); const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false }).formatToParts(d).map(x => [x.type, x.value]));
-    date = `${p.year}-${p.month}-${p.day}`; h = +p.hour % 24; } catch { }
-  return h >= 20 ? hoId(date, "night") : h < 8 ? hoId(addDays(date, -1), "night") : hoId(date, "day");
+  let date = iso(new Date(ms));
+  try { const tz = stationTz(); const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+    date = `${p.year}-${p.month}-${p.day}`; } catch { }
+  let best = null, bt = -Infinity;
+  for (const d of [date, addDays(date, -1), addDays(date, -2)]) for (const x of shiftPlan()) { const t = stationUtcM(d, x.a); if (t <= ms && t > bt) { bt = t; best = hoId(d, x.k); } }
+  return best || hoId(date, shiftKeys()[0]);
 }
 const hmOk = s => /^([01]?\d|2[0-3]):?([0-5]\d)$/.test(String(s || "").trim());
 const hmNorm = s => { const m = /^([01]?\d|2[0-3]):?([0-5]\d)$/.exec(String(s || "").trim()); return m ? `${pad(+m[1])}:${m[2]}` : ""; };
@@ -255,7 +297,7 @@ async function visitHeal() {
     }
   } finally { healing = false; }
 }
-const shiftLabel = ho => `${fmtDate(ho.slice(0, 10))} · ${tr(SHIFTS[ho.slice(11)])}`;
+const shiftLabel = ho => shiftName(ho.slice(0, 10), ho.slice(11));
 /* code IATA de la station (paramètres ; TLV si non renseigné) */
 const stationIata = () => (settings().stationCode || "TLV").toUpperCase();
 /* état FR24 de l'avion : en vol (bleu) ou posé à la station (vert) */
@@ -736,7 +778,7 @@ ACTIONS["ho-sign"] = el => {
     ${eq.length ? `<div>${esc(tr("Équipement à renseigner (section 3) pour :"))}</div><ul>${eq.map(x => `<li><b class="mono">${esc(x.reg || "")}</b> · ${esc(x.task || "")}</li>`).join("")}</ul>` : ""}
     ${miss.length ? `<div>${esc(tr("Station Control à cocher (section 4) :"))}</div><ul>${miss.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}</div><footer><button class="btn primary" data-close>OK</button></footer>`, "sm"); return; }
   confirmBox(`${k === "out" ? "Remettre" : "Reprendre"} le shift ${esc(shiftName(...UI.shift))} au nom de ${esc(meName())} ?${open && k === "out" ? `<div class="banner warn small" style="margin-top:8px">${plural(open, "avion")} sans CRS qualifié affecté.</div>` : ""}${noLead.length && k === "out" ? `<div class="banner warn small" style="margin-top:8px">No CRS in charge: ${noLead.map(v => esc(v.reg || "")).join(", ")}</div>` : ""}`,
-    async () => { await hoPatch(id, { [k]: { by: meName(), at: new Date().toISOString() } }); render(true); }, k === "out" ? "Remettre" : "Reprendre");
+    async () => { await hoPatch(id, Object.assign({ [k]: { by: meName(), at: new Date().toISOString() } }, k === "out" ? { shDef: shDefOf(id) } : {})); render(true); }, k === "out" ? "Remettre" : "Reprendre");
 };
 ACTIONS["ho-unsign"] = () => confirmBox("Annuler les signatures de ce shift ?", async () => { await hoPatch(hoId(...UI.shift), { out: null, in: null }); render(true); }, "Annuler les signatures");
 ACTIONS["shift-go"] = el => { UI.shiftPinned = true; UI.shiftMonth = null; UI.shift = (+el.dataset.n < 0 ? prevShift : nextShift)(...(UI.shift || currentShift())); render(true); };
@@ -773,15 +815,16 @@ function fr24Line(v) {
   else t = "No flight in the last 72 h (FR24 does not give scheduled flights)";
   return `<div class="small ${L && st && L.to && L.to !== st ? "txt-warn" : "muted"}" title="Flightradar24 · ${esc(fmtDT(f.at))}">FR24 · ${esc(tr(t))}</div>`;
 }
-/* heure locale de la station → instant UTC (ms) */
-function stationUtc(date, hour) {
-  const tz = stationTz(), guess = Date.parse(`${date}T${pad(hour)}:00:00Z`);
-  if (!tz) return new Date(`${date}T${pad(hour)}:00:00`).getTime();
+/* heure locale de la station → instant UTC (ms) ; stationUtcM en minutes depuis minuit (au-delà de 24 h = jours suivants) */
+function stationUtcM(date, min) {
+  const d = addDays(date, Math.floor(min / 1440)), m = ((min % 1440) + 1440) % 1440, hm = `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, tz = stationTz(), guess = Date.parse(`${d}T${hm}:00Z`);
+  if (!tz) return new Date(`${d}T${hm}:00`).getTime();
   try { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(guess)).map(x => [x.type, x.value]));
     const asLocal = Date.parse(`${p.year}-${p.month}-${p.day}T${pad(+p.hour % 24)}:${p.minute}:00Z`); return guess - (asLocal - guess); } catch { return guess; }
 }
-/* fenêtre UTC d'un shift (jour 08-20, nuit 20-08 heure locale) */
-const shiftWindow = id => { const d = id.slice(0, 10), night = id.slice(11) === "night", a = stationUtc(d, night ? 20 : 8); return [a, a + 12 * 3600000]; };
+const stationUtc = (date, hour) => stationUtcM(date, Math.round(hour * 60));
+/* fenêtre UTC d'un shift (horaire figé du shift remis, sinon le découpage) */
+const shiftWindow = id => { const d = id.slice(0, 10), x = shDefOf(id); return [stationUtcM(d, x.a), stationUtcM(d, x.b)]; };
 /* clic sur Flightradar24 : les avions du shift, plus ceux de la section Avions ; un avion suivi qui vole vers la station
    et n'est pas encore dans le shift y est ajouté (ligne créée automatiquement). La mise à jour automatique ne crée rien. */
 async function fr24Run(id, quiet, create = !quiet) {
@@ -923,3 +966,117 @@ ACTIONS["od-save"] = async () => {
   try { await API.call("POST", "onedrive/config", b); toast("Réglages OneDrive enregistrés"); } catch (e) { toast(tr(e.message)); } loadOd();
 };
 ACTIONS["od-test"] = async () => { try { const r = await API.call("POST", "onedrive/test", {}); toast(tr("Connexion OneDrive OK") + " · " + (r.drive || "")); } catch (e) { toast(tr(e.message)); } };
+
+/* ======================= découpage des shifts (Paramètres) =======================
+   Changer le découpage : les shifts remis gardent leur horaire (shDef figé sur la fiche) ; les avions des autres shifts sont
+   répartis à nouveau sur les nouveaux shifts d'après leurs heures (lignes vides retirées, lignes avec du travail déplacées vers
+   le shift qui recouvre le plus l'ancien) ; tâches, matériel et équipe d'un shift qui disparaît passent au shift qui le recouvre le plus. */
+const shSlug = (n, i) => String(n || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16) || `s${i + 1}`;
+function shplanDraft() {
+  if (!UI.shplan) { const p = settings().shiftPlan || {}; UI.shplan = { preset: p.preset || "2x12", shifts: shiftPlan().map(x => ({ name: x.name, code: x.code, start: x.start, end: x.end })) }; }
+  return UI.shplan;
+}
+function shiftPlanCard() {
+  if (!isAdmin()) return "";
+  const d = shplanDraft(), custom = d.preset === "custom", rows = custom ? d.shifts : SHIFT_PRESETS[d.preset];
+  const cur = (settings().shiftPlan || {}).preset || "2x12";
+  const inp = (i, f, v, ph) => `<input data-shp="${i}|${f}" value="${esc(v || "")}" placeholder="${ph}" ${custom ? "" : "disabled"} ${f === "code" ? `maxlength="3" class="mono" style="width:60px"` : f === "name" ? "" : `class="mono" style="width:80px"`}>`;
+  return `<div class="panel" style="max-width:820px;margin-top:16px"><div class="pad stack"><h3>Shift split</h3>
+    <div class="small muted">How the station day is cut into shifts. Current split: <b>${esc({ "2x12": "2 × 12 h", "3x8": "3 × 8 h", custom: "Custom" }[cur])}</b> (${shiftPlan().map(x => `${esc(x.name)} ${x.start}-${x.end}`).join(" · ")}).</div>
+    <div class="seg">${[["2x12", "2 × 12 h"], ["3x8", "3 × 8 h"], ["custom", "Custom"]].map(([k, l]) => `<button type="button" data-a="shplan-preset" data-p="${k}" class="${d.preset === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div class="tablewrap"><table class="tbl small"><thead><tr><th>Shift</th><th>Roster code</th><th>Start (LT)</th><th>End (LT)</th>${custom ? "<th></th>" : ""}</tr></thead><tbody>
+      ${rows.map((x, i) => `<tr><td>${inp(i, "name", x.name, "Day")}</td><td>${inp(i, "code", x.code, "D")}</td><td>${inp(i, "start", x.start, "08:00")}</td><td>${inp(i, "end", x.end, "20:00")}</td>${custom ? `<td>${rows.length > 1 ? `<button type="button" class="btn sm" data-a="shplan-del" data-i="${i}" aria-label="Remove">✕</button>` : ""}</td>` : ""}</tr>`).join("")}
+    </tbody></table></div>
+    ${custom && rows.length < 4 ? `<div><button type="button" class="btn sm" data-a="shplan-add">+ Add a shift</button></div>` : ""}
+    <div class="hint">Shifts in time order, the first one starts the station day. Shifts may overlap (handover time). Shifts already handed over keep their hours. Aircraft are not lost: they are spread again over the new shifts from their arrival and departure times.</div>
+    <div><button type="button" class="btn primary" data-a="shplan-apply" ${dis()}>Apply this split</button></div></div></div>`;
+}
+ACTIONS["shplan-preset"] = el => { const d = shplanDraft(), p = el.dataset.p;
+  if (p === "custom" && d.preset !== "custom") d.shifts = (SHIFT_PRESETS[d.preset] || shiftPlan()).map(x => ({ name: x.name, code: x.code, start: x.start, end: x.end }));
+  d.preset = p; render(true); };
+ACTIONS["shplan-add"] = () => { const d = shplanDraft(); d.shifts.push({ name: "", code: "", start: "", end: "" }); render(true); };
+ACTIONS["shplan-del"] = el => { const d = shplanDraft(); d.shifts.splice(+el.dataset.i, 1); render(true); };
+document.addEventListener("input", e => { const t = e.target; if (!t.dataset || !t.dataset.shp) return; const [i, f] = t.dataset.shp.split("|"), d = shplanDraft();
+  if (d.shifts[+i]) d.shifts[+i][f] = f === "code" ? t.value.toUpperCase() : t.value; });
+ACTIONS["shplan-apply"] = () => {
+  const d = shplanDraft(); let next;
+  if (d.preset === "custom") {
+    const used = new Set(), list = [];
+    for (const [i, x] of d.shifts.entries()) {
+      if (!String(x.name || "").trim() || !hmOk(x.start) || !hmOk(x.end)) { toast("Each shift needs a name, a start and an end (HH:MM)."); return; }
+      let k = shSlug(x.name, i); while (used.has(k)) k += "x"; used.add(k);
+      list.push({ k, name: x.name.trim(), code: String(x.code || x.name[0]).trim().toUpperCase().slice(0, 3), start: hmNorm(x.start), end: hmNorm(x.end) });
+    }
+    next = { preset: "custom", shifts: list };
+  } else next = { preset: d.preset };
+  const defs = (next.preset === "custom" && planDefs(next.shifts)) || planDefs(SHIFT_PRESETS[next.preset]);
+  if (defs[defs.length - 1].b - defs[0].a < 1440) { toast("The shifts leave a gap: together they must cover 24 hours."); return; }
+  for (let i = 1; i < defs.length; i++) if (defs[i].a > defs[i - 1].b) { toast(`Gap between ${defs[i - 1].name} and ${defs[i].name}.`); return; }
+  confirmBox(`Apply the split ${defs.map(x => `${esc(x.name)} ${x.start}-${x.end}`).join(" · ")}?<div class="muted small" style="margin-top:6px">Handed-over shifts keep their hours. Aircraft, tasks and crew of the other shifts are spread over the new shifts.</div>`,
+    async () => { const n = await applyShiftPlan(next); UI.shplan = null; UI.shift = null; toast(`Shift split applied${n ? ` · ${n} shift lines updated` : ""}`); render(true); }, "Apply");
+};
+async function applyShiftPlan(next) {
+  const old = shiftPlan(), oldBy = Object.fromEntries(old.map(x => [x.k, x]));
+  /* 1. shifts remis : leur horaire actuel est figé sur la fiche */
+  const stamp = S.handovers.filter(h => h.out && h.out.at && !(h.shDef && h.shDef.a != null));
+  for (let i = 0; i < stamp.length; i += 10) await Promise.all(stamp.slice(i, i + 10).map(h => patch("handovers", h.id, { shDef: shDefOf(h.id) })));
+  for (const h of stamp) if (!h.shDef) h.shDef = shDefOf(h.id);
+  /* 2. nouveau découpage */
+  await saveSettings({ shiftPlan: next }); S.settings = Object.assign({}, S.settings || {}, { shiftPlan: next });
+  return await replanShifts(oldBy);
+}
+/* fenêtre d'un shift avec l'ancien découpage (pour un shift qui n'existe plus) */
+function oldWindow(ho, oldBy) { const x = (hoDoc(ho) && hoDoc(ho).shDef) || oldBy[ho.slice(11)] || SHIFT_LEGACY[ho.slice(11)]; return x ? [stationUtcM(ho.slice(0, 10), x.a), stationUtcM(ho.slice(0, 10), x.b)] : shiftWindow(ho); }
+const hoFrozen = ho => !!(hoDoc(ho) && hoDoc(ho).out && hoDoc(ho).out.at);
+/* shift du nouveau découpage qui recouvre le plus une fenêtre */
+function bestShift([a, b]) {
+  let id = shiftOfUtc(a), best = id, ov = -1;
+  for (let i = 0; i < 6; i++) { const [x, y] = shiftWindow(id); if (x >= b) break; const o = Math.min(b, y) - Math.max(a, x); if (o > ov) { ov = o; best = id; } const [d, sh] = nextShift(id.slice(0, 10), id.slice(11)); id = hoId(d, sh); }
+  return best;
+}
+async function replanShifts(oldBy) {
+  const keys = shiftKeys(), valid = ho => keys.includes(ho.slice(11)); let n = 0;
+  const target = ho => valid(ho) ? ho : bestShift(oldWindow(ho, oldBy));
+  /* avions */
+  const groups = new Map();
+  for (const x of S.shiftItems) if (x.kind === "visit" && x.ho) { const g = visitGid(x); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(x); }
+  for (const [g, rows0] of groups) {
+    const rows = rows0.slice().sort((a, b) => shKey(a.ho).localeCompare(shKey(b.ho))), live = rows.filter(r => !hoFrozen(r.ho));
+    if (!live.length) continue;
+    const isT = r => hmOk(r.arr) || hmOk(r.dep), src = rows.find(r => r.id === g && isT(r)) || rows.find(isT) || rows[0], shared = Object.fromEntries(VISIT_SHARED.map(k => [k, src[k] ?? ""]));
+    const timed = isT(src);
+    /* shifts couverts : de l'arrivée (ou du shift de la ligne, sans heure d'arrivée) au départ, avec le nouveau découpage */
+    const t0 = timed ? visitTimes(src, target(src.ho)) : {}, base = t0.arr != null ? shiftOfUtc(t0.arr) : target(rows[0].ho);
+    let want = timed ? visitShifts(Object.assign({}, src, { ho: base })) : [];
+    if (!timed && !live.some(r => !valid(r.ho))) continue;              // sans heure et déjà dans le découpage : rien à faire
+    want = want.filter(ho => !hoFrozen(ho));
+    const taken = new Set(rows.filter(r => hoFrozen(r.ho)).map(r => r.ho));
+    const keep = [];
+    for (const r of live) if (valid(r.ho) && (want.includes(r.ho) || !timed) && !taken.has(r.ho)) { keep.push(r); taken.add(r.ho); }
+    /* les autres lignes : celles avec du travail d'abord, vers le shift voulu libre qui recouvre le plus leur ancien shift */
+    const rest = live.filter(r => !keep.includes(r)).sort((p, q) => (hasWork(q) ? 1 : 0) - (hasWork(p) ? 1 : 0));
+    for (const r of rest) {
+      const w = oldWindow(r.ho, oldBy), free = want.filter(h => !taken.has(h));
+      const ov = h => { const [x, y] = shiftWindow(h); return Math.min(w[1], y) - Math.max(w[0], x); };
+      let t = free.sort((p, q) => ov(q) - ov(p))[0];
+      if (!t && (hasWork(r) || !timed)) t = valid(r.ho) ? r.ho : bestShift(w);
+      if (!t) { await remove("shiftItems", r.id); n++; continue; }
+      if (!hasWork(r) && timed && taken.has(t)) { await remove("shiftItems", r.id); n++; continue; }
+      if (t !== r.ho) { await patch("shiftItems", r.id, { ho: t, visitId: g }); r.ho = t; n++; }
+      taken.add(t); keep.push(r);
+    }
+    for (const ho of want) if (!taken.has(ho)) {
+      await save("shiftItems", `${g}_${ho}`, Object.assign({ kind: "visit", ho, visitId: g, crs: [], mech: [], order: src.order || Date.now() }, shared)); taken.add(ho); n++; }
+    if (taken.size > 1 && !src.visitId) { await patch("shiftItems", src.id, { visitId: g }); }
+  }
+  /* tâches reprises, matériel… d'un shift qui n'existe plus */
+  for (const x of S.shiftItems.filter(x => x.kind !== "visit" && x.ho && !valid(x.ho) && !hoFrozen(x.ho))) { await patch("shiftItems", x.id, { ho: target(x.ho) }); n++; }
+  /* fiche (foreman, équipe ajoutée) d'un shift qui n'existe plus : fusionnée dans le shift qui le recouvre le plus */
+  for (const h of S.handovers.filter(h => !valid(h.id) && !hoFrozen(h.id))) {
+    const t = target(h.id), T = hoDoc(t) || {}, extra = Array.from(new Set([...(T.extra || []), ...(h.extra || [])]));
+    const data = { extra }; if (!T.foreman && h.foreman) data.foreman = h.foreman; if (h.crewNotes || T.crewNotes) data.crewNotes = Object.assign({}, h.crewNotes || {}, T.crewNotes || {});
+    if (!hoFrozen(t)) await hoPatch(t, data);
+    await remove("handovers", h.id); n++;
+  }
+  return n;
+}

@@ -31,10 +31,10 @@ function fatDay(pid, date, idx) {
   const x = std ? { c: "C", start: std.start, end: std.end } : x0, kx = std ? "custom" : k, nx = std && x0.c === "N" && hh(std.start) < 12 ? 24 : 0;
   const win = {}; for (const sh of cellShifts(x)) if (kx !== "custom") win[sh] = shiftWindow(hoId(date, sh));
   if (kx === "custom") { const a0 = hh(x.start), a = a0 == null ? null : a0 + nx, b0 = hh(x.end), b = b0 == null ? null : b0 + nx; if (a != null) { const m = stationUtc(date, 0), end = b == null ? a + 12 : (b <= a ? b + 24 : b); spans.push([m + a * FH, m + end * FH]); if (end > 24 || a >= 20) night = true; } }
-  for (const sh of ["day", "night"]) {
+  for (const sh of shiftKeys()) {
     const act = fatShift(pid, date, sh, idx);
     if (act) { on += (act.e - act.s) / FH; regs.push(...act.regs); const w = win[sh] || shiftWindow(hoId(date, sh)); win[sh] = [w[0], Math.max(w[1], act.e)]; }
-    if (win[sh]) { spans.push(win[sh]); if (sh === "night") night = true; }
+    if (win[sh]) { spans.push(win[sh]); if (shPhase(shDefK(sh)) === "night") night = true; }
   }
   spans.sort((p, q) => p[0] - q[0]);
   const merged = []; for (const s of spans) { const l = merged[merged.length - 1]; if (l && s[0] <= l[1]) l[1] = Math.max(l[1], s[1]); else merged.push(s.slice()); }

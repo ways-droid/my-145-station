@@ -124,6 +124,7 @@ VIEWS.parametres = {
     </div>
     <div class="hint">Les tarifs des Charge Sheets se gèrent dans <a href="#produits">Articles et prix</a>.</div>
     <div><button class="btn primary" ${dis()}>Enregistrer les paramètres</button></div></div></form>
+    ${typeof shiftPlanCard === "function" ? shiftPlanCard() : ""}
     <div class="panel" style="max-width:820px;margin-top:16px"><div class="pad stack"><h3>Données d'exemple</h3>
       ${typeof demoGenHtml === "function" ? demoGenHtml() : ""}
       <div>${demo ? `${plural(demo, "élément")} d'exemple sont présents pour tester l'application. Quand vous êtes prêt à saisir vos vraies données, supprimez-les en un clic.` : "Aucune donnée d'exemple : tout ce qui est ici est à vous."}</div>
