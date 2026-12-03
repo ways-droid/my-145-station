@@ -39,7 +39,7 @@ const AI_LABELS = [
     'aircraft' => 'avions servis par la station (reg = immatriculation, clientId = compagnie, acType, variant = modèle, engines = moteur, modeS = code Mode S hex (choisis dans actypes), licRule = conditions pour signer, arbre {op: "and"|"or", items: [code | sous-arbre]} avec les codes des catégories de settings.condCats (par défaut E, I, F sur le Type Rating ; B1, B2, A, C sur la licence), licences = codes « Type Rating » de licRule, amosRef, active, notes) — la maintenance et la navigabilité restent dans AMOS',
     'actypes' => "types d'appareils, base en arbre (maker = fabricant, code ex. B747, name, models [{name ex. -400, engines [..]}])",
     'hotels' => 'hôtels du personnel (name, address, contact, phone, email, rate, currency)',
-    'partMoves' => 'mouvements de pièces de la station (dir in|out, kind, status prep|sent|received|cancel, aog, pn, desc, serial, qty, cond, cert, certNo, amosRef, from, to, reg, carrier, awb, eta) ; le stock reste dans AMOS',
+    'partMoves' => 'Parts Transfers de la station (dir in|out, kind, status prep|sent|received|cancel, aog, pn, desc, serial, qty, cond, cert, certNo, amosRef, from, to, reg = avion, flight + fltDate = vol qui transporte la pièce, aircraftFromShift = avion du shift reconnu par le vol, carrier, awb, eta, files = photos et pièces jointes {fileId, name}) ; le stock reste dans AMOS',
     'needs' => 'Station Needs, besoins de la station (title, cat tooling|consumable|equipment|it|ppe|office|other, qty, unit, prio low|normal|urgent|aog, reason, by = staffId demandeur, neededBy, toolId, supplier, ref, cost, currency, status asked|approved|ordered|received|refused, history [{at, by, status, note}]) ; approuver/refuser/commander = Station Lead ou bureau',
     'situations' => "situations anormales à ramener à la normale (kind toolLoan|toolBorrow|equipment|facility|vehicle|staff|other, title, toolId, party = à qui / de qui, contact, by = staffId, since, dueBack, status open|closed, showInShift = affichée dans la page Shift, history [{at, by, text}], closedAt, closeNote)",
     'expiries' => 'échéances de la station hors personnel, outillage et véhicules (title, cat approval|airport|insurance|gse|safety|contract|training|other, expires, ref, issuer, owner = staffId responsable du renouvellement, notes)',
@@ -100,12 +100,25 @@ function ai_ctx() {
     foreach (coll_docs('vehicles') as $id => $d) $c['vehicles'][$id] = trim(($d['plate'] ?? '') . ' ' . ($d['model'] ?? ''));
     return $c;
 }
+/* transfert de pièce sans immat : avion du shift qui a ce vol (n° d'arrivée ou « DEP … » dans les notes) autour de la date du vol */
+function pm_flt($f) { $x = preg_replace('/[\s-]+/', '', strtoupper((string) $f)); return preg_match('/^([A-Z0-9]{2})([A-Z]?)0*(\d{1,4}[A-Z]?)$/', $x, $m) ? $m[1] . $m[2] . $m[3] : $x; }
+function pm_reg_from_shift($d) {
+    $fl = pm_flt($d['flight'] ?? ''); $dt = (string) ($d['fltDate'] ?? ''); if ($fl === '' || $dt === '') return '';
+    foreach (coll_docs('shiftItems') as $x) {
+        if (($x['kind'] ?? '') !== 'visit' || !empty($x['target']) || empty($x['reg'])) continue;
+        $day = substr((string) ($x['ho'] ?? ''), 0, 10); if ($day === '' || abs(strtotime($day) - strtotime($dt)) > 86400 * 1.5) continue;
+        $fls = [pm_flt($x['flight'] ?? '')]; if (preg_match_all('/\bDEP\s+([A-Z0-9]{2}[A-Z]?\s?\d{1,4}[A-Z]?)/i', (string) ($x['notes'] ?? ''), $mm)) foreach ($mm[1] as $f) $fls[] = pm_flt($f);
+        if (in_array($fl, $fls, true)) return (string) $x['reg'];
+    }
+    return '';
+}
 /* enregistrement allégé + champs calculés (noms liés) */
 function ai_record($coll, $id, $d, $full = false) {
     $c = ai_ctx();
-    $nf = $coll === 'notes' ? array_map(fn($f) => ['fileId' => $f['id'] ?? '', 'name' => $f['name'] ?? ''], (array) ($d['files'] ?? [])) : null;
+    $nf = in_array($coll, ['notes', 'partMoves'], true) ? array_map(fn($f) => ['fileId' => $f['id'] ?? '', 'name' => $f['name'] ?? ''], (array) ($d['files'] ?? [])) : null;
+    if ($coll === 'partMoves' && empty($d['reg']) && ($ar = pm_reg_from_shift($d))) $d['aircraftFromShift'] = $ar;   // vol reconnu sur une ligne d'avion du shift
     unset($d['_rev'], $d['pdfFileId'], $d['files'], $d['raw']);
-    if ($nf) $d['files'] = $nf;   // pièces jointes d'une note : noms et fileId (pas le contenu)
+    if ($nf) $d['files'] = $nf;   // pièces jointes d'une note ou d'un transfert de pièce : noms et fileId (pas le contenu)
     $r = ['id' => $id] + $d;
     if (!empty($d['clientId'])) $r['clientName'] = $c['clients'][$d['clientId']] ?? null;
     if (!empty($d['vehicleId'])) $r['vehicle'] = $c['vehicles'][$d['vehicleId']] ?? null;
@@ -206,6 +219,8 @@ function ai_tools($role) {
             'vehicleId' => ['type' => 'string'], 'fileId' => ['type' => 'string'], 'docType' => ['type' => 'string', 'enum' => array_keys(AI_VDOC_TYPES)],
             'name' => ['type' => 'string'], 'number' => ['type' => 'string'], 'issued' => ['type' => 'string', 'description' => 'AAAA-MM-JJ'], 'expires' => ['type' => 'string', 'description' => 'AAAA-MM-JJ'], 'note' => ['type' => 'string']],
           'required' => ['vehicleId', 'fileId', 'docType']]],
+        ['name' => 'add_part_file', 'description' => "Joint un fichier (fileId, ex. une photo reçue sur WhatsApp : « Fichier joint : … · fileId … ») à un transfert de pièce (partMoves). Utilise-le pour toute photo ou pièce jointe d'un transfert (pas update_record).",
+         'input_schema' => ['type' => 'object', 'properties' => ['partMoveId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['partMoveId', 'fileId']]],
         ['name' => 'add_note_file', 'description' => "Joint un fichier (fileId, par exemple celui d'une photo ou d'un PDF reçu : « Fichier joint : … · fileId … ») à une note. Utilise-le pour toute pièce jointe de note (pas update_record).",
          'input_schema' => ['type' => 'object', 'properties' => ['noteId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['noteId', 'fileId']]],
         ...(is_office($role) && function_exists('dbx_connected') && dbx_connected() ? [
@@ -271,6 +286,7 @@ function ai_system($who, $role) {
             : '')
         . (function_exists('wa_configured') && wa_configured() ? "- Message WhatsApp à un collègue (« dis à Marc sur WhatsApp que… ») : propose_whatsapp_message (destinataire + texte exact), montre-le, attends « oui », puis confirm_action. Ne l'envoie jamais sans ce oui ; un seul destinataire par proposition.\n" : '')
         . (function_exists('wa_relay_for') && ($rl = wa_relay_for((string) ($who['user']['id'] ?? ''))) ? "- Pour contexte : le " . date('d/m H:i', $rl['at']) . ", tu as transmis à cette personne sur WhatsApp ce message de {$rl['from']} : « " . mb_substr($rl['text'], 0, 400) . " ». Si elle y répond, propose de transmettre sa réponse à {$rl['from']} (propose_whatsapp_message).\n" : '')
+        . "- Parts Transfers (partMoves) : un avion peut être donné par la fin de son immatriculation (« CAZ » = 9H-CAZ, « CAH » = 9H-CAH). Pour la pièce « à bord de » un avion : search_records partMoves avec l'immat ; si rien, regarde aircraftFromShift, ou cherche l'avion dans shiftItems pour son n° de vol puis partMoves par ce vol (flight). En cours = status prep ou sent. Pour envoyer sa photo : whatsapp_send_file avec le fileId de ses files. Pour ajouter une photo reçue à un transfert : add_part_file (dis lequel ; s'il y en a plusieurs en cours sur l'avion, demande lequel).\n"
         . "- Si un résultat d'outil indique qu'il n'a pas été conservé ou a été raccourci, relance l'outil au lieu de supposer son contenu. N'affirme jamais avoir vérifié quelque chose que tu n'as pas vu.\n"
         . "- Ne décris jamais le résultat d'une écriture au-delà de ce que l'outil t'a renvoyé (ex. « shifts dédoublés », « aucun doublon ») : vérifie d'abord avec get_record / search_records, ou ne l'affirme pas.\n"
         . "- Après une écriture, dis en une phrase ce que tu as fait et cite la fiche ; l'utilisateur voit un bouton pour l'ouvrir ou l'annuler.\n"
@@ -518,7 +534,7 @@ function ai_run($who, $role, $msgs) {
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
-            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
+            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_whatsapp_message') $r = ai_wa_propose($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'whatsapp_send_file') { try { $r = wa_send_file_to_me($who, (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
             elseif (str_starts_with($u['name'], 'dropbox_') && !is_office($role)) $r = ['error' => "Le Dropbox de l'entreprise n'est pas accessible avec le rôle Terrain."];
@@ -797,6 +813,17 @@ function ai_write($who, $role, $tool, $in, &$actions) {
     $coll = $tool === 'add_vehicle_document' ? 'vehicles' : (string) ($in['collection'] ?? '');
     if ($tool === 'propose_share_note') $coll = 'notes';
     if ($coll === 'roster' && in_array($tool, ['create_record', 'update_record'], true)) return ['error' => "Le roster ne se modifie qu'en mode édition : utilise propose_roster_changes (ou propose_roster_import pour un fichier) et demande la permission."];
+    if ($tool === 'add_part_file') {   // photo / pièce jointe ajoutée à un transfert de pièce (même contrôle qu'une modification)
+        $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? ''));
+        $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$f) return ['error' => 'fileId inconnu : utilise celui indiqué dans « Fichier joint ».'];
+        $r0 = get_doc('partMoves', (string) ($in['partMoveId'] ?? '')); $old = ($r0 && !$r0['deleted']) ? (json_decode($r0['data'], true) ?: []) : null;
+        if (!$old) return ['error' => 'Transfert de pièce introuvable : retrouve-le avec search_records (collection partMoves).'];
+        $files = array_values((array) ($old['files'] ?? []));
+        if (array_filter($files, fn($x) => ($x['id'] ?? '') === $fid)) return ['ok' => true, 'already' => 'Ce fichier est déjà joint au transfert.'];
+        $files[] = ['id' => $fid, 'name' => (string) $f['name'], 'mime' => (string) $f['mime']];
+        return ai_write($who, $role, 'update_record', ['collection' => 'partMoves', 'id' => (string) $in['partMoveId'], 'changes' => ['files' => $files]], $actions);
+    }
     if ($tool === 'add_note_file') {   // pièce jointe ajoutée à une note (même contrôle qu'une modification)
         $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? ''));
         $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
