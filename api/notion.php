@@ -98,7 +98,8 @@ function notion_write_handover($hoId, array $h, array $items, array $crew, array
     $dmy = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) ? "$m[3]/$m[2]/$m[1]" : $date;
     $title = trim("$stn $dmy - " . (function_exists('shift_name') ? shift_name($hoId) : ucfirst($sh)) . ' Shift');
     $kind = fn($k) => array_values(array_filter($items, fn($x) => ($x['kind'] ?? '') === $k));
-    $byOrder = function ($a, $b) { return ((int) ($a['order'] ?? 0) <=> (int) ($b['order'] ?? 0)) ?: strcmp((string) ($a['arr'] ?? ''), (string) ($b['arr'] ?? '')); };
+    $rank = fn($x) => ['station' => 1, 'other' => 2][$x['target'] ?? ''] ?? 0;
+    $byOrder = function ($a, $b) use ($rank) { return ($rank($a) <=> $rank($b)) ?: ((int) ($a['order'] ?? 0) <=> (int) ($b['order'] ?? 0)) ?: strcmp((string) ($a['arr'] ?? ''), (string) ($b['arr'] ?? '')); };
 
     $fm = $nm($h['foreman'] ?? '');
     $page = notion_http('POST', 'pages', ['parent' => ['type' => 'page_id', 'page_id' => $parent], 'properties' => ['title' => nt_title($title)],
