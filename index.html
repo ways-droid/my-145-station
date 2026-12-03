@@ -1132,6 +1132,21 @@ table.vlist a.btn { white-space: nowrap; } .wf-tile .val.sm { font-size: 13px; l
 .wgrid2 .ui-resizable-e, .wgrid2 .ui-resizable-w { width: 12px; } .wgrid2 .ui-resizable-s { height: 12px; }
 .wgrid2.editing .grid-stack-item:hover .ui-resizable-se { opacity: 1; }
 .grid-stack-animate .grid-stack-item { transition: left .2s, top .2s, height .2s, width .2s; }
+/* Shift : badge jour / nuit */
+.dn-badge { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; margin-left: 10px; padding: 3px 12px 3px 6px; border-radius: 999px; font: 600 13px/1.2 var(--font-body); letter-spacing: .02em; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.dn-badge svg { width: 22px; height: 22px; overflow: visible; }
+.dn-badge.day { background: linear-gradient(135deg, #ffe58a, #ffb347); color: #5a3200; }
+.dn-badge.day circle { fill: #fff3b0; stroke: #e07b00; stroke-width: 1.4; }
+.dn-badge.day line { stroke: #e07b00; stroke-width: 1.8; stroke-linecap: round; }
+.dn-badge.day .dn-rays { transform-origin: 12px 12px; animation: dn-spin 24s linear infinite; }
+.dn-badge.night { background: linear-gradient(135deg, #1c2550, #463a8c); color: #e8ecff; }
+.dn-badge.night .dn-moon { fill: #f3f0c8; }
+.dn-badge.night .dn-star { fill: #fff; animation: dn-twinkle 2.6s ease-in-out infinite; }
+.dn-badge.night .dn-star.s2 { animation-delay: .9s; } .dn-badge.night .dn-star.s3 { animation-delay: 1.7s; }
+.head h1:has(.dn-badge.day)::after { background: linear-gradient(90deg, #ffb347, #e07b00); } .head h1:has(.dn-badge.night)::after { background: linear-gradient(90deg, #463a8c, #1c2550); }
+@keyframes dn-spin { to { transform: rotate(360deg); } }
+@keyframes dn-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dn-badge .dn-rays, .dn-badge .dn-star { animation: none; } }
 </style>
 </head>
 <body>
