@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= WhatsApp (Paramètres) =======================
-   Numéro de la station dédié à l'équipe, relié à l'API Cloud de Meta (API seule) : l'outil et Muninn le surveillent.
+   Numéro de la station dédié à l'équipe, relié à l'API Cloud de Meta (API seule) : l'outil et Huginn le surveillent.
    Voir api/whatsapp.php. Identifiants saisis ici, gardés sur le serveur, jamais renvoyés. */
 let WA = null, waStarted = false;
 function waStart() {   // filet de sécurité : messages reçus mais pas encore traités (normalement traités dès réception)
@@ -26,7 +26,7 @@ async function loadWa() {
       <li>WhatsApp → <b>Configuration</b> → Webhook: Callback URL ${copy(s.webhook)} Verify token ${copy(s.verify)} then "Verify and save" and subscribe the <b>messages</b> field.</li>
       <li>Add a payment method to the WhatsApp account (beyond the free messages) and publish the app (<b>Live</b> mode).</li></ol>`;
   if (!s.configured) {
-    box.innerHTML = `<div class="stack-s"><div>A station WhatsApp number for the team only: colleagues write to Muninn like to a colleague — questions, photos, documents. Muninn answers with the person's rights, and the conversation is the same as in their Muninn panel.</div>
+    box.innerHTML = `<div class="stack-s"><div>A station WhatsApp number for the team only: colleagues write to Huginn like to a colleague — questions, photos, documents. Huginn answers with the person's rights, and the conversation is the same as in their Huginn panel.</div>
       ${steps}${s.error ? `<div class="banner warn">${esc(s.error)}</div>` : ""}<div><button class="btn primary" data-a="wa-form">Enter the Meta credentials</button></div></div>`;
     return;
   }
@@ -44,13 +44,13 @@ async function loadWa() {
     <div class="row-g wrap"><button class="btn" data-a="wa-test">Test the connection</button>${s.registered ? "" : `<button class="btn primary" data-a="wa-register">Register the number</button>`}<button class="btn" data-a="wa-send-test">Send a test message</button><button class="btn" data-a="wa-form">Edit credentials</button><button class="btn danger" data-a="wa-off">Disconnect</button></div>
     <details><summary class="small">Meta procedure (reminder)</summary>${steps}</details>
 
-    <h4 class="np" style="margin-top:6px">Who can write to Muninn</h4>
-    <div class="small muted"><b>Everyone in Staff</b> can write to Muninn from the phone number in their Staff record: Muninn answers with the rights of their user account (same e-mail), or with field rights if they have no account. Someone who left the station is ignored. Below: extra numbers only (e.g. a second phone), linked to a user account.</div>
+    <h4 class="np" style="margin-top:6px">Who can write to Huginn</h4>
+    <div class="small muted"><b>Everyone in Staff</b> can write to Huginn from the phone number in their Staff record: Huginn answers with the rights of their user account (same e-mail), or with field rights if they have no account. Someone who left the station is ignored. Below: extra numbers only (e.g. a second phone), linked to a user account.</div>
     <div id="wa-contacts" class="stack-s">${(s.contacts || []).map((c, i) => waContactRow(c, people, i)).join("")}</div>
     <div class="row-g"><button class="btn sm" data-a="wa-c-add">Add an extra number</button><button class="btn sm primary" data-a="wa-c-save">Save the list</button></div>
 
-    <h4 class="np" style="margin-top:6px">Messages to the team (via Muninn)</h4>
-    <div class="small">You can ask Muninn to send a WhatsApp message to a team member ("tell Marc that…"); it shows the text and waits for a "yes" before sending. WhatsApp only accepts free text if the person wrote to the station number in the last 24 hours; otherwise a Meta-approved message template is needed.</div>
+    <h4 class="np" style="margin-top:6px">Messages to the team (via Huginn)</h4>
+    <div class="small">You can ask Huginn to send a WhatsApp message to a team member ("tell Marc that…"); it shows the text and waits for a "yes" before sending. WhatsApp only accepts free text if the person wrote to the station number in the last 24 hours; otherwise a Meta-approved message template is needed.</div>
     ${(() => { const t = s.tpl || {}, st = t.status || ""; const chip = st === "APPROVED" ? `<span class="chip good">approved</span>` : st === "PENDING" ? `<span class="chip warn">under review at Meta</span>` : st === "REJECTED" ? `<span class="chip bad">rejected${t.error ? ": " + esc(t.error) : ""}</span>` : st ? `<span class="chip">${esc(st)}</span>` : `<span class="chip">not created yet</span>`;
       return `<div class="small">Template "<span class="mono">${esc(t.name || "team_message")}</span>" (${esc(t.lang || "en")}): ${chip}</div><pre class="small" style="white-space:pre-wrap;margin:0;padding:8px 10px;background:var(--bg);border-radius:8px">${esc(s.tplBody || "")}</pre>
       <div class="row-g">${st === "APPROVED" ? "" : `<button class="btn sm primary" data-a="wa-tpl" data-create="1">Create the template at Meta</button>`}<button class="btn sm" data-a="wa-tpl">Check status</button></div>${t.error && st !== "REJECTED" ? `<div class="small txt-bad">${esc(t.error)}</div>` : ""}`; })()}
@@ -104,7 +104,7 @@ ACTIONS["wa-form"] = () => {
 };
 ACTIONS["wa-test"] = async () => { try { await API.call("POST", "whatsapp/test", {}); toast("WhatsApp connection OK"); } catch (e) { toast(tr(e.message)); } loadWa(); };
 ACTIONS["wa-register"] = () => confirmBox("Register the number on the WhatsApp API? The tool picks a 6-digit PIN (two-step verification) and keeps it on the server. This number can then no longer be used in the WhatsApp app.", async () => {
-  try { await API.call("POST", "whatsapp/register", {}); toast("Number registered: Muninn can receive messages"); } catch (e) { toast(tr(e.message)); } loadWa(); }, "Register");
+  try { await API.call("POST", "whatsapp/register", {}); toast("Number registered: Huginn can receive messages"); } catch (e) { toast(tr(e.message)); } loadWa(); }, "Register");
 ACTIONS["wa-send-test"] = () => {
   const m = modal(`${mHead("Test message")}<form><div class="body stack-s">${field("wt-to", "WhatsApp number", "", { required: true, ph: "+32 470 12 34 56", autofocus: true })}
     <div class="hint">The person must have written to this number in the last 24 h (WhatsApp rule for free-text messages): first send it "test" from your phone.</div><div class="err" id="wt-err"></div></div>
@@ -112,4 +112,4 @@ ACTIONS["wa-send-test"] = () => {
   m.querySelector("form").onsubmit = async e => { e.preventDefault();
     try { await API.call("POST", "whatsapp/send-test", { to: val("wt-to") }); closeModal(); toast("Test message sent"); } catch (x) { m.querySelector("#wt-err").textContent = tr(x.message); } };
 };
-ACTIONS["wa-off"] = () => confirmBox("Disconnect WhatsApp? Muninn will no longer receive messages. Nothing is deleted at Meta.", async () => { await API.call("POST", "whatsapp/config", { disconnect: true }); loadWa(); }, "Disconnect");
+ACTIONS["wa-off"] = () => confirmBox("Disconnect WhatsApp? Huginn will no longer receive messages. Nothing is deleted at Meta.", async () => { await API.call("POST", "whatsapp/config", { disconnect: true }); loadWa(); }, "Disconnect");
