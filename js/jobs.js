@@ -18,11 +18,11 @@ VIEWS.jobs = {
     const js = jobTypes(), ed = canJobs(), cur = x => `${fmtN.format(+x.price || 0)} ${esc(x.currency || "EUR")}`;
     return head("Standard jobs", "Daily, Transit, Pre-Departure… : standard hours and fixed prices. In the shift they show in blue, with technicians but no MHRS.",
       ed ? `<button class="btn primary" data-a="job-form">Add a standard job</button>` : "") +
-      `<div class="panel"><div class="tablewrap"><table><thead><tr><th>Standard job</th><th>Applies to</th><th class="r">Theoretical hours</th><th class="r">Defect rectification included</th><th class="r">Default price</th><th>Customer prices</th></tr></thead><tbody>
+      `<div class="panel"><div class="tablewrap"><table><thead><tr><th>Standard job</th><th>Applies to</th><th class="r">Theoretical hours</th><th class="r">Defect rectification included</th><th class="r">Default price</th><th>Customer prices</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
       ${js.map(j => `<tr class="${ed ? "click" : ""}" ${ed ? `data-a="job-form" data-id="${esc(j.id)}"` : ""}><td><span class="chip sm job-chip">${esc(j.name)}</span></td><td class="small">${jobScoped(j) ? [j.clientId ? `<b>${esc(chCode(client(j.clientId)) || client(j.clientId)?.name || "?")}</b>` : "", esc(j.acType || ""), esc(jobRegs(j).join(", "))].filter(Boolean).join(" · ") : `<span class="muted">All aircraft</span>`}</td>
         <td class="r num">${numH(j.hours) ? fmtH(numH(j.hours)) + " h" : `<span class="txt-warn small">to fill in</span>`}</td><td class="r num">${numH(j.incl) ? fmtH(numH(j.incl)) + " h" : "—"}</td>
         <td class="r num">${+j.price ? cur(j) : `<span class="txt-warn small">to fill in</span>`}</td>
-        <td class="small">${(j.prices || []).map(p => `<b>${esc(chCode(client(p.clientId)) || "?")}</b>${p.acType ? " " + esc(p.acType) : ""} ${fmtN.format(+p.price || 0)}`).join(" · ") || "—"}</td></tr>`).join("")}
+        <td class="small">${(j.prices || []).map(p => `<b>${esc(chCode(client(p.clientId)) || "?")}</b>${p.acType ? " " + esc(p.acType) : ""} ${fmtN.format(+p.price || 0)}`).join(" · ") || "—"}</td>${ed ? `<td class="r"><button type="button" class="btn sm" data-a="job-form" data-dup="${esc(j.id)}" title="Copy this standard job, then change only what differs">⧉ Duplicate</button></td>` : ""}</tr>`).join("")}
       </tbody></table>${js.length ? "" : `<div class="empty">No standard job yet.</div>`}</div></div>
       <div class="hint" style="margin-top:12px">Charge Sheet: each standard job of an aircraft gives one fixed-price line. The defect rectification hours of that aircraft are billed in Tech Assist, minus the hours included in its standard jobs.</div>`;
   }
@@ -30,7 +30,11 @@ VIEWS.jobs = {
 ACTIONS["job-form"] = el => {
   if (!canJobs()) return;
   const all = jobTypes().map(x => Object.assign({}, x, { prices: (x.prices || []).map(p => Object.assign({}, p)) }));
-  const j = all.find(x => x.id === el.dataset.id) || { name: "", hours: "", incl: "", price: "", currency: (all[0] || {}).currency || "EUR", prices: [] };
+  /* dupliquer : même contenu, nouveau nom, enregistré comme une nouvelle tâche */
+  const src = el.dataset.dup && all.find(x => x.id === el.dataset.dup);
+  if (src) { let n = src.name + " (copy)", k = 2; while (all.some(x => x.name.toLowerCase() === n.toLowerCase())) n = `${src.name} (copy ${k++})`;
+    el = { dataset: {} }; var dup = Object.assign({}, src, { id: "", name: n, prices: (src.prices || []).map(p => Object.assign({}, p)) }); }
+  const j = dup || all.find(x => x.id === el.dataset.id) || { name: "", hours: "", incl: "", price: "", currency: (all[0] || {}).currency || "EUR", prices: [] };
   const cls = S.clients.slice().sort(byName);
   const m = modal(`${mHead(j.id ? "Standard job" : "New standard job")}<form><div class="body"><div class="fields">
     ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}
@@ -41,7 +45,7 @@ ACTIONS["job-form"] = el => {
     ${field("jb-price", "Default fixed price", j.price, { cls: "mono", ph: "e.g. 350" })}${field("jb-cur", "Currency", j.currency || "EUR", { cls: "mono", ph: "EUR" })}</div>
     <div class="f wide"><span>Customer prices (override the default; aircraft type optional)</span><div id="jb-prices" class="stack"></div>
       <div><button type="button" class="btn sm" data-jbadd>+ Customer price</button></div></div><div class="err" id="jb-err"></div></div>
-    <footer>${j.id ? `<div class="left"><button type="button" class="btn danger" data-jbdel>Remove</button></div>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></footer></form>`);
+    <footer>${j.id ? `<div class="left"><button type="button" class="btn danger" data-jbdel>Remove</button> <button type="button" class="btn" data-jbdup>⧉ Duplicate</button></div>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></footer></form>`);
   const box = m.querySelector("#jb-prices");
   const draw = () => { box.innerHTML = j.prices.map((p, i) => `<div class="row-g wrap" data-pi="${i}"><select data-pk="clientId"><option value="">Customer…</option>${cls.map(c => `<option value="${c.id}" ${c.id === p.clientId ? "selected" : ""}>${esc(chCode(c) ? chCode(c) + " · " + c.name : c.name)}</option>`).join("")}</select>
     <input data-pk="acType" value="${esc(p.acType || "")}" placeholder="Aircraft type (all)" style="width:150px"><input data-pk="price" class="mono" value="${esc(p.price ?? "")}" placeholder="Price" inputmode="decimal" style="width:110px">
@@ -52,6 +56,7 @@ ACTIONS["job-form"] = el => {
   m.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
     if (b.hasAttribute("data-jbadd")) { j.prices.push({ clientId: "", acType: "", price: "" }); draw(); }
     else if (b.dataset.pdel != null) { j.prices.splice(+b.dataset.pdel, 1); draw(); }
+    else if (b.hasAttribute("data-jbdup")) { closeModal(); ACTIONS["job-form"]({ dataset: { dup: j.id } }); }
     else if (b.hasAttribute("data-jbdel")) confirmBox(`Remove the standard job <b>${esc(j.name)}</b>? Lines already entered in shifts keep their text.`, async () => { await saveSettings({ jobTypes: all.filter(x => x.id !== j.id) }); closeModal(); render(true); }, "Remove"); });
   m.querySelector("form").onsubmit = async e => {
     e.preventDefault();
