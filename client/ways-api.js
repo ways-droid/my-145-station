@@ -28,11 +28,14 @@
       const r = await fetch(base + path, init);
       const data = await r.json().catch(() => ({}));
       if (r.status === 401 && opts.onUnauthorized) opts.onUnauthorized();
-      if (!r.ok) { const e = new Error(data.error || ('Erreur ' + r.status)); e.status = r.status; throw e; }
+      if (!r.ok) { const e = new Error(data.error || ('Error ' + r.status)); e.status = r.status;
+        /* 502 / 503 / 504 sans réponse de l'API : l'hébergement est momentanément indisponible (surcharge, mise à jour) ;
+           traité comme une coupure réseau : la modification est gardée et renvoyée automatiquement */
+        e.transient = [502, 503, 504].includes(r.status) && !data.error; throw e; }
       return data;
     }
     const enc = encodeURIComponent;
-    const netErr = e => !e || !e.status;   // pas de réponse du serveur (hors ligne), et non un refus
+    const netErr = e => !e || !e.status || !!e.transient;   // pas de réponse du serveur (hors ligne ou hébergement indisponible), et non un refus
 
     /* ---- Mode hors ligne ----
        Copie locale des données (IndexedDB) pour ouvrir l'application sans réseau, et file d'attente des modifications
