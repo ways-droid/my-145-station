@@ -146,7 +146,7 @@ function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
     if ($coll === 'staff' && is_array($new) && isset($new['typeRatings']) && is_array($new['typeRatings'])) $new['ratings'] = staff_ratings($new['typeRatings'], is_array($new['approvals'] ?? null) ? $new['approvals'] : []);
     if (($coll === 'handovers' || $coll === 'shiftItems') && ($GLOBALS['ME_UID'] ?? '') !== '*') shift_lock_write($role, $coll, $op, $old, $new, $patch);
     if ($coll === 'settings' && is_array($old) && !in_array($role, ['admin', 'bureau'], true) && (string) ((me_staff() ?? [])['function'] ?? '') === 'lead' && $op !== 'delete') {
-        $o = $old; $n = $new ?? []; unset($o['reopenForemen'], $n['reopenForemen']);   // le Station Lead règle lui-même la délégation
+        $o = $old; $n = $new ?? []; unset($o['reopenForemen'], $n['reopenForemen'], $o['jobTypes'], $n['jobTypes']);   // le Station Lead règle lui-même la délégation et les Standard jobs
         if (json_encode($o) === json_encode($n)) return $new;
     }
     if ($coll === 'induction' && ($GLOBALS['ME_UID'] ?? '') !== '*') induction_write($role, $op, $old, $new, (string) $id);

@@ -36,10 +36,23 @@ function chProposals(ym) {
     const sameRot = S.chargeLines.find(l => l.src && l.src.item === v.id);
     const rot = sameRot ? sameRot.rotation : chRotation(date, v.reg, c.id, taken); taken.push(rot); rotOf[v.id] = rot;
     const base = { date, clientId: c.id, company: chCode(c), reg: v.reg, rotation: rot, currency: "EUR", reviewed: false, invoiced: false };
-    if (!done.has(v.id + "|pkg")) { const p = chFindProduct(c.id, { kind: "forfait", acType: v.acType, text: [v.planned, v.done].join(" ") });
+    /* tâches standard (Daily, Transit…) : une ligne à prix fixe chacune ; sinon le forfait du client comme avant */
+    const ts = visitTasks(v).filter(t => t.id !== "legacy"), jobsHere = ts.map(t => [t, jobOf(t)]).filter(([, j]) => j);
+    for (const [t, j] of jobsHere) { const part = "job:" + t.id; if (done.has(v.id + "|" + part)) continue; const pr = jobPrice(j, c.id, v.acType);
+      out.push(Object.assign({}, base, { type: "TLV Rotation", workType: j.name, productId: "", description: [String(j.name).toUpperCase(), t.action].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA",
+        price: pr.price, currency: j.currency || "EUR", src: { ho: v.ho, item: v.id, part }, warn: pr.price ? "" : "Standard job without price" })); }
+    if (!jobsHere.length && !done.has(v.id + "|pkg")) { const p = chFindProduct(c.id, { kind: "forfait", acType: v.acType, text: [v.planned, v.done].join(" ") });
       out.push(Object.assign({}, base, { type: "TLV Rotation", workType: p ? p.name : "", productId: p ? p.id : "", description: (v.planned || "TRANSIT").toUpperCase().slice(0, 300), qty: 1, unit: p?.unit || "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || "EUR", src: { ho: v.ho, item: v.id, part: "pkg" }, warn: p ? "" : "Aucun forfait trouvé pour ce client et ce type" })); }
-    if (v.done && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" });
-      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: v.done.slice(0, 1000), qty: numQty(v.mhrs) || null, unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
+    /* defect rectification : heures des tâches de maintenance (ni standard, ni spéciales), moins les heures comprises dans les tâches standard */
+    const defs = ts.filter(t => !t.sp && !jobOf(t)), H = defs.reduce((a, t) => a + taskH(t), 0), incl = jobsHere.reduce((a, [, j]) => a + numH(j.incl), 0);
+    if (ts.length && (H || defs.some(t => t.action)) && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" }), ded = Math.min(incl, H);
+      const desc = defs.filter(t => t.text || t.action).map(t => "- " + [t.text, t.action].filter(Boolean).join(" : ") + (taskH(t) ? ` (${fmtH(taskH(t))} h)` : "")).join("\n")
+        + (ded ? `\n${fmtH(ded)} h defect rectification included in ${jobsHere.map(([, j]) => j.name).join(" + ")}: deducted (${fmtH(H)} h done)` : "");
+      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: desc.slice(0, 1000), qty: r2(Math.max(0, H - incl)), unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
+    else if (!ts.length) {
+      if (v.done && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" });
+        out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: v.done.slice(0, 1000), qty: numQty(v.mhrs) || null, unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
+    }
   }
   for (const e of S.shiftItems.filter(x => x.kind === "equip" && (x.ho || "").startsWith(ym) && !done.has(x.id + "|eq"))) {
     const c = S.clients.find(k => chCode(k) === String(e.user || "").toUpperCase()) || clientOfReg(e.reg); if (!c) continue;   // matériel de la station (CHALLENGE…) : pas facturé

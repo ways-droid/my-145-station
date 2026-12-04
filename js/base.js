@@ -120,7 +120,7 @@ VIEWS.parametres = {
       ${field("s-f-7", "Heures maximum sur 7 jours glissants", fatCfg().max7, { type: "number", min: 20 })}
       ${field("s-expd", "Expirations : alerte (jours avant l'échéance)", s.expiryDays || 60, { type: "number", min: 7 })}
       ${field("s-ind", "Formation station : points à valider (un par ligne)", (typeof indItems === "function" ? indItems().join("\n") : s.inductionItems || ""), { type: "textarea", wide: true })}
-      ${field("s-tasks", "Tech Log : tâches pré-encodées (une par ligne)", s.taskPresets || (typeof TASK_PRESETS !== "undefined" ? TASK_PRESETS.join("\n") : ""), { type: "textarea", wide: true })}
+      <div class="wide hint">Tech Log preset tasks (Daily, Transit…) with their hours and prices: <a href="#jobs">Standard jobs</a>.</div>
     </div>
     <div class="hint">Les tarifs des Charge Sheets se gèrent dans <a href="#produits">Articles et prix</a>.</div>
     <div><button class="btn primary" ${dis()}>Enregistrer les paramètres</button></div></div></form>
@@ -153,7 +153,7 @@ VIEWS.parametres = {
     f.onsubmit = async e => {
       e.preventDefault();
       await saveSettings({ name: val("s-name") || DEFAULT_SETTINGS.name, approval: val("s-approval"), vat: val("s-vat"), email: val("s-email"), phone: val("s-phone"), address: val("s-address"),
-        stationCode: val("s-station").toUpperCase(), stationName: val("s-stname"), timeZone: val("s-tz"), fridayOff: document.getElementById("s-fri").checked, acTypes: val("s-actypes"), stationChecks: val("s-checks"), taskPresets: val("s-tasks"), expiryDays: +val("s-expd") || 60, inductionItems: val("s-ind"), stationIcao: val("s-icao").trim().toUpperCase(), gustKt: +val("s-gust") || 45, fatigue: { maxDuty: +val("s-f-duty") || FAT_DEF.maxDuty, minRest: +val("s-f-rest") || FAT_DEF.minRest, maxDays: +val("s-f-days") || FAT_DEF.maxDays, maxNights: +val("s-f-nights") || FAT_DEF.maxNights, max7: +val("s-f-7") || FAT_DEF.max7 }, notamUrl: /^https:\/\//i.test(val("s-notam").trim()) ? val("s-notam").trim() : "" });
+        stationCode: val("s-station").toUpperCase(), stationName: val("s-stname"), timeZone: val("s-tz"), fridayOff: document.getElementById("s-fri").checked, acTypes: val("s-actypes"), stationChecks: val("s-checks"), taskPresets: settings().taskPresets || "", expiryDays: +val("s-expd") || 60, inductionItems: val("s-ind"), stationIcao: val("s-icao").trim().toUpperCase(), gustKt: +val("s-gust") || 45, fatigue: { maxDuty: +val("s-f-duty") || FAT_DEF.maxDuty, minRest: +val("s-f-rest") || FAT_DEF.minRest, maxDays: +val("s-f-days") || FAT_DEF.maxDays, maxNights: +val("s-f-nights") || FAT_DEF.maxNights, max7: +val("s-f-7") || FAT_DEF.max7 }, notamUrl: /^https:\/\//i.test(val("s-notam").trim()) ? val("s-notam").trim() : "" });
       toast("Paramètres enregistrés");
     };
   }
