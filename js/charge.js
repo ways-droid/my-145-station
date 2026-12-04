@@ -146,6 +146,24 @@ ACTIONS["ch-export"] = async () => {
   const X = window.XLSX, rows = [["Date", "Company", "Reg", "Rotation #", "Type", "Work Type", "Task", "Description", "Qty", "Type", "Reviewed", "Invoiced", "Month", "Price", "Amount"]];
   for (const l of ls) rows.push([new Date(l.date + "T12:00:00"), l.company, l.reg, l.rotation, l.type, l.workType, l.task || "", l.description, l.qty ?? "", l.unit || "", l.reviewed ? "V" : "", l.invoiced ? "V" : "", new Date(ym + "-01T12:00:00"), +l.price || 0, chAmount(l)]);
   const ws = X.utils.aoa_to_sheet(rows, { cellDates: true }); ws["!cols"] = [10, 8, 9, 20, 12, 26, 8, 50, 6, 6, 9, 9, 10, 9, 10].map(w => ({ wch: w }));
-  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, `${MONTHS_L.en[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`.replace(/\./g, ""));
+  /* feuilles organisées : un bloc par rotation (en-tête, lignes, sous-total), comme à l'écran ; une feuille pour tout le mois puis une par client */
+  const blocks = lines => { const out = [], merges = [], money = []; let grand = 0; const curOf = {};
+    out.push([`Charge Sheet ${MONTHS_L.en[+ym.slice(5) - 1]} ${ym.slice(0, 4)} · ${settings().name || ""} · ${stationIata()}`]); merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }); out.push([]);
+    const keys = [...new Set(lines.map(chBlockKey))];
+    for (const k of keys) { const b = lines.filter(l => chBlockKey(l) === k), l0 = b[0], ta = b.find(x => x.type === "Tech Assist"), sub = b.reduce((a, x) => a + chAmount(x), 0);
+      out.push([`${l0.reg || "—"} · ${fmtDate(l0.date)} · ${l0.company || ""}${l0.rotation ? " · " + l0.rotation : ""}${ta && ta.hIncl ? ` · Defects ${ta.hDone} h − ${ta.hIncl} h included = ${ta.qty} Mhrs` : ""}`]);
+      merges.push({ s: { r: out.length - 1, c: 0 }, e: { r: out.length - 1, c: 8 } });
+      out.push(["", "Type", "Work Type", "Description", "Qty", "Unit", "Price", "Amount", "Currency"]);
+      for (const x of b) { out.push(["", x.type, x.workType, x.description, x.qty ?? "", x.unit || "", +x.price || 0, chAmount(x), x.currency || "EUR"]); money.push(out.length - 1); }
+      out.push(["", "", "", "Rotation total", "", "", "", sub, l0.currency || "EUR"]); money.push(out.length - 1); out.push([]);
+      grand += sub; curOf[l0.currency || "EUR"] = (curOf[l0.currency || "EUR"] || 0) + sub; }
+    for (const [c, v] of Object.entries(curOf)) { out.push(["", "", "", `MONTH TOTAL (${keys.length} rotation${keys.length > 1 ? "s" : ""})`, "", "", "", v, c]); money.push(out.length - 1); }
+    const w = X.utils.aoa_to_sheet(out); w["!merges"] = merges; w["!cols"] = [4, 14, 26, 60, 7, 7, 10, 12, 9].map(x => ({ wch: x }));
+    for (const r of money) for (const c of [6, 7]) { const a = X.utils.encode_cell({ r, c }); if (w[a] && typeof w[a].v === "number") w[a].z = "#,##0.00"; }
+    return w; };
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, blocks(ls), "By rotation");
+  const sheetName = x => String(x || "?").replace(/[\\/?*[\]:]/g, "-").slice(0, 31);
+  for (const co of [...new Set(ls.map(l => l.company || "?"))].sort()) if (!["By rotation", "Raw data"].includes(sheetName(co))) X.utils.book_append_sheet(wb, blocks(ls.filter(l => (l.company || "?") === co)), sheetName(co));
+  X.utils.book_append_sheet(wb, ws, "Raw data");
   await offerFile(`charge-sheet-${(settings().stationCode || "station").toLowerCase()}-${ym}.xlsx`, new Blob([X.write(wb, { bookType: "xlsx", type: "array", cellDates: true })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 };
