@@ -191,7 +191,7 @@ ACTIONS["adoc-add"] = () => document.getElementById("adoc-files")?.click();
 async function adocUpload(files, targetFolder) {
   if (!assets) { toast("L'ajout de fichiers n'est pas disponible dans cette vue."); return; }
   const big = files.filter(f => f.size > 25 * 1048576);
-  if (big.length) toast(`${plural(big.length, "fichier")} de plus de 25 Mo ignoré${big.length > 1 ? "s" : ""}`);
+  if (big.length) toast(`${big.length} file${big.length > 1 ? "s" : ""} over 25 MB skipped`);
   files = files.filter(f => f.size <= 25 * 1048576); if (!files.length) return;
   toast(`Envoi de ${plural(files.length, "fichier")}…`);
   const ups = [];

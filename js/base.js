@@ -319,7 +319,7 @@ ACTIONS["purge-demo-fleet"] = () => {
     const all = FLEET_COLS.flatMap(c => (S[c] || []).filter(x => x.demo).map(x => [c, x.id]));
     try { let done = 0; for (const c of FLEET_COLS) { const ids = all.filter(a => a[0] === c).map(a => a[1]), base = done; await removeMany(c, ids, k => toast(`Suppression… ${base + k}/${all.length}`)); done += ids.length; }
       toast(`${plural(n, "véhicule")} d'exemple supprimé${n > 1 ? "s" : ""}`); }
-    catch (e) { toast(`Suppression interrompue${e && e.message ? " : " + e.message : ""}. Relancez-la pour terminer.`); }
+    catch (e) { toast(`Deletion stopped${e && e.message ? ": " + e.message : ""}. Run it again to finish.`); }
     if (API) await API.refresh(); staticDone = null; render(true);
   }, "Supprimer les véhicules d'exemple");
 };
@@ -331,7 +331,7 @@ ACTIONS["purge-demo"] = () => confirmBox("Supprimer définitivement toutes les d
   try {
     for (const [c, ids] of plan) { const base = done; await removeMany(c, ids, k => { done = base + k; toast(`Suppression… ${done} / ${total}`); }); done = base + ids.length; }
     toast(`${plural(total, "élément")} d'exemple supprimé${total > 1 ? "s" : ""}`);
-  } catch (e) { toast(`Suppression interrompue après ${done} / ${total}${e && e.message ? " : " + e.message : ""}. Relancez-la pour terminer.`); }
+  } catch (e) { toast(`Deletion stopped after ${done} / ${total}${e && e.message ? ": " + e.message : ""}. Run it again to finish.`); }
   if (API) await API.refresh();
   staticDone = null; render(true);
 }, "Tout supprimer");

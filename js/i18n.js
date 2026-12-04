@@ -13,7 +13,10 @@ function trSeg(t) {
   const t2 = t.replace(/\s+/g, " ");
   if (EN[t2] != null) return EN[t2];
   for (const list of [I18N_RULES, I18N_LATE]) for (const [re, rep] of list) {
-    if (re.test(t2)) { const r = t2.replace(re, rep); if (r !== t2) return r; }
+    if (re.test(t2)) {
+      /* les morceaux repris tels quels ($1, $2…) sont traduits eux aussi : « Reprendre » dans « $1 shift $2 on behalf of $3 » */
+      const r = typeof rep === "string" ? t2.replace(re, (...a) => rep.replace(/\$(\d)/g, (_, k) => { const g = a[+k] ?? ""; const x = /[A-Za-zÀ-ÿ]{3}/.test(g) && g.length < t2.length ? trCore(g.trim()) : null; return x != null ? g.replace(g.trim(), x) : g; })) : t2.replace(re, rep);
+      if (r !== t2) return r; }
   }
   return null;
 }
@@ -34,7 +37,7 @@ function trCore(core) {
 function tr(s, lang = LANG) {
   if (lang !== "en" || s == null) return s;
   s = String(s);
-  const m = s.match(/^(\s*(?:[·○✔✍★•⚠✦] )?)([\s\S]*?)((?: ·)?\s*)$/), core = m[2];
+  const m = s.match(/^(\s*(?:[·○✔✍★•⚠✦▸▾] )?)([\s\S]*?)((?: ·)?\s*)$/), core = m[2];
   if (!core || !/[A-Za-zÀ-ÿ]/.test(core)) return s;
   const r = trCore(core);
   if (r == null) { if (window.__i18nAll || /[éèêàùçôîû]|\b(le|la|les|des|du|une?|et|est|pour|dans|sur|au|aux)\b/i.test(core)) I18N_MISS.add(core); return s; }

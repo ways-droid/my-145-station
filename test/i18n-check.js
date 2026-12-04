@@ -15,6 +15,7 @@ const FR_W = /\b(le|la|les|des|du|une?|et|est|pour|dans|sur|aux?|avec|pas|ou|ce|
 const FR_UI = /\b(onglet|personnaliser|disponibles?|panne|atelier|immobilisés?|cochez|copiez|copier|collez|jeton|abonnement|ajoutez|saisissez|cliquez|puis)\b/i;
 const isFr = s => /[éèêàùçôîûœ]/i.test(s) || (s.match(FR_W) || []).length >= 2 || FR_UI.test(s);
 /* strip comments (keeps strings) */
+let TPLS = [];
 function strings(src) {
   const out = []; let i = 0; const n = src.length;
   while (i < n) {
@@ -25,9 +26,9 @@ function strings(src) {
       let j = i + 1, cls = false; while (j < n && src[j] !== "\n") { if (src[j] === "\\") { j += 2; continue; } if (src[j] === "[") cls = true; else if (src[j] === "]") cls = false; else if (src[j] === "/" && !cls) break; j++; }
       i = j + 1; continue; }
     if (c === '"' || c === "'") { let j = i + 1, s = ""; while (j < n && src[j] !== c && src[j] !== "\n") { if (src[j] === "\\") { s += src[j + 1]; j += 2; continue; } s += src[j++]; } out.push(s); i = j + 1; continue; }
-    if (c === "`") { let j = i + 1, s = "", depth = 0;   // template: keep the literal parts, ${…} becomes a gap
-      while (j < n) { if (src[j] === "\\") { s += src[j + 1]; j += 2; continue; } if (src[j] === "$" && src[j + 1] === "{") { out.push(s); s = ""; depth = 1; j += 2; while (j < n && depth) { if (src[j] === "{") depth++; else if (src[j] === "}") depth--; j++; } continue; } if (src[j] === "`") break; s += src[j++]; }
-      out.push(s); i = j + 1; continue; }
+    if (c === "`") { let j = i + 1, s = "", depth = 0, full = "";   // template: keep the literal parts, ${…} becomes a gap
+      while (j < n) { if (src[j] === "\\") { s += src[j + 1]; full += src[j + 1]; j += 2; continue; } if (src[j] === "$" && src[j + 1] === "{") { out.push(s); s = ""; full += "X1"; depth = 1; j += 2; while (j < n && depth) { if (src[j] === "{") depth++; else if (src[j] === "}") depth--; j++; } continue; } if (src[j] === "`") break; s += src[j]; full += src[j++]; }
+      out.push(s); if (full.includes("X1")) TPLS.push(full); i = j + 1; continue; }
     i++;
   }
   return out;
@@ -50,6 +51,20 @@ for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".j
       if (!/\s/.test(t) && !FR_UI.test(t)) continue;   // a lone word (plural ending, key…) is usually part of a longer sentence translated by a rule
       if (tr(t) !== t || covered(t)) continue;
       const k = f + ": " + t; miss.set(k, (miss.get(k) || 0) + 1); }
+  }
+}
+/* whole sentences built with ${…} (confirmations, toasts…): a translation of each piece is not enough, the sentence with its
+   values must translate as a whole (else the screen shows "Reprendre shift … on behalf of …") */
+for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".js") && !SKIP.has(f))) {
+  TPLS = []; strings(fs.readFileSync(path.join(root, "js", f), "utf8").split("\n").filter(l => !/\/\/ i18n-ok\b/.test(l)).join("\n"));
+  for (const full of TPLS) for (let t of full.replace(/[\w-]+="[^"]*"/g, "").split(/[<>]/)) {
+    t = t.replace(/&[a-z]+;/g, " ").replace(/\s+/g, " ").trim(); if (!t.includes("X1") || t.length < 8) continue;
+    const words = t.replace(/X1/g, " ").trim(); if (!isFr(words) || !/\s/.test(words)) continue;
+    const done = tr(t); if (done !== t && !isFr(done.replace(/X1/g, " "))) continue;   // translated, and not only half
+    /* every literal piece around the values translates on its own (the screen translates them one by one) */
+    const pieces = t.split("X1").map(x => x.replace(/^[\s"'»«:;,.()·—–\-?!%/]+|[\s"'«»:(·—–\-?!/]+$/g, "").trim()).filter(x => x.length > 2 && isFr(x) || /[éèêàùç]/i.test(x));
+    if (process.env.I18N_PIECES === "1" && pieces.every(x => tr(x) !== x || tr(x + " :") !== x + " :")) continue;
+    miss.set(`${f}: sentence "${t.slice(0, 120)}"`, 1);
   }
 }
 /* API error messages (shown to the user): deny('…') and fail(code, '…') with a plain text */

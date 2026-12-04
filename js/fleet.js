@@ -73,7 +73,7 @@ VIEWS.flotte = {
     const tab = curTab("flotte", "vehicules");
     const nf = S.faults.filter(f => f.status !== "reparee" && isActiveVeh(f.vehicleId)).length;
     const nr = retiredVehicles().length;
-    return head("Véhicules", plural(activeVehicles().length, "véhicule") + " en service" + (nr ? ` · ${nr} retiré${nr > 1 ? "s" : ""}` : ""), "",
+    return head("Véhicules", plural(activeVehicles().length, "véhicule") + " en service" + (nr ? ` · ${nr} retired` : ""), "",
       `<button class="btn btn-alert big" data-a="fault-form" ${dis()}>⚠ Signaler une panne</button>${isOffice() || (ME && ME.role === "terrain") ? `<button class="btn primary big" data-a="veh-form" ${dis()}>+ Ajouter un véhicule</button>` : ""}`) +
       tabs("flotte", fleetTabs(nf)) +
       ({ vehicules: fleetVehicles, taches: fleetTodo, pannes: fleetFaults, documents: fleetDocs, entretiens: fleetEvents, stats: fleetStats, pneus: fleetTires })[fleetTabs(nf).some(t => t[0] === tab) ? tab : "vehicules"]();
@@ -98,7 +98,7 @@ function fleetVehicles() { return fleetVehiclesAll(); }
 function fleetVehiclesAll() {
   const ret = retiredVehicles().sort((a, b) => (b.retired.date || "").localeCompare(a.retired.date || ""));
   const retiredBlock = ret.length ? `<div class="retired-zone"><button class="retired-toggle" data-a="toggle-retired" aria-expanded="${UI.showRetired ? "true" : "false"}">
-      <span>${UI.showRetired ? "▾" : "▸"} Véhicules ou équipements retirés de la flotte ou vendus</span><span class="chip dark">${ret.length}</span></button>
+      <span>${UI.showRetired ? "▾" : "▸"} <span>Véhicules ou équipements retirés de la flotte ou vendus</span></span><span class="chip dark">${ret.length}</span></button>
     ${UI.showRetired ? `<div class="cards">${ret.map(v => `<button class="panel vcard st-dark" data-a="veh-open" data-id="${v.id}"><div class="row-sb"><span class="row-g"><span class="plate">${esc(v.plate)}</span>${noBadge(v)}</span>${vChip(v)}</div>
       <div class="vc-body"><div class="vc-main"><div><b>${esc(v.model)}</b> <span class="muted">${esc(v.year || "")}</span>${demoTag(v)}</div>
       <div class="small"><span class="muted">${esc(RETIRE_REASONS[v.retired.reason] || v.retired.reason)} le</span><br>${fmtDate(v.retired.date)}</div></div>${vehThumb(v)}</div>
