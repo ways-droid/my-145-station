@@ -50,7 +50,7 @@ function chProposals(ym) {
     if (ts.length && (H || defs.some(t => t.action)) && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" }), ded = Math.min(incl, H);
       const desc = defs.filter(t => t.text || t.action).map(t => "- " + [t.text, t.action].filter(Boolean).join(" : ") + (taskH(t) ? ` (${fmtH(taskH(t))} h)` : "")).join("\n")
         + (ded ? `\n${fmtH(ded)} h defect rectification included in ${jobsHere.map(([, j]) => j.name).join(" + ")}: deducted (${fmtH(H)} h done)` : "");
-      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: desc.slice(0, 1000), qty: r2(Math.max(0, H - incl)), hDone: r2(H), hIncl: r2(ded), unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
+      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: desc.slice(0, 1000), qty: r2(Math.max(0, H - incl)), hDone: r2(H), hIncl: r2(ded), unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" }, warn: p && +p.price ? "" : "No hourly rate: add a 'CRS MHRS' item in Items & prices" })); }
     else if (!ts.length) {
       if (v.done && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" });
         out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: v.done.slice(0, 1000), qty: numQty(v.mhrs) || null, unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }

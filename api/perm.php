@@ -12,7 +12,7 @@
 //            shifts (handovers, shiftItems) : saisie permise tant que le shift n'est pas repris (clôturé).
 //  (Les rôles propres à la station — Station Lead, Shift Foreman, Engineer… — arrivent avec le module Personnel.)
 
-const TERRAIN_HIDDEN     = ['products', 'adminDocs', 'adminFolders', 'chargeLines'];
+const TERRAIN_HIDDEN     = ['products', 'adminDocs', 'adminFolders', 'chargeLines', 'invoices'];
 const TERRAIN_READONLY   = ['clients', 'settings', 'staff', 'roster', 'labs', 'hotels', 'travel', 'aircraft', 'actypes', 'expiries', 'forms', 'contacts'];
 const STAFF_PUBLIC       = ['name', 'function', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'shift', 'demo'];
 
@@ -150,6 +150,7 @@ function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
         if (json_encode($o) === json_encode($n)) return $new;
     }
     if ($coll === 'induction' && ($GLOBALS['ME_UID'] ?? '') !== '*') induction_write($role, $op, $old, $new, (string) $id);
+    if ($coll === 'invoices') invoice_guard($op, $old, $new, (string) $id);
     if ($coll === 'userPrefs') { if ($id === null || !prefs_mine($id)) deny('Préférences d\'un autre utilisateur.'); return $new; }
     if ($coll === 'notes') return notes_write($role, $op, $old, $new);
     if ($coll === 'staff' && $role !== 'admin') {   // droit Administrateur système : octroyé ou retiré par un administrateur seulement
@@ -386,4 +387,18 @@ function roster_resync_all($user = 'system') {
     foreach (coll_docs('handovers') as $id => $d) if (preg_match(SHIFT_ID_RE, (string) $id, $m)) foreach ((array) ($d['extra'] ?? []) as $sid) $pairs[$m[1]][] = (string) $sid;
     foreach (coll_docs('shiftItems') as $d) if (($d['kind'] ?? '') === 'visit' && preg_match(SHIFT_ID_RE, (string) ($d['ho'] ?? ''), $m)) foreach (array_merge((array) ($d['crs'] ?? []), (array) ($d['mech'] ?? [])) as $sid) $pairs[$m[1]][] = (string) $sid;
     foreach ($pairs as $date => $sids) roster_sync_day($date, $sids, $user);
+}
+
+/* facture émise : plus de modification ni de suppression (sauf paiement et annulation par avoir) ; numéro unique */
+function invoice_guard($op, $old, $new, $id) {
+    $st = (string) (($old ?? [])['status'] ?? '');
+    if (is_array($old) && $st !== '' && $st !== 'draft') {
+        if ($op === 'delete') deny('Issued invoice: it cannot be deleted, cancel it with a credit note.');
+        $o = $old; $n = is_array($new) ? $new : [];
+        foreach (['status', 'paid', 'creditedBy'] as $k) unset($o[$k], $n[$k]);
+        if (json_encode($o) !== json_encode($n)) deny('Issued invoice: it can no longer be changed, cancel it with a credit note.');
+        if (!in_array((string) ($new['status'] ?? ''), ['issued', 'paid', 'credited'], true)) deny('Issued invoice: it cannot go back to draft.');
+    }
+    $num = (string) (is_array($new) ? ($new['number'] ?? '') : '');
+    if ($num !== '') foreach (coll_docs('invoices') as $k => $x) if ((string) $k !== $id && is_array($x) && (string) ($x['number'] ?? '') === $num) deny('This invoice number is already used.');
 }

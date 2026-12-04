@@ -271,6 +271,15 @@ ok "terrain : Charge Sheet invisible" "$(curl -s -H "$HT" $U/docs/chargeLines)" 
 no "terrain : changements sans Charge Sheet" "$(curl -s -H "$HT" "$U/changes?since=0")" 'PFSC (MT Transit'
 ok "terrain : Charge Sheet non modifiable" "$(curl -s -H "$HT" -X PUT -d '{"price":1}' $U/docs/chargeLines/cl2)" 'rôle'
 ok "historique : ligne nommée" "$(curl -s -H "$A" "$U/log?coll=chargeLines")" 'Charge Sheet 261119-9HABC-MT01'
+echo "> factures"
+ok "bureau : brouillon de facture" "$(curl -s -H "$B" -X PUT -d '{"kind":"invoice","status":"draft","clientId":"c-m1","currency":"EUR","lines":[{"chargeLineId":"cl1","amount":2735}],"net":2735,"vat":0,"total":2735}' $U/docs/invoices/iv1)" '"ok":true'
+ok "brouillon : modifiable" "$(curl -s -H "$B" -X PATCH -d '{"notes":"PO 12"}' $U/docs/invoices/iv1)" '"ok":true'
+ok "émission avec numéro" "$(curl -s -H "$B" -X PATCH -d '{"status":"issued","number":"INV-00001"}' $U/docs/invoices/iv1)" '"ok":true'
+ok "facture émise : plus modifiable" "$(curl -s -H "$B" -X PATCH -d '{"total":1}' $U/docs/invoices/iv1)" 'credit note'
+ok "facture émise : même l'administrateur ne la supprime pas" "$(curl -s -H "$A" -X DELETE $U/docs/invoices/iv1)" 'credit note'
+ok "facture émise : marquée payée" "$(curl -s -H "$B" -X PATCH -d '{"status":"paid","paid":{"by":"Bea","amount":2735}}' $U/docs/invoices/iv1)" '"ok":true'
+ok "numéro de facture unique" "$(curl -s -H "$B" -X PUT -d '{"kind":"invoice","status":"issued","number":"INV-00001","lines":[]}' $U/docs/invoices/iv2)" 'already used'
+ok "terrain : factures invisibles" "$(curl -s -H "$HT" $U/docs/invoices)" '"docs":\[\]'
 echo "> FIDS TLV"
 pkill -f "127.0.0.1:8776" || true
 (php -S 127.0.0.1:8776 "$D/fids-mock.php" >/dev/null 2>&1 &); sleep 0.5

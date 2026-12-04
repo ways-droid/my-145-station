@@ -71,7 +71,7 @@ for (const [fr, en] of [["○ Badge aéroport et règles d'accès", "○ Airport
 vm.runInContext("var fmtN = new Intl.NumberFormat('en');", ctx);
 vm.runInContext(fs.readFileSync(path.join(root, "js/core.js"), "utf8").split("\n").filter(l => /^const plural|^  if \(typeof tr/.test(l)).join("\n").replace(/^const plural/, "var plural"), ctx);
 const plural = vm.runInContext("plural", ctx);
-const SAME = /^(shifts?|documents?|codes?|questions?|situations?|interventions?|modifications?|versions?|notifications?|minutes?|messages?|photos?|stations?|options?|sessions?|actions?|rotations?|transactions?|images?|instructions?|signatures?|badges?|contacts?|notes?|tests?|plans?|mails?|e-mails?|SMS|URL|PDF)$/i;
+const SAME = /^(shifts?|lines?|documents?|codes?|questions?|situations?|interventions?|modifications?|versions?|notifications?|minutes?|messages?|photos?|stations?|options?|sessions?|actions?|rotations?|transactions?|images?|instructions?|signatures?|badges?|contacts?|notes?|tests?|plans?|mails?|e-mails?|SMS|URL|PDF)$/i;
 for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".js") && !SKIP.has(f))) {
   const src = fs.readFileSync(path.join(root, "js", f), "utf8");
   for (const m of src.matchAll(/\bplural\([^,()]*(?:\([^()]*\)[^,()]*)*,\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?\s*\)/g))

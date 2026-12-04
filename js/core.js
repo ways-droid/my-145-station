@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= état & stockage ======================= */
-const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "partMoves", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
+const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
 const S = { settings: {}, loaded: {}, slow: false };
 COLS.forEach(c => S[c] = []);
 let db = null, assets = null, downloads = null, userCap = null, mode = "loading", readOnly = false;
@@ -198,7 +198,7 @@ const SESSION_LS = "st-session";
 const ROLE_LBL = { admin: "Administrateur", bureau: "Bureau", terrain: "Terrain" };
 const isAdmin = () => !SERVER || !ME || ME.role === "admin";
 /* modules masqués pour le rôle Terrain (pas de clients, de prix ni d'administration) */
-const ROLE_HIDE = { terrain: ["charge", "clients", "produits", "admin", "historique", "parametres", "headquarters", "rapport"], bureau: ["headquarters"] };
+const ROLE_HIDE = { terrain: ["charge", "invoices", "clients", "produits", "admin", "historique", "parametres", "headquarters", "rapport"], bureau: ["headquarters"] };
 const isOffice = () => !ME || ME.key || ["admin", "bureau"].includes(ME.role);
 const allowed = r => !ME || (r === "jobs" ? isOffice() || (typeof meStaff === "function" && meStaff()?.function === "lead") : !(ROLE_HIDE[ME.role] || []).includes(r));
 const lsGet = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
@@ -378,12 +378,12 @@ const NAV = [
   /* Station Wall et Station FIDS : boutons dans la bannière de la page Shift (plus dans le menu) */
   ["Operations", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["formulaires", "Formulaires"], ["voyages", "Voyages"]]],
   ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
-  ["Clients", [["charge", "Charge Sheet"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
+  ["Clients", [["charge", "Charge Sheet"], ["invoices", "Invoices"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
   ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["jobs", "Standard jobs"], ["historique", "Historique"], ["parametres", "Paramètres"]]]
 ];
-const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue" };
+const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow" };
 /* couleur de la pastille du menu, quand elle diffère de la couleur du module */
-const NAV_DOT = { charge: "white", clients: "white", produits: "white" };
+const NAV_DOT = { charge: "white", invoices: "white", clients: "white", produits: "white" };
 const VIEWS = {};   // route -> { title, render(), static?, after?() }
 const ALIAS = { catalogue: "produits" };
 const route = () => { let h = location.hash.slice(1); if (!h && ME && ME.hq) h = "headquarters"; h = ALIAS[h] || h; return VIEWS[h] && allowed(h) ? h : "dashboard"; };
