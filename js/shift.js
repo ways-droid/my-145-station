@@ -613,7 +613,10 @@ ACTIONS["visit-form"] = el => {
   $t.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const c = b.closest("[data-ti]");
     if (b.dataset.tsp) { tasks.push({ id: uid(), sp: true, text: "", action: "", techs: [] }); drawTasks(); const ta = $t.querySelectorAll(".tl-card textarea"); if (ta.length) ta[ta.length - 1].focus(); }
     else if (b.dataset.tjob) { const j = jobTypes().find(x => x.id === b.dataset.tjob); if (!j) return;
-      tasks.push({ id: uid(), job: j.id, jobName: j.name, text: j.name, action: "", logPage: "", wo: "", techs: [] }); drawTasks(); const ta = $t.querySelectorAll(".tl-card textarea"); if (ta.length) ta[ta.length - 1].focus(); }
+      /* une tâche standard se place en haut, après les autres tâches standard */
+      const at = tasks.findIndex(x => !jobOf(x)), pos = at < 0 ? tasks.length : at;
+      tasks.splice(pos, 0, { id: uid(), job: j.id, jobName: j.name, text: j.name, action: "", logPage: "", wo: "", techs: [] }); drawTasks();
+      const c = $t.querySelector(`.tl-card[data-ti="${pos}"] [data-k="action"]`); if (c) { c.focus(); c.scrollIntoView({ block: "nearest" }); } }
     else if (b.dataset.tnew != null) { tasks.push({ id: uid(), text: b.dataset.tnew, action: "", logPage: "", wo: "", techs: [] }); drawTasks(); const ta = $t.querySelectorAll(".tl-card textarea"); if (ta.length) ta[b.dataset.tnew ? ta.length - 1 : ta.length - 2].focus(); }
     /* garde-fou : retirer une ligne du Tech Log demande une confirmation */
     else if (b.dataset.tidel != null) { const t = tasks[+b.dataset.tidel];
@@ -673,7 +676,7 @@ ACTIONS["visit-form"] = el => {
     const data = Object.assign(strip(v), cur(), { clientId: c ? c.id : "", arr: hmNorm(val("vi-arr")), dep: hmNorm(val("vi-dep")), ata: val("vi-ata") ? hmNorm(val("vi-ata")) : "", atd: val("vi-atd") ? hmNorm(val("vi-atd")) : "", arrDate, depDate: val("vi-dep") ? val("vi-depd") : "", flight: tgt === "ac" ? val("vi-flt") : "", flightAuto: tgt === "ac" && !!(v.flightAuto && val("vi-flt") === v.flight), atl: tgt === "ac" ? val("vi-atl") : "", stand: tgt === "ac" ? val("vi-stand").trim().toUpperCase() : "", chtOff: tgt === "ac" && !document.getElementById("vi-chton").checked, chtBy: tgt === "ac" && !document.getElementById("vi-chton").checked ? val("vi-chtby") : "", ...crsLeadOf(m),
       mech: picked(m, "vi-mech"), notes: val("vi-notes"), open: m.querySelector("#vi-open").checked, order: v.order || Date.now() });
     /* Tech Log : lignes vides retirées ; textes prévu / fait et total MHRS recalculés pour la Charge Sheet, Notion et Huginn */
-    const tl = tasks.filter(t => t.text.trim() || t.action.trim()).map(t => Object.assign(t, { text: t.text.trim(), action: (t.action || "").trim(), techs: (t.techs || []).filter(x => x.id) }));
+    const tl = tasks.filter(t => t.text.trim() || t.action.trim()).sort((a, b) => (jobOf(b) ? 1 : 0) - (jobOf(a) ? 1 : 0)).map(t => Object.assign(t, { text: t.text.trim(), action: (t.action || "").trim(), techs: (t.techs || []).filter(x => x.id) }));
     const line = t => t.sp ? "SPECIAL TASK: " + t.text.toUpperCase() : [t.text, t.logPage ? "LP " + t.logPage : "", t.wo ? "WO " + t.wo : ""].filter(Boolean).join(" · ");
     data.files = vfiles;
     Object.assign(data, { tasks: tl, planned: tl.map(t => "- " + line(t)).join("\n"), done: tl.filter(t => t.sp ? t.spDone : t.action).map(t => "- " + (t.sp ? "SPECIAL TASK: " + t.text.toUpperCase() + " : done" : (t.text ? t.text + " : " : "") + t.action)).join("\n"), mhrs: fmtH(tl.reduce((a, t) => a + taskH(t), 0)) });
