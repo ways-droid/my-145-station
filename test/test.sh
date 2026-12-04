@@ -142,6 +142,7 @@ ok "shift remis : un mécano ne réactive pas" "$(curl -s -H "$HT" -X PATCH -d '
 ok "shift remis : un foreman non autorisé ne réactive pas" "$(curl -s -H "$A" -X PATCH -d '{"function":"foreman"}' $U/docs/staff/s1 >/dev/null; curl -s -H "$HT" -X PATCH -d '{"reopen":{"by":"Marc","at":"2026-11-20T18:20:00Z"}}' $U/docs/handovers/2026-11-20-day)" 'Station Lead'
 curl -s -H "$A" -X PATCH -d '{"function":"lead"}' $U/docs/staff/s1 >/dev/null
 ok "Station Lead : autorise les foremen (ses paramètres)" "$(curl -s -H "$HT" -X PATCH -d '{"reopenForemen":true}' $U/docs/settings/company)" '"ok":true'
+ok "Station Lead : règle les Standard jobs" "$(curl -s -H "$HT" -X PATCH -d '{"jobTypes":[{"id":"daily-inspection","name":"Daily Inspection","hours":"1.5","incl":"1","price":"300","currency":"EUR","prices":[]}]}' $U/docs/settings/company)" '"ok":true'
 ok "Station Lead : rien d'autre dans les paramètres" "$(curl -s -H "$HT" -X PATCH -d '{"stationCode":"XXX"}' $U/docs/settings/company)" 'rôle'
 curl -s -H "$A" -X PATCH -d '{"function":"foreman"}' $U/docs/staff/s1 >/dev/null
 ok "foreman autorisé : réactive le shift" "$(curl -s -H "$HT" -X PATCH -d '{"reopen":{"by":"Marc","at":"2026-11-20T18:20:00Z"}}' $U/docs/handovers/2026-11-20-day)" '"ok":true'

@@ -478,6 +478,9 @@ table.visits tbody.vgrp tr.vo-other td { border-bottom-color: transparent; }
 .tl { display: grid; gap: 4px; min-width: 420px; } .tl-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 3px 0; border-top: 1px dashed var(--line); } .tl-row:first-child { border-top: 0; }
 .tl-d, .tl-a { white-space: pre-wrap; } .tl-open { color: var(--orange-ink, #9a4a00); font-style: italic; }
 .sp-chip { background: #dcfce7; color: #166534; font-weight: 800; letter-spacing: .5px; } .sp-txt { color: #15803d; font-weight: 700; text-decoration: underline; text-transform: uppercase; }
+.job-chip { background: #dbeafe; color: #1e40af; font-weight: 800; letter-spacing: .5px; } .job-txt { color: #1d4ed8; font-weight: 700; }
+.tl-card.tl-job, .tl-row.tl-box.tl-job { border-style: dashed; border-color: #2563eb; background: color-mix(in srgb, #3b82f6 7%, transparent); } .tl-card.tl-job.full, .tl-row.tl-box.tl-job.full { border-style: solid; border-color: #2563eb; background: color-mix(in srgb, #3b82f6 14%, transparent); }
+.btn.job-btn { border-color: #2563eb; color: #1d4ed8; }
 .tl-card.tl-sp { border-style: dashed; border-color: #15803d; } .tl-card.tl-sp.full { border-style: solid; } .tl-row.tl-box.tl-sp { border-style: dashed; border-color: #15803d; } .tl-row.tl-box.tl-sp.full { border-style: solid; }
 .btn.sp-add { border-color: #15803d; color: #15803d; font-weight: 700; } .sp-done { font-weight: 700; } .wall-tasks li.sp { color: #15803d; text-decoration: underline; text-transform: uppercase; font-weight: 700; }
 .sm-head { align-items: center; margin-bottom: 10px; } .sm-title { margin: 0 6px; font-size: 22px; font-weight: 800; letter-spacing: .5px; }
@@ -1210,6 +1213,7 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 <script src="js/roster.js"></script>
 <script src="js/shift.js"></script>
 <script src="js/charge.js"></script>
+<script src="js/jobs.js"></script>
 <script src="js/parts.js"></script>
 <script src="js/travel.js"></script>
 <script src="js/duty.js"></script>
