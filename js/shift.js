@@ -404,6 +404,13 @@ const jobTypes = () => { const s = settings(); if (Array.isArray(s.jobTypes)) re
   const l = String(s.taskPresets || "").split("\n").map(x => x.trim()).filter(Boolean);
   return (l.length ? l : TASK_PRESETS).map(n => ({ id: jobSlug(n), name: n, hours: "", incl: "", price: "", currency: "EUR", prices: [] })); };
 const taskPresets = () => jobTypes().map(j => j.name);
+/* portée d'une tâche standard : un client, un type d'avion, des immatriculations (vide = toutes) ;
+   un avion ne voit que ses tâches propres s'il en a, sinon les tâches générales */
+const jobNorm = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const jobRegs = j => String(j.regs || "").split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+const jobScoped = j => !!(j.clientId || j.acType || jobRegs(j).length);
+const jobFits = (j, reg, ty, cid) => (!j.clientId || j.clientId === cid) && (!j.acType || (!!ty && jobNorm(ty).includes(jobNorm(j.acType)))) && (!jobRegs(j).length || jobRegs(j).includes(String(reg || "").toUpperCase()));
+const jobsFor = (reg, ty, cid) => { const fit = jobTypes().filter(j => jobFits(j, reg, ty, cid)), own = fit.filter(jobScoped); return own.length ? own : fit; };
 const jobInfo = j => j ? [numH(j.hours) ? `${fmtH(numH(j.hours))} h standard` : "", numH(j.incl) ? `incl. ${fmtH(numH(j.incl))} h defect rectification` : ""].filter(Boolean).join(" · ") || "No MHRS: set in Standard jobs" : "";
 /* la tâche standard d'une ligne du Tech Log (par son id, sinon par son nom exact pour les anciennes lignes) */
 const jobOf = t => { if (!t || t.sp) return null; const js = jobTypes();
@@ -591,9 +598,10 @@ ACTIONS["visit-form"] = el => {
         <label class="chk tl-eq" title="${esc(tr("Crée une ligne à remplir dans la section 3 · Équipement et matériel"))}"><input type="checkbox" data-k="equip" ${t.equip ? "checked" : ""}> ${esc(tr("Équipement utilisé"))}</label>
         ${attH(t, i)}<label class="chk tl-unc ${t.unc ? "on" : ""}" title="${esc(tr("La tâche passe au shift suivant : section 1 et Tech Log de l'avion"))}"><input type="checkbox" data-k="unc" ${t.unc ? "checked" : ""}> ${esc(tr("Uncompleted maintenance task – to hand over"))}</label>
         <button type="button" class="btn sm danger tl-del" data-tidel="${i}">${esc(tr("Retirer"))}</button></div></div>`).join("") +
-      `<div class="row-g wrap tl-add"><button type="button" class="btn sm" data-tnew="">+ ${esc(tr("Ligne"))}</button>${jobTypes().map(p => `<button type="button" class="btn sm job-btn" data-tjob="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("")}<button type="button" class="btn sm sp-add" data-tsp="1" title="A task that is not maintenance (e.g. COMAT offload): the aircraft frame turns green only once it is done">+ Special task</button>
+      `<div class="row-g wrap tl-add"><button type="button" class="btn sm" data-tnew="">+ ${esc(tr("Ligne"))}</button>${jobsFor(val("vi-reg").toUpperCase(), val("vi-ac"), (clientOfReg(val("vi-reg")) || {}).id).map(p => `<button type="button" class="btn sm job-btn" data-tjob="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("")}<button type="button" class="btn sm sp-add" data-tsp="1" title="A task that is not maintenance (e.g. COMAT offload): the aircraft frame turns green only once it is done">+ Special task</button>
         <span class="muted small" style="margin-left:auto">${esc(tr("Total MHRS"))} : <b>${fmtH(tot) || "0"}</b></span></div>`;
   };
+  ["vi-reg", "vi-ac"].forEach(k => m.querySelector("#" + k)?.addEventListener("change", () => drawTasks()));
   $t.addEventListener("input", e => { const c = e.target.closest("[data-ti]"); if (!c) return; const t = tasks[+c.dataset.ti];
     if (e.target.dataset.k === "spDone") { if (e.target.checked) { t.spDone = { by: meName(), at: new Date().toISOString() }; if (t.ai && !t.ok) t.ok = Object.assign({}, t.spDone); } else delete t.spDone; drawTasks(); return; }
     if (e.target.dataset.k === "ok") { if (e.target.checked) t.ok = { by: meName(), at: new Date().toISOString() }; else delete t.ok; drawTasks(); return; }
