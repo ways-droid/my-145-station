@@ -687,7 +687,7 @@ ACTIONS["veh-retire"] = el => {
       <span id="rt-sale" class="fields wide-span">${field("rt-buyer", "Acheteur", "")}${field("rt-price", "Prix de vente HT (€)", "", { type: "number", step: "0.01", min: 0 })}</span>
       ${field("rt-km", "Kilométrage final", Math.round(kmOf(v)) || "", { type: "number", min: 0 })}</div>
     ${field("rt-note", "Remarque", "", { type: "textarea", wide: true })}
-    ${nOpen || nPlan ? `<div class="hint">${[nOpen ? plural(nOpen, "panne ouverte") : "", nPlan ? plural(nPlan, "intervention planifiée") : ""].filter(Boolean).join(" et ")} seront conservées dans l'historique mais ne seront plus suivies.</div>` : ""}
+    ${nOpen || nPlan ? `<div class="hint">${[nOpen ? plural(nOpen, "panne ouverte") : "", nPlan ? plural(nPlan, "intervention planifiée", "interventions planifiées") : ""].filter(Boolean).join(" et ")} seront conservées dans l'historique mais ne seront plus suivies.</div>` : ""}
     <label class="chk confirm-chk"><input type="checkbox" id="rt-ok"> Je confirme le retrait de <b>${esc(v.plate)}</b> de la flotte</label><div class="err" id="rt-err"></div></div>
     <footer><button type="button" class="btn" data-a="veh-open" data-id="${v.id}">Annuler</button><button class="btn primary danger-bg" id="rt-go" disabled>Retirer de la flotte</button></footer></form>`);
   const sale = m.querySelector("#rt-sale"), rs = m.querySelector("#rt-reason"), ok = m.querySelector("#rt-ok"), go = m.querySelector("#rt-go");

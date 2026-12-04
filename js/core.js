@@ -50,7 +50,9 @@ const clientName = id => client(id)?.name || "—";
 const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
 const strip = o => { const c = Object.assign({}, o); delete c.id; return c; };
 const clone = o => JSON.parse(JSON.stringify(o));
-const plural = (n, s, p) => `${fmtN.format(n)} ${n > 1 ? (p || s + "s") : s}`;
+/* « 3 tâches » : le mot est traduit ici, car il est souvent collé à une phrase déjà traduite (le DOM ne le retrouverait plus) */
+const plural = (n, s, p) => { const w = n > 1 ? (p || s + "s") : s, all = `${fmtN.format(n)} ${w}`;
+  if (typeof tr !== "function") return all; const t = tr(all); return t !== all ? t : `${fmtN.format(n)} ${tr(w)}`; };
 function dueChip(date, soon = 30) {
   if (!date) return `<span class="muted">—</span>`;
   const d = daysBetween(today(), date);

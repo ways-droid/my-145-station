@@ -117,6 +117,7 @@ VIEWS.shift = {
         <input type="date" id="shift-date" value="${esc(date)}" aria-label="Date"><div class="seg">${[...shiftKeys(), ...(shiftKeys().includes(sh) ? [] : [sh])].map(k => `<button data-a="shift-sh" data-sh="${k}" class="${k === sh ? "on" : ""}">${esc(shDefOf(hoId(date, k)).name)}</button>`).join("")}</div>
         <a class="btn sm" href="#mur" target="_blank" rel="noopener" title="${esc(tr("Plein écran pour la TV du bureau"))}">📺 Station Wall</a><a class="btn sm" href="#fids" target="_blank" rel="noopener" title="Arrivals and departures board for the customers, full screen">🛫 Station FIDS</a>
         ${isCur ? `<span class="chip good">Shift en cours</span>` : `<button class="btn sm" data-a="shift-now">Shift en cours</button>`}
+        <button class="btn sm" data-a="ho-export" title="ZIP: the full handover (printable, 5 sections) and every attachment of the shift">⬇ Export Handover</button>
         ${h.notion?.url ? `<a class="btn sm" href="${esc(h.notion.url)}" target="_blank" rel="noopener" title="${esc(tr("Envoyé par") + " " + (h.notion.by || "") + " · " + fmtDT(h.notion.at))}">Page Notion ↗</a>` : ""}
         ${NOTION && NOTION.configured && h.date && !readOnly ? `<button class="btn sm" data-a="ho-notion" data-ho="${id}">${h.notion?.url ? "Renvoyer vers Notion" : "Envoyer vers Notion"}</button>` : ""}</div>`);
     const tabsH = (typeof wxBanner === "function" ? wxBanner() : "") + tabs("shift", [["shift", "Shift"], ["briefing", "Briefing"], ["all", "All shifts"]]);
@@ -425,7 +426,7 @@ function techLogHtml(v) {
   return `<div class="tl">${ts.map(t => { if (t.sp) return `<div class="tl-row tl-box tl-sp${tlFull(t) ? " full" : ""}"><div class="tl-d"><span class="chip sm sp-chip">SPECIAL TASK</span> <span class="sp-txt">${esc(t.text || "—")}</span></div>
       <div class="tl-a ${t.spDone ? "" : "tl-open"}">${t.spDone ? `✔ Done · ${esc(t.spDone.by || "")}` : "To do"}${(t.techs || []).length || taskH(t) ? `<div class="muted">${[(t.techs || []).map(x => sName(x.id) + (numH(x.h) ? " " + fmtH(numH(x.h)) + "h" : "")).join(", "), taskH(t) ? `<b>${fmtH(taskH(t))} h</b>` : ""].filter(Boolean).map(x => x.startsWith("<b>") ? x : esc(x)).join(" · ")}</div>` : ""}</div></div>`;
     const meta = [t.logPage ? "LP " + t.logPage : "", t.wo ? "WO " + t.wo : ""].filter(Boolean).join(" · "), who = (t.techs || []).map(x => sName(x.id) + (numH(x.h) ? " " + fmtH(numH(x.h)) + "h" : "")).join(", ");
-    return `<div class="tl-row tl-box${tlFull(t, visitNonAc(v)) ? " full" : ""} ${t.unc ? "tl-row-unc" : ""} ${t.ai && !t.ok ? "tl-row-ai" : ""}"><div class="tl-d">${aiTaskChip(v, t)}${t.unc ? `<span class="chip sm bad unc-chip">✔ ${esc(tr("Non terminée · passée au shift suivant"))}</span> ` : ""}${t.from && uncSrc(t.from) ? `<span class="chip sm warn">${esc(tr("Reprise du shift précédent"))}</span> ` : ""}${esc(t.text || "—")}${meta ? `<div class="mono muted">${esc(meta)}</div>` : ""}</div>
+    return `<div class="tl-row tl-box${tlFull(t, visitNonAc(v)) ? " full" : ""} ${t.unc ? "tl-row-unc" : ""} ${t.ai && !t.ok ? "tl-row-ai" : ""}"><div class="tl-d">${aiTaskChip(v, t)}${t.unc ? `<span class="chip sm bad unc-chip">✔ ${esc(tr("Non terminée · passée au shift suivant"))}</span> ` : ""}${t.from && uncSrc(t.from) ? `<span class="chip sm warn">${esc(tr("Reprise du shift précédent"))}</span> ` : ""}${esc(t.text || "—")}${(t.files || []).length ? ` <span class="chip sm att-chip">📎 ${t.files.length}</span>` : ""}${meta ? `<div class="mono muted">${esc(meta)}</div>` : ""}</div>
       <div class="tl-a ${t.action || taken.has(t.id) ? "" : "tl-open"}">${t.action ? esc(t.action) : taken.has(t.id) ? `<span class="muted">${esc(tr("Reprise par un shift suivant"))}</span>` : esc(tr("À faire"))}${who || taskH(t) ? `<div class="muted">${[who ? esc(who) : "", taskH(t) ? `<b>${fmtH(taskH(t))} h</b>` : ""].filter(Boolean).join(" · ")}</div>` : ""}</div></div>`; }).join("")}</div>`;
 }
 
@@ -450,7 +451,7 @@ function shiftVisits(id) {
       const gid = visitGid(v), open = UI.voOpen && UI.voOpen.has(gid);
       const tog = other.length ? `<button type="button" class="vo-tog ${open ? "on" : ""}" data-a="vo-toggle" data-g="${esc(gid)}" title="${esc(tr(open ? "Masquer les données des autres shifts" : "Afficher les données des autres shifts"))}">${open ? "▾" : "▸"} ${esc(tr(plural(other.length, "autre shift", "autres shifts")))} <span class="vo-n">(${[prev.length ? "↑" + prev.length : "", next.length ? "↓" + next.length : ""].filter(Boolean).join(" ")})</span></button>` : "";
       if (!open) { prev.length = 0; next.length = 0; }
-      return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${visitNonAc(v) ? `<b class="vt-reg nonac-lbl ${esc(v.target)}">${v.target === "station" ? "🏢" : "🧰"} ${esc(NONAC[v.target]).toUpperCase()}</b>` : `${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>`}${typeof pmForVisit === "function" ? pmForVisit(v).map(pm => `<div>${pmBadge(pm)}</div>`).join("") : ""}${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
+      return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${visitNonAc(v) ? `<b class="vt-reg nonac-lbl ${esc(v.target)}">${v.target === "station" ? "🏢" : "🧰"} ${esc(NONAC[v.target]).toUpperCase()}</b>` : `${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>`}${attCount(v) ? `<div><span class="chip sm att-chip" title="Attachments on this line and its tasks">📎 ${attCount(v)}</span></div>` : ""}${typeof pmForVisit === "function" ? pmForVisit(v).map(pm => `<div>${pmBadge(pm)}</div>`).join("") : ""}${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
         <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">${visitNonAc(v) ? "START" : "ETA"}</span> <b>${esc(zHM(v.arr))}</b>${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">${visitNonAc(v) ? "END" : "ETD"}</span> <b>${esc(zHM(v.dep))}</b>${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>
           ${visitNonAc(v) ? "" : `<div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${fr24Line(v)}</div>`}${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
         <td class="small">${techLogHtml(v)}${v.notes ? `<div class="muted">${esc(v.notes)}</div>` : ""}</td><td class="mono small">${fmtH(visitH(v))}</td><td class="mono small">${esc(v.atl || "")}</td></tr>` + next.map((x, i) => ghost(x, i, "next")).join("") + `</tbody>`; }).join("")}</table></div>`
@@ -476,6 +477,16 @@ function crsLeadUi(m, t) {
 }
 /* tâche du Tech Log complète : cadre vert (défaut, action, LogPage, WO, au moins un technicien, heures) */
 /* tâche spéciale (non maintenance, ex. COMAT offload) : verte quand décrite et cochée « Done » */
+/* pièces jointes d'une ligne du shift ou d'une tâche : [{ id, name, mime }] ; vignette pour une image, bouton sinon */
+const isImgF = f => /^image\//.test(f.mime || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name || "");
+const fileThumb = (f, del) => `<span class="att-it">${isImgF(f) ? `<a class="pm-thumb" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener" title="${esc(f.name || "")}"><img src="${esc(blobUrl(f.id))}" alt="${esc(f.name || "Photo")}" loading="lazy"></a>` : `<a class="btn sm" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener">📄 ${esc(f.name || "Document")}</a>`}${del ? `<button type="button" class="x" ${del} aria-label="Remove attachment">×</button>` : ""}</span>`;
+const attCount = x => (x.files || []).length + visitTasks(x).reduce((n, t) => n + (t.files || []).length, 0);
+async function uploadFiles(fs) {
+  const add = []; if (!fs.length) return add; toast("Envoi du fichier…");
+  for (const f of fs) { try { const r = await assets.upload(f, f.type ? undefined : { type: "application/pdf" }); add.push({ id: r.id, name: f.name, mime: f.type || "", at: new Date().toISOString(), by: meName() }); }
+    catch (x) { toast(x.code === "too_large" ? "Fichier trop lourd (20 Mo maximum)." : "Envoi impossible pour l'instant."); } }
+  return add;
+}
 /* lignes Station / Other : pas de LogPage ni de WO */
 const tlFull = (t, nonac) => t.sp ? !!(String(t.text || "").trim() && t.spDone) : !!(String(t.text || "").trim() && String(t.action || "").trim() && (nonac || (String(t.logPage || "").trim() && String(t.wo || "").trim())) && (t.techs || []).length && taskH(t) > 0);
 const crsLeadOf = m => { const r = m.querySelector('#vi-crs input[type="radio"]:checked'), crs = picked(m, "vi-crs"), l = r && crs.includes(r.value) ? r.value : "";
@@ -500,7 +511,8 @@ ACTIONS["visit-form"] = el => {
     ${staffPick("vi-crs", "CRS (affectés à cet avion)", v.crs || [], certs.length ? certs : crew, v.crsLead || "")}${staffPick("vi-mech", "Mécanos / aides", v.mech || [], crew)}
     ${others.length ? `<label class="f">Ajouter quelqu'un qui n'est pas au roster de ce shift<select id="vi-add"><option value="">—</option>${others.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label>` : ""}
     <div class="f wide"><span>Tech Log : défauts / tâches et actions</span><div id="vi-carry"></div><div id="vi-tasks" class="tl-ed"></div></div>
-    ${field("vi-notes", "Notes", v.notes, { type: "textarea" })}
+    <div class="f wide"><span>Attachments</span><div id="vi-files" class="row-g wrap pm-files"></div></div>
+    ${field("vi-notes", "Notes", v.notes, { type: "textarea" })}<input type="file" id="vi-up" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.msg,.eml,.txt" multiple hidden>
     ${v.id && !visitNonAc(v) && typeof pmVisitSection === "function" ? pmVisitSection(v) : ""}
     <label class="chk"><input type="checkbox" id="vi-open" ${v.open ? "checked" : ""}> Travail non terminé : à reprendre par le shift suivant</label>
     <div class="err" id="vi-warn"></div>${v.id ? odScansHtml(v) : ""}</div>
@@ -544,13 +556,14 @@ ACTIONS["visit-form"] = el => {
   const drawTasks = () => {
     const tot = tasks.reduce((a, t) => a + taskH(t), 0), people = crewNow();
     /* techniciens et heures d'une tâche (maintenance ou spéciale) */
+    const attH = (t, i) => `<div class="row-g wrap att-row">${(t.files || []).map((f, j) => fileThumb(f, `data-tfdel="${j}"`)).join("")}${typeof assets !== "undefined" && assets && !readOnly ? `<button type="button" class="btn sm" data-tfadd="${i}" title="Or drag and drop files onto this task">📎 Attach</button>` : ""}</div>`;
     const techsH = t => `<div class="f tl-techs"><span>${esc(tr("Techniciens et MHRS"))}</span><div class="row-g wrap">${(t.techs || []).map((x, j) => `<span class="tl-tech">${esc(sName(x.id))} <input class="mono" data-tj="${j}" value="${esc(x.h ?? "")}" placeholder="h" inputmode="decimal"> <button type="button" class="x" data-tdel="${j}" aria-label="${esc(tr("Retirer"))}">×</button></span>`).join("")}
           <select data-tadd><option value="">+ ${esc(tr("technicien"))}</option>${people.filter(p => !(t.techs || []).some(x => x.id === p.id)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
           ${(t.techs || []).some(x => numH(x.h)) ? "" : `<label class="tl-tot">${esc(tr("ou total"))} <input class="mono" data-k="mhrs" value="${esc(t.mhrs || "")}" placeholder="h" inputmode="decimal"></label>`}</div></div>`;
     $t.innerHTML = tasks.map((t, i) => t.sp ? `<div class="tl-card tl-sp${tlFull(t) ? " full" : ""}" data-ti="${i}" title="Special task (not maintenance): frame turns green when described and ticked Done">
       <div class="row-g wrap"><span class="chip sm sp-chip">SPECIAL TASK · not maintenance</span></div>
       <label class="f"><span>Task</span><textarea data-k="text" rows="2" class="sp-txt" placeholder="e.g. Offload COMAT from bulk and place in stores">${esc(t.text || "")}</textarea></label>
-      <div class="row-g wrap tl-meta">${techsH(t)}</div>
+      <div class="row-g wrap tl-meta">${techsH(t)}</div>${attH(t, i)}
       <div class="row-g wrap"><label class="chk sp-done"><input type="checkbox" data-k="spDone" ${t.spDone ? "checked" : ""}> Done${t.spDone ? ` · ${esc(t.spDone.by || "")}` : ""}</label>
         <button type="button" class="btn sm danger tl-del" data-tidel="${i}">${esc(tr("Retirer"))}</button></div></div>` : `<div class="tl-card${tlFull(t, tgt !== "ac") ? " full" : ""}" data-ti="${i}" title="Frame turns green when Defect / Task, Action taken, LogPage no., WO no., a technician and the hours are filled">
       ${t.ai ? `<div class="${t.ok ? "ai-ok" : "ai-todo"}">${t.ok ? `✔ ${esc(tr("Vérifié et validé par"))} ${esc(t.ok.by || "")}` : `<span class="chip sm warn">✦ ${esc(tr("Encodée par Muninn – à vérifier"))}</span>`} <label class="chk ai-chk"><input type="checkbox" data-k="ok" ${t.ok ? "checked" : ""}> ${esc(tr("J'ai vérifié, c'est validé"))}</label></div>` : ""}
@@ -559,7 +572,7 @@ ACTIONS["visit-form"] = el => {
       <div class="row-g wrap tl-meta"><label class="f tl-lw"><span>LogPage n°</span><input class="mono" data-k="logPage" value="${esc(t.logPage || "")}"></label><label class="f tl-lw"><span>WO n°</span><input class="mono" data-k="wo" value="${esc(t.wo || "")}"></label>
         ${techsH(t)}
         <label class="chk tl-eq" title="${esc(tr("Crée une ligne à remplir dans la section 3 · Équipement et matériel"))}"><input type="checkbox" data-k="equip" ${t.equip ? "checked" : ""}> ${esc(tr("Équipement utilisé"))}</label>
-        <label class="chk tl-unc ${t.unc ? "on" : ""}" title="${esc(tr("La tâche passe au shift suivant : section 1 et Tech Log de l'avion"))}"><input type="checkbox" data-k="unc" ${t.unc ? "checked" : ""}> ${esc(tr("Uncompleted maintenance task – to hand over"))}</label>
+        ${attH(t, i)}<label class="chk tl-unc ${t.unc ? "on" : ""}" title="${esc(tr("La tâche passe au shift suivant : section 1 et Tech Log de l'avion"))}"><input type="checkbox" data-k="unc" ${t.unc ? "checked" : ""}> ${esc(tr("Uncompleted maintenance task – to hand over"))}</label>
         <button type="button" class="btn sm danger tl-del" data-tidel="${i}">${esc(tr("Retirer"))}</button></div></div>`).join("") +
       `<div class="row-g wrap tl-add"><button type="button" class="btn sm" data-tnew="">+ ${esc(tr("Ligne"))}</button>${taskPresets().map(p => `<button type="button" class="btn sm" data-tnew="${esc(p)}">+ ${esc(p)}</button>`).join("")}<button type="button" class="btn sm sp-add" data-tsp="1" title="A task that is not maintenance (e.g. COMAT offload): the aircraft frame turns green only once it is done">+ Special task</button>
         <span class="muted small" style="margin-left:auto">${esc(tr("Total MHRS"))} : <b>${fmtH(tot) || "0"}</b></span></div>`;
@@ -580,7 +593,26 @@ ACTIONS["visit-form"] = el => {
       b.outerHTML = `<span class="tl-sure"><b>${esc(tr("Êtes-vous sûr de vouloir retirer cette ligne ?"))}</b>${t.text ? ` <span class="muted">(${esc(t.text.slice(0, 40))})</span>` : ""} <button type="button" class="btn sm" data-tino>${esc(tr("Non"))}</button> <button type="button" class="btn sm danger" data-tiyes="${b.dataset.tidel}">${esc(tr("Oui, retirer"))}</button></span>`; }
     else if (b.dataset.tiyes != null) { tasks.splice(+b.dataset.tiyes, 1); drawTasks(); }
     else if (b.dataset.tino != null) drawTasks();
-    else if (b.dataset.tdel != null && c) { tasks[+c.dataset.ti].techs.splice(+b.dataset.tdel, 1); drawTasks(); } });
+    else if (b.dataset.tdel != null && c) { tasks[+c.dataset.ti].techs.splice(+b.dataset.tdel, 1); drawTasks(); }
+    else if (b.dataset.tfadd != null) { upTo = +b.dataset.tfadd; m.querySelector("#vi-up").click(); }
+    else if (b.dataset.tfdel != null && c) { tasks[+c.dataset.ti].files.splice(+b.dataset.tfdel, 1); drawTasks(); } });
+  /* pièces jointes : de la ligne (upTo = -1) ou d'une tâche (index) ; envoyées tout de suite, gardées à l'enregistrement */
+  let upTo = -1; const vfiles = (v.files || []).slice();
+  const drawFiles = () => { m.querySelector("#vi-files").innerHTML = vfiles.map((f, j) => fileThumb(f, `data-vfdel="${j}"`)).join("") + (typeof assets !== "undefined" && assets && !readOnly ? `<button type="button" class="btn sm" data-vfadd="1">📎 Attach photo / file</button><span class="muted small">or drag and drop here</span>` : (vfiles.length ? "" : `<span class="muted small">None</span>`)); };
+  m.querySelector("#vi-files").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.vfadd) { upTo = -1; m.querySelector("#vi-up").click(); } else if (b.dataset.vfdel != null) { vfiles.splice(+b.dataset.vfdel, 1); drawFiles(); } });
+  const addFiles = async (to, fs) => { if (!fs.length) return; const add = await uploadFiles(fs); if (!add.length) return;
+    if (to >= 0 && tasks[to]) { tasks[to].files = [...(tasks[to].files || []), ...add]; drawTasks(); } else { vfiles.push(...add); drawFiles(); } toast("Fichier ajouté"); };
+  m.querySelector("#vi-up").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(upTo, fs); });
+  /* glisser-déposer : sur une tâche (defect, Station, Other, Special) → la tâche ; ailleurs dans la fiche → la ligne */
+  if (typeof assets !== "undefined" && assets && !readOnly) {
+    const zone = e => e.target.closest?.("[data-ti]") || m.querySelector("#vi-files");
+    const clear = () => m.querySelectorAll(".drop-on").forEach(x => x.classList.remove("drop-on"));
+    m.addEventListener("dragover", e => { if (![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const z = zone(e); if (!z.classList.contains("drop-on")) { clear(); z.classList.add("drop-on"); } });
+    m.addEventListener("dragleave", e => { if (!e.relatedTarget || !m.contains(e.relatedTarget)) clear(); });
+    m.addEventListener("drop", e => { const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; e.preventDefault(); const z = zone(e); clear(); addFiles(z.dataset.ti != null ? +z.dataset.ti : -1, fs); });
+  }
+  drawFiles();
   /* tâches restées sans action sur les shifts précédents de l'escale : à reprendre ici */
   const drawCarry = () => {
     const before = v.id || v.visitId ? visitGroup(v).filter(x => x.id !== v.id && shKey(x.ho) < shKey(v.ho)) : [];
@@ -616,6 +648,7 @@ ACTIONS["visit-form"] = el => {
     /* Tech Log : lignes vides retirées ; textes prévu / fait et total MHRS recalculés pour la Charge Sheet, Notion et Muninn */
     const tl = tasks.filter(t => t.text.trim() || t.action.trim()).map(t => Object.assign(t, { text: t.text.trim(), action: (t.action || "").trim(), techs: (t.techs || []).filter(x => x.id) }));
     const line = t => t.sp ? "SPECIAL TASK: " + t.text.toUpperCase() : [t.text, t.logPage ? "LP " + t.logPage : "", t.wo ? "WO " + t.wo : ""].filter(Boolean).join(" · ");
+    data.files = vfiles;
     Object.assign(data, { tasks: tl, planned: tl.map(t => "- " + line(t)).join("\n"), done: tl.filter(t => t.sp ? t.spDone : t.action).map(t => "- " + (t.sp ? "SPECIAL TASK: " + t.text.toUpperCase() + " : done" : (t.text ? t.text + " : " : "") + t.action)).join("\n"), mhrs: fmtH(tl.reduce((a, t) => a + taskH(t), 0)) });
     const id = await save("shiftItems", v.id, data);
     closeModal();
@@ -1100,3 +1133,63 @@ async function replanShifts(oldBy) {
   }
   return n;
 }
+
+
+/* ======================= Export Handover =======================
+   Un ZIP : handover.html (les 5 sections, imprimable en PDF depuis le navigateur) + toutes les pièces jointes du shift,
+   rangées par ligne (avion, Station, Other) : fichiers de la ligne, des tâches du Tech Log et des transferts de pièces liés. */
+ACTIONS["ho-export"] = async el => {
+  const [date, sh] = UI.shift || currentShift(), id = hoId(date, sh), h = hoDoc(id) || {};
+  const label = el.textContent; el.disabled = true;
+  try {
+    if (!window.JSZip) await loadScript("https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js");
+    const zip = new JSZip(), st = stationIata(), sd = shDefOf(id), base = `${st}-handover-${date}-${sd.name.toLowerCase()}`;
+    const safe = x => String(x || "").replace(/[\\/:*?"<>|#%]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "file";
+    const jobs = []; let nf = 0;
+    const want = (folder, f, prefix = "") => { const path = `files/${folder.split("/").map(safe).join("/")}/${prefix}${safe(f.name || f.id)}`; jobs.push([path, f]); nf++; return path; };
+    const visits = hoItems(id, "visit"), todo = hoItems(id, "todo"), equip = hoItems(id, "equip");
+    const crew = shiftCrewList(date, sh, h), fm = staff(h.foreman) || crew.find(p => ["lead", "foreman"].includes(p.function));
+    const e = x => esc(x == null ? "" : String(x)), lnk = (path, f) => isImgF(f) ? `<a href="${e(path)}"><img src="${e(path)}" alt="${e(f.name)}"></a>` : `<a href="${e(path)}">📄 ${e(f.name || "file")}</a>`;
+    const lines = visits.map((v, i) => {
+      const nm = visitNonAc(v) ? NONAC[v.target] : (v.reg || "aircraft"), folder = `${String(i + 1).padStart(2, "0")} ${nm}`;
+      const vf = (v.files || []).map(f => lnk(want(folder, f), f)).join("");
+      const tasks = visitTasks(v).map((t, j) => {
+        const tf = (t.files || []).map(f => lnk(want(folder, f, `task${j + 1}-`), f)).join("");
+        const who = (t.techs || []).map(x => sName(x.id) + (numH(x.h) ? ` ${fmtH(numH(x.h))}h` : "")).join(", ");
+        return `<tr class="${t.sp ? "sp" : ""}"><td>${t.sp ? "<b>SPECIAL TASK</b> " : ""}${e(t.text)}${t.unc ? ' <span class="tag bad">Uncompleted · handed over</span>' : ""}</td><td>${t.sp ? (t.spDone ? `Done · ${e(t.spDone.by)}` : "To do") : e(t.action || "To do")}</td>
+          <td>${visitNonAc(v) || t.sp ? "" : e([t.logPage && "LP " + t.logPage, t.wo && "WO " + t.wo].filter(Boolean).join(" · "))}</td><td>${e(who)}${taskH(t) ? ` · <b>${fmtH(taskH(t))} h</b>` : ""}</td><td class="att">${tf}</td></tr>`; }).join("");
+      const pms = typeof pmForVisit === "function" ? pmForVisit(v) : [];
+      const pmH = pms.map(pm => `<li>📦 ${e(pm.dir === "in" ? "IN" : "OUT")} ${e(pm.pn)} ${e(pm.desc)} · ${e((PM_STATUS[pm.status] || PM_STATUS.prep)[0])}${pm.flight ? " · flight " + e(pm.flight) : ""} ${(pm.files || []).map(f => lnk(want(folder + "/parts " + (pm.pn || pm.id), f), f)).join("")}</li>`).join("");
+      const scans = (v.scans || []).map(x => `<a href="${e(x.url)}">${e(x.name)}</a>`).join(" · ");
+      const times = visitNonAc(v) ? `START ${e(zHM(v.arr))} · END ${e(zHM(v.dep))}` : `ETA ${e(zHM(v.arr))} · ETD ${e(zHM(v.dep))} · ATA ${e(zHM(v.ata))} · ATD ${e(zHM(v.atd))}`;
+      return `<section class="line"><h3>${visitNonAc(v) ? e(nm.toUpperCase()) : `${e(v.reg)} <small>${e(v.acType || "")}</small>`}</h3>
+        <div class="meta">${times}${!visitNonAc(v) ? ` · Arrival flight ${e(v.flight || "—")} · LogBook ${e(v.atl || "—")}` : ""}${visitOff(v) ? ` · Not covered by CHT (${e(v.chtBy)})` : ""}</div>
+        <div class="meta">CRS: ${e((v.crs || []).map(sName).join(", ") || "—")} · Mechanics: ${e((v.mech || []).map(sName).join(", ") || "—")}${v.mhrs ? ` · MHRS ${e(v.mhrs)}` : ""}</div>
+        ${tasks ? `<table><thead><tr><th>Defect / task</th><th>Action taken</th><th>LP / WO</th><th>Technicians / MHRS</th><th>Attachments</th></tr></thead><tbody>${tasks}</tbody></table>` : ""}
+        ${v.notes ? `<p class="notes">${e(v.notes)}</p>` : ""}${vf ? `<div class="att">${vf}</div>` : ""}${pmH ? `<ul class="pm">${pmH}</ul>` : ""}${scans ? `<div class="meta">OneDrive scans: ${scans}</div>` : ""}</section>`; }).join("");
+    const ck = h.checks || {};
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(st)} handover ${e(fmtDate(date))} ${e(sd.name)}</title>
+<style>body{font:14px/1.45 system-ui,Segoe UI,sans-serif;color:#111;max-width:1000px;margin:24px auto;padding:0 16px}h1{font-size:22px;margin:0}h2{font-size:17px;border-bottom:2px solid #222;padding-bottom:4px;margin-top:28px}h3{font-size:18px;margin:0 0 4px;font-family:ui-monospace,Menlo,monospace}h3 small{font-size:13px;color:#555}
+.meta{color:#333;font-size:13px}.line{border:1px solid #ccc;border-radius:8px;padding:10px 12px;margin:10px 0;break-inside:avoid}table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f1f1f1}
+tr.sp td{color:#0b6b50}.att img{width:90px;height:90px;object-fit:cover;border:1px solid #ccc;border-radius:6px;margin:2px}.att a{margin-right:6px}.tag.bad{color:#b00020;font-weight:600}.notes{white-space:pre-wrap;background:#fafafa;border-left:3px solid #999;padding:4px 8px}ul.pm img{width:60px;height:60px;object-fit:cover;vertical-align:middle}
+@media print{body{margin:0}a{color:inherit}}</style></head><body>
+<h1>${e(st)} ${e(fmtDate(date))} · ${e(sd.name)} shift handover (${e(sd.start || minHm(sd.a))}-${e(sd.end || minHm(sd.b))} LT)</h1>
+<div class="meta">${e(settings().name || "")}${settings().approval ? " · " + e(settings().approval) : ""} · Exported ${e(fmtDT(new Date().toISOString()))} by ${e(meName())}${h.notion?.url ? ` · <a href="${e(h.notion.url)}">Notion page</a>` : ""}</div>
+${h.summary ? `<h2>Shift summary</h2><p class="notes">${e(h.summary.text || h.summary)}</p>` : ""}
+<h2>1. Uncompleted work</h2>${todo.length ? `<ul>${todo.map(x => `<li>${x.done ? "✔ " : ""}<b>${e(x.reg || "")}</b> ${e(x.text)}${x.note ? " · " + e(x.note) : ""}</li>`).join("")}</ul>` : "<p>Nothing pending.</p>"}
+<h2>2. Work planned / done</h2>${lines || "<p>No activity input for this shift.</p>"}
+<h2>3. Equipment and material</h2>${equip.length ? `<table><thead><tr><th>Customer</th><th>Aircraft</th><th>Item</th><th>Qty</th></tr></thead><tbody>${equip.map(x => `<tr><td>${e(x.user)}</td><td>${e(x.reg)}</td><td>${e(x.item)}</td><td>${e(x.qty)} ${e(x.unit)}</td></tr>`).join("")}</tbody></table>` : "<p>None.</p>"}
+<h2>4. Station Control</h2><ul>${stationChecks().map(c => `<li>${ck[c] ? "☑" : "☐"} ${e(c)}${ck[c] ? ` · ${e(ck[c].by || "")}` : ""}</li>`).join("")}</ul>
+<h2>5. Manpower and sign-off</h2><p>Shift Foreman: <b>${e(fm ? fm.name : "—")}</b></p><p>Manpower on shift: ${e(crew.map(p => p.name + ((h.crewNotes || {})[p.id] ? ` (${h.crewNotes[p.id]})` : "")).join(", ") || "—")}</p>
+<p>Handed over by: <b>${e(h.out?.by || "—")}</b>${h.out?.at ? " · " + e(fmtDT(h.out.at)) : ""}<br>Taken over by: <b>${e(h.in?.by || "—")}</b>${h.in?.at ? " · " + e(fmtDT(h.in.at)) : ""}${h.override?.at ? `<br>Override by ${e(h.override.by)} · ${e(fmtDT(h.override.at))}${h.override.reason ? " · " + e(h.override.reason) : ""}` : ""}</p>
+<p class="meta">CRS is signed in AMOS. ${nf} attachment${nf === 1 ? "" : "s"} in the files folder.</p></body></html>`;
+    let ok = 0, ko = 0;
+    for (let i = 0; i < jobs.length; i++) { const [path, f] = jobs[i]; el.textContent = `Files ${i + 1} / ${jobs.length}…`;
+      try { const r = await fetch(blobUrl(f.id)); if (!r.ok) throw 0; zip.file(path, await r.blob()); ok++; } catch (x) { ko++; } }
+    zip.file("handover.html", html);
+    const blob = await zip.generateAsync({ type: "blob" });
+    await offerFile(`${safe(base)}.zip`, blob, "application/zip");
+    toast(`Handover exported${ok ? ` · ${ok} attachment${ok > 1 ? "s" : ""}` : ""}${ko ? ` · ${ko} not found` : ""}`);
+  } catch (x) { toast("Export impossible for now."); }
+  finally { el.disabled = false; el.textContent = label; }
+};

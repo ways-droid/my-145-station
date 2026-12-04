@@ -1401,3 +1401,10 @@ rule(/^Format invalide pour (.+)$/, "Invalid format for $1"); rule(/^OneDrive : 
 rule(/^Notion : page introuvable ou non partagée avec l'intégration(.*)$/, "Notion: page not found or not shared with the integration$1");
 /* ---- 2026-11-28 : derniers textes sans traduction ---- */
 Object.assign(EN, { "Rôle inconnu.": "Unknown role.", "Code maître incorrect.": "Incorrect master code." });
+
+/* words counted by plural() (translated by plural itself, see core.js) */
+Object.assign(EN, { "fichier": "file", "fichiers": "files", "nouveau fichier Dropbox": "new Dropbox file", "nouveaux fichiers Dropbox": "new Dropbox files",
+  "tarif": "rate", "tarifs": "rates", "ligne": "line", "lignes": "lines", "besoin": "need", "besoins": "needs", "échéance": "deadline", "échéances": "deadlines",
+  "consigne": "instruction", "consignes": "instructions", "conflit": "conflict", "conflits": "conflicts", "signalement": "report", "signalements": "reports",
+  "panne ouverte": "open fault", "pannes ouvertes": "open faults", "intervention planifiée": "planned job", "interventions planifiées": "planned jobs",
+  "personne": "person", "personnes": "people", "travail repris": "job carried over", "travaux repris": "jobs carried over", "réservation": "booking", "réservations": "bookings" });

@@ -66,6 +66,19 @@ for (const [fr, en] of [["○ Badge aéroport et règles d'accès", "○ Airport
   ["Aucun message. Aucun message.", "No messages. No messages."]]) {
   if (tr(fr) !== en) miss.set(`tr("${fr}") = "${tr(fr)}", expected "${en}"`, 1);
 }
+/* plural(n, "mot"[, "mots"]) : the word is translated by plural() itself (it often ends up glued to an English sentence,
+   e.g. "9 tâches of the Tech Log…"), so each literal word must translate, in the singular and the plural */
+vm.runInContext("var fmtN = new Intl.NumberFormat('en');", ctx);
+vm.runInContext(fs.readFileSync(path.join(root, "js/core.js"), "utf8").split("\n").filter(l => /^const plural|^  if \(typeof tr/.test(l)).join("\n").replace(/^const plural/, "var plural"), ctx);
+const plural = vm.runInContext("plural", ctx);
+const SAME = /^(shifts?|documents?|codes?|questions?|situations?|interventions?|modifications?|versions?|notifications?|minutes?|messages?|photos?|stations?|options?|sessions?|actions?|rotations?|transactions?|images?|instructions?|signatures?|badges?|contacts?|notes?|tests?|plans?|mails?|e-mails?|SMS|URL|PDF)$/i;
+for (const f of fs.readdirSync(path.join(root, "js")).filter(f => f.endsWith(".js") && !SKIP.has(f))) {
+  const src = fs.readFileSync(path.join(root, "js", f), "utf8");
+  for (const m of src.matchAll(/\bplural\([^,()]*(?:\([^()]*\)[^,()]*)*,\s*"([^"]+)"(?:\s*,\s*"([^"]+)")?\s*\)/g))
+    for (const n of [1, 2]) { const fr = n > 1 ? (m[2] || m[1] + "s") : m[1], out = plural(n, m[1], m[2]), w = out.replace(/^\S+ /, "");
+      /* still the French word, and not a word that is the same in English */
+      if (w === fr && !SAME.test(fr)) miss.set(`${f}: plural(${n}, "${m[1]}") = "${out}"`, 1); }
+}
 const list = [...miss.keys()];
 if (list.length) console.log(list.join("\n"));
 console.log(`${list.length} untranslated French text(s)`);
