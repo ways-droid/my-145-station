@@ -78,6 +78,7 @@ c -H "Authorization: Bearer $S" $U/docs/clients
 ok() { if echo "$2" | grep -q -- "$3"; then echo "  ok : $1"; else echo "ROLE ECHEC : $1 → $2"; grep -ai "fatal\|warning" $T/log | tail -3; exit 1; fi; }
 # site 100 % anglais : aucun texte français sans traduction (interface et messages d'erreur de l'API)
 ok "English only: no untranslated French text" "$(node "$(dirname "$0")/i18n-check.js" 2>&1)" "^0 untranslated"
+ok "scripts: no syntax error, no global name declared twice" "$(node "$(dirname "$0")/js-check.js" 2>&1)" "^0 script problem"
 no() { if echo "$2" | grep -q -- "$3"; then echo "ROLE ECHEC : $1 → $2"; exit 1; else echo "  ok : $1"; fi; }
 curl -s -H "$K" -X PUT -d '{"name":"Azote B50","price":42}' $U/docs/products/p1 >/dev/null
 curl -s -H "$K" -X PUT -d '{"name":"PFSC (Transit 767)","kind":"forfait","price":2735}' $U/docs/products/p2 >/dev/null

@@ -1408,3 +1408,7 @@ Object.assign(EN, { "fichier": "file", "fichiers": "files", "nouveau fichier Dro
   "consigne": "instruction", "consignes": "instructions", "conflit": "conflict", "conflits": "conflicts", "signalement": "report", "signalements": "reports",
   "panne ouverte": "open fault", "pannes ouvertes": "open faults", "intervention planifiée": "planned job", "interventions planifiées": "planned jobs",
   "personne": "person", "personnes": "people", "travail repris": "job carried over", "travaux repris": "jobs carried over", "réservation": "booking", "réservations": "bookings" });
+
+/* dashboard / fleet words found by the stricter check */
+Object.assign(EN, { "disponibles": "available", "panne / atelier": "fault / workshop", "✎ Personnaliser": "✎ Customise", "Personnaliser": "Customise",
+  "Panne": "Fault", "panne": "fault", "atelier": "workshop", "Panne, plaque, identifiant, personne…": "Fault, plate, ID, person…" });
