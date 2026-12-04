@@ -193,11 +193,12 @@ ACTIONS["staff-form"] = el => {
     if (e.target.matches(".tr-t, .tr-m")) r.querySelector(".tr-e").innerHTML = atEngOpts(t, md.value, "");
   };
 };
-const trRow = (r = {}) => `<div class="tr-row row-g wrap"><select class="tr-t" aria-label="${esc(tr("Type"))}">${atOpts([["", "— " + tr("Type") + " —"], ...atUniq(acTypes(), r.t).map(t => [t, t])], r.t)}</select>
+/* même mise en page pour chaque type rating : ligne 1 = type, modèle, moteur (largeurs fixes) et ×, ligne 2 = approvals et CRS */
+const trRow = (r = {}) => `<div class="tr-row"><div class="tr-sel"><select class="tr-t" aria-label="${esc(tr("Type"))}">${atOpts([["", "— " + tr("Type") + " —"], ...atUniq(acTypes(), r.t).map(t => [t, t])], r.t)}</select>
   <select class="tr-m" aria-label="${esc(tr("Modèle"))}">${atModelOpts(r.t, r.m)}</select><select class="tr-e" aria-label="${esc(tr("Moteur"))}">${atEngOpts(r.t, r.m, r.e)}</select>
-  <span class="tr-appr"><span class="small muted">${esc(tr("Approvals"))} :</span> ${rCodes(trLic(r)).map(({ code: c, label: l }) => `<label class="chk line" title="${esc(tr(l))}"><input type="checkbox" class="tr-c" value="${esc(c)}" ${trLic(r).includes(c) ? "checked" : ""}> <b>${esc(c)}</b> <span class="small muted">${esc(tr(l))}</span></label>`).join("") || `<span class="small txt-warn">${esc(tr("aucun approval défini (Personnel > Approvals et licences)"))}</span>`}</span>
-  <label class="chk line tr-crsl" title="${esc(tr("Autorisation compagnie de signer (CRS)"))}"><input type="checkbox" class="tr-crs" ${r.crs === true ? "checked" : ""}> <b>CRS</b> <span class="small muted">${esc(tr("autorisation compagnie"))}</span></label>
-  <button type="button" class="x" data-a="trr-del" aria-label="${esc(tr("Retirer"))}">×</button></div>`;
+  <button type="button" class="x" data-a="trr-del" aria-label="${esc(tr("Retirer"))}">×</button></div>
+  <div class="tr-opts"><span class="tr-appr"><span class="small muted">${esc(tr("Approvals"))} :</span> ${rCodes(trLic(r)).map(({ code: c, label: l }) => `<label class="chk line" title="${esc(tr(l))}"><input type="checkbox" class="tr-c" value="${esc(c)}" ${trLic(r).includes(c) ? "checked" : ""}> <b>${esc(c)}</b> <span class="small muted">${esc(tr(l))}</span></label>`).join("") || `<span class="small txt-warn">${esc(tr("aucun approval défini (Personnel > Approvals et licences)"))}</span>`}</span>
+  <label class="chk line tr-crsl" title="${esc(tr("Autorisation compagnie de signer (CRS)"))}"><input type="checkbox" class="tr-crs" ${r.crs === true ? "checked" : ""}> <b>CRS</b> <span class="small muted">${esc(tr("autorisation compagnie"))}</span></label></div></div>`;
 ACTIONS["trr-add"] = el => el.closest("form").querySelector(".tr-list").insertAdjacentHTML("beforeend", trRow());
 ACTIONS["trr-del"] = el => el.closest(".tr-row").remove();   // "tr-del" est déjà pris par Voyages
 const gaRow = (a = {}) => { const all = !(a.types || []).length, types = atUniq(acTypes(), null).concat((a.types || []).filter(t => !acTypes().includes(t)));
