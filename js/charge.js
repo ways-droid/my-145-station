@@ -29,26 +29,28 @@ function chRotation(date, reg, clientId, taken) {
 const numQty = s => { const m = /(\d+(?:[.,]\d+)?)/.exec(String(s || "")); return m ? +m[1].replace(",", ".") : 0; };
 /* propositions de lignes pour les shifts du mois qui n'ont pas encore de lignes */
 function chProposals(ym) {
-  const done = new Set(S.chargeLines.map(l => l.src && l.src.item + "|" + l.src.part).filter(Boolean)), out = [], taken = [], rotOf = {};
+  const done = new Set(S.chargeLines.map(l => l.src && l.src.item + "|" + l.src.part).filter(Boolean)), out = [], taken = [], rotOf = {}, seenG = new Map();
   const visits = S.shiftItems.filter(x => x.kind === "visit" && (x.ho || "").startsWith(ym) && x.reg && !x.target).sort((a, b) => (a.ho + (a.arr || "")).localeCompare(b.ho + (b.arr || "")));
   for (const v of visits) {
+    /* un avion posé sur deux shifts (jour + nuit) : une seule rotation ; la copie sans travail ne crée pas de ligne */
+    const gid = typeof visitGid === "function" ? visitGid(v) : v.id; if (seenG.has(gid) && !visitTasks(v).length) continue;
     const date = v.ho.slice(0, 10), c = client(v.clientId) || clientOfReg(v.reg); if (!c) continue;
     const sameRot = S.chargeLines.find(l => l.src && l.src.item === v.id);
-    const rot = sameRot ? sameRot.rotation : chRotation(date, v.reg, c.id, taken); taken.push(rot); rotOf[v.id] = rot;
+    const rot = sameRot ? sameRot.rotation : seenG.get(gid) || chRotation(date, v.reg, c.id, taken); taken.push(rot); rotOf[v.id] = rot; const again = seenG.has(gid); seenG.set(gid, rot);
     const base = { date, clientId: c.id, company: chCode(c), reg: v.reg, rotation: rot, currency: "EUR", reviewed: false, invoiced: false };
     /* tâches standard (Daily, Transit…) : une ligne à prix fixe chacune ; sinon le forfait du client comme avant */
     const ts = visitTasks(v).filter(t => t.id !== "legacy"), jobsHere = ts.map(t => [t, jobOf(t)]).filter(([, j]) => j);
     for (const [t, j] of jobsHere) { const part = "job:" + t.id; if (done.has(v.id + "|" + part)) continue; const pr = jobPrice(j, c.id, v.acType);
       out.push(Object.assign({}, base, { type: "TLV Rotation", workType: j.name, productId: "", description: [String(j.name).toUpperCase(), t.action].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA",
         price: pr.price, currency: j.currency || "EUR", src: { ho: v.ho, item: v.id, part }, warn: pr.price ? "" : "Standard job without price" })); }
-    if (!jobsHere.length && !done.has(v.id + "|pkg")) { const p = chFindProduct(c.id, { kind: "forfait", acType: v.acType, text: [v.planned, v.done].join(" ") });
+    if (!jobsHere.length && !again && !done.has(v.id + "|pkg")) { const p = chFindProduct(c.id, { kind: "forfait", acType: v.acType, text: [v.planned, v.done].join(" ") });
       out.push(Object.assign({}, base, { type: "TLV Rotation", workType: p ? p.name : "", productId: p ? p.id : "", description: (v.planned || "TRANSIT").toUpperCase().slice(0, 300), qty: 1, unit: p?.unit || "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || "EUR", src: { ho: v.ho, item: v.id, part: "pkg" }, warn: p ? "" : "Aucun forfait trouvé pour ce client et ce type" })); }
     /* defect rectification : heures des tâches de maintenance (ni standard, ni spéciales), moins les heures comprises dans les tâches standard */
     const defs = ts.filter(t => !t.sp && !jobOf(t)), H = defs.reduce((a, t) => a + taskH(t), 0), incl = jobsHere.reduce((a, [, j]) => a + numH(j.incl), 0);
     if (ts.length && (H || defs.some(t => t.action)) && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" }), ded = Math.min(incl, H);
       const desc = defs.filter(t => t.text || t.action).map(t => "- " + [t.text, t.action].filter(Boolean).join(" : ") + (taskH(t) ? ` (${fmtH(taskH(t))} h)` : "")).join("\n")
         + (ded ? `\n${fmtH(ded)} h defect rectification included in ${jobsHere.map(([, j]) => j.name).join(" + ")}: deducted (${fmtH(H)} h done)` : "");
-      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: desc.slice(0, 1000), qty: r2(Math.max(0, H - incl)), unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
+      out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: desc.slice(0, 1000), qty: r2(Math.max(0, H - incl)), hDone: r2(H), hIncl: r2(ded), unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
     else if (!ts.length) {
       if (v.done && !done.has(v.id + "|crs")) { const p = chFindProduct(c.id, { name: "CRS MHRS" }) || chFindProduct(c.id, { kind: "heure" });
         out.push(Object.assign({}, base, { type: "Tech Assist", workType: p ? p.name : "CRS MHRS", productId: p ? p.id : "", description: v.done.slice(0, 1000), qty: numQty(v.mhrs) || null, unit: "Mhrs", price: p ? +p.price || 0 : 0, src: { ho: v.ho, item: v.id, part: "crs" } })); }
@@ -64,6 +66,16 @@ function chProposals(ym) {
   return out;
 }
 
+/* blocs : un en-tête par rotation (avion), avec ses lignes (package, Tech Assist, matériel) et son sous-total */
+const chBlockKey = l => l.rotation || "~" + l.date + l.reg;
+function chBlockHead(rows, i) {
+  const l = rows[i]; if (i && chBlockKey(rows[i - 1]) === chBlockKey(l)) return "";
+  const b = rows.filter(x => chBlockKey(x) === chBlockKey(l)), cur = l.currency || "EUR", tot = b.reduce((a, x) => a + chAmount(x), 0);
+  const jobs = b.filter(x => x.src && String(x.src.part || "").startsWith("job:")).map(x => x.workType), ta = b.find(x => x.type === "Tech Assist");
+  return `<tr class="ch-blk"><td colspan="14"><div class="row-sb wrap"><div><b class="mono">${esc(l.reg || "—")}</b> · ${esc(fmtDate(l.date))} · <b>${esc(l.company || "")}</b>${l.rotation ? ` · <span class="mono small">${esc(l.rotation)}</span>` : ""}
+    ${jobs.map(n => ` <span class="chip sm job-chip">${esc(n)}</span>`).join("")}${ta && ta.hIncl ? ` <span class="small muted">Defects ${fmtN.format(ta.hDone)} h − ${fmtN.format(ta.hIncl)} h included = <b>${fmtN.format(ta.qty || 0)} Mhrs</b></span>` : ""}</div>
+    <div class="num"><b>${esc(new Intl.NumberFormat(LOCALES[LANG], { style: "currency", currency: cur }).format(tot))}</b></div></div></td></tr>`;
+}
 VIEWS.charge = {
   render() {
     const ym = chMonth(), [y, m] = ym.split("-"), f = UI.filter, q = UI.q.toLowerCase();
@@ -79,8 +91,8 @@ VIEWS.charge = {
         <div class="panel tile ${all.some(l => !l.reviewed) ? "c-yellow" : ""}"><div class="lbl">À revoir</div><div class="val">${all.filter(l => !l.reviewed).length}</div><div class="note">sur ${all.length}</div></div></div>` +
       `<div class="panel">${searchBar("Rechercher une immatriculation, une rotation, une description…", [["tous", "Tout"], ["arevoir", "À revoir", all.some(l => !l.reviewed)], ...cl.map(c => [c.id, chCode(c)])])}
       <div class="tablewrap"><table class="chs"><thead><tr><th>Date</th><th>Company</th><th>Reg</th><th>Rotation #</th><th>Type</th><th>Work Type</th><th>Description</th><th class="r">Qty</th><th>Unit</th><th class="c">Reviewed</th><th class="c">Invoiced</th><th class="r">Price</th><th class="r">Amount</th></tr></thead><tbody>
-      ${rows.map(l => `<tr class="click" data-a="ch-form" data-id="${l.id}"><td class="num small">${esc(l.date.slice(8))}/${esc(l.date.slice(5, 7))}</td><td class="mono"><b>${esc(l.company)}</b></td><td class="mono">${esc(l.reg)}</td><td class="mono small">${esc(l.rotation)}</td>
-        <td class="small">${esc(l.type)}</td><td class="small">${esc(l.workType)}${l.warn ? ` <span class="chip sm warn" title="${esc(tr(l.warn))}">!</span>` : ""}</td><td class="small pre chdesc">${esc(l.description)}</td><td class="r num">${l.qty ?? ""}</td><td class="small">${esc(l.unit || "")}</td>
+      ${rows.map((l, i) => chBlockHead(rows, i) + `<tr class="click ch-in" data-a="ch-form" data-id="${l.id}"><td class="num small">${esc(l.date.slice(8))}/${esc(l.date.slice(5, 7))}</td><td class="mono"><b>${esc(l.company)}</b></td><td class="mono">${esc(l.reg)}</td><td class="mono small">${esc(l.rotation)}</td>
+        <td class="small">${esc(l.type)}</td><td class="small">${esc(l.workType)}${l.warn ? ` <span class="chip sm warn" title="${esc(tr(l.warn))}">!</span>` : ""}</td><td class="small pre chdesc">${esc(l.description)}</td><td class="r num">${l.qty ?? ""}${l.hIncl ? `<div class="small muted ch-ded" title="Defect rectification hours done minus the hours included in the standard job">${fmtN.format(l.hDone)} − ${fmtN.format(l.hIncl)} incl.</div>` : ""}</td><td class="small">${esc(l.unit || "")}</td>
         <td class="c"><input type="checkbox" data-chk="reviewed" data-id="${l.id}" ${l.reviewed ? "checked" : ""} ${dis()} aria-label="Reviewed"></td><td class="c"><input type="checkbox" data-chk="invoiced" data-id="${l.id}" ${l.invoiced ? "checked" : ""} ${dis()} aria-label="Invoiced"></td>
         <td class="r num">${fmtN.format(+l.price || 0)}</td><td class="r num"><b>${fmtN.format(chAmount(l))}</b></td></tr>`).join("")}
       </tbody></table>${rows.length ? "" : `<div class="empty">${all.length ? "Rien ne correspond." : props.length ? "Aucune ligne pour ce mois : cliquez sur « Préparer depuis les shifts »." : "Aucune ligne pour ce mois."}</div>`}</div></div>`;

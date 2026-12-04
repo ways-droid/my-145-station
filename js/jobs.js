@@ -3,7 +3,8 @@
    Daily, Transit, Pre-Departure… : tâches pré-définies du Tech Log, réglées par le Station Lead ou le bureau.
    settings/company.jobTypes = [{ id, name, hours, incl, price, currency, prices: [{ clientId, acType, price }] }]
    hours = heures standard (pas de MHRS dans le shift), incl = heures de defect rectification comprises (déduites dans la Charge Sheet),
-   price = prix fixe par défaut, prices = prix d'un client (et, si indiqué, d'un type d'avion), qui priment. */
+   price = prix fixe par défaut, prices = prix d'un client (et, si indiqué, d'un type d'avion), qui priment.
+   clientId / acType / regs = portée (vide = tous) : « Daily BE 747 » ne s'offre qu'aux avions concernés, avec les termes de son contrat. */
 const canJobs = () => !readOnly && (isOffice() || meStaff()?.function === "lead");
 /* prix fixe d'une tâche standard pour un client et un type d'avion : client + type, puis client, puis prix par défaut */
 function jobPrice(j, clientId, acType) {
@@ -17,8 +18,8 @@ VIEWS.jobs = {
     const js = jobTypes(), ed = canJobs(), cur = x => `${fmtN.format(+x.price || 0)} ${esc(x.currency || "EUR")}`;
     return head("Standard jobs", "Daily, Transit, Pre-Departure… : standard hours and fixed prices. In the shift they show in blue, with technicians but no MHRS.",
       ed ? `<button class="btn primary" data-a="job-form">Add a standard job</button>` : "") +
-      `<div class="panel"><div class="tablewrap"><table><thead><tr><th>Standard job</th><th class="r">Standard hours</th><th class="r">Defect rectification included</th><th class="r">Default price</th><th>Customer prices</th></tr></thead><tbody>
-      ${js.map(j => `<tr class="${ed ? "click" : ""}" ${ed ? `data-a="job-form" data-id="${esc(j.id)}"` : ""}><td><span class="chip sm job-chip">${esc(j.name)}</span></td>
+      `<div class="panel"><div class="tablewrap"><table><thead><tr><th>Standard job</th><th>Applies to</th><th class="r">Theoretical hours</th><th class="r">Defect rectification included</th><th class="r">Default price</th><th>Customer prices</th></tr></thead><tbody>
+      ${js.map(j => `<tr class="${ed ? "click" : ""}" ${ed ? `data-a="job-form" data-id="${esc(j.id)}"` : ""}><td><span class="chip sm job-chip">${esc(j.name)}</span></td><td class="small">${jobScoped(j) ? [j.clientId ? `<b>${esc(chCode(client(j.clientId)) || client(j.clientId)?.name || "?")}</b>` : "", esc(j.acType || ""), esc(jobRegs(j).join(", "))].filter(Boolean).join(" · ") : `<span class="muted">All aircraft</span>`}</td>
         <td class="r num">${numH(j.hours) ? fmtH(numH(j.hours)) + " h" : `<span class="txt-warn small">to fill in</span>`}</td><td class="r num">${numH(j.incl) ? fmtH(numH(j.incl)) + " h" : "—"}</td>
         <td class="r num">${+j.price ? cur(j) : `<span class="txt-warn small">to fill in</span>`}</td>
         <td class="small">${(j.prices || []).map(p => `<b>${esc(chCode(client(p.clientId)) || "?")}</b>${p.acType ? " " + esc(p.acType) : ""} ${fmtN.format(+p.price || 0)}`).join(" · ") || "—"}</td></tr>`).join("")}
@@ -33,7 +34,10 @@ ACTIONS["job-form"] = el => {
   const cls = S.clients.slice().sort(byName);
   const m = modal(`${mHead(j.id ? "Standard job" : "New standard job")}<form><div class="body"><div class="fields">
     ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}
-    ${field("jb-hours", "Standard hours", j.hours, { cls: "mono", ph: "e.g. 1.5" })}${field("jb-incl", "Defect rectification hours included", j.incl, { cls: "mono", ph: "e.g. 1" })}
+    ${field("jb-hours", "Theoretical labour hours (information)", j.hours, { cls: "mono", ph: "e.g. 1.5" })}${field("jb-incl", "Defect rectification hours included", j.incl, { cls: "mono", ph: "e.g. 1" })}
+    ${field("jb-client", "Customer (empty = all)", j.clientId || "", { type: "select", options: [["", "All customers"], ...cls.map(c => [c.id, chCode(c) ? chCode(c) + " · " + c.name : c.name])] })}
+    ${field("jb-actype", "Aircraft type (empty = all)", j.acType || "", { ph: "e.g. B747" })}${field("jb-regs", "Registrations only (empty = all)", j.regs || "", { cls: "mono", ph: "e.g. OO-ACE, OO-ACF" })}
+    <div class="wide hint">An aircraft with its own standard jobs (customer, type or registration) is only offered those in the shift; the others are offered the general ones.</div>
     ${field("jb-price", "Default fixed price", j.price, { cls: "mono", ph: "e.g. 350" })}${field("jb-cur", "Currency", j.currency || "EUR", { cls: "mono", ph: "EUR" })}</div>
     <div class="f wide"><span>Customer prices (override the default; aircraft type optional)</span><div id="jb-prices" class="stack"></div>
       <div><button type="button" class="btn sm" data-jbadd>+ Customer price</button></div></div><div class="err" id="jb-err"></div></div>
@@ -57,7 +61,7 @@ ACTIONS["job-form"] = el => {
     const bad = [val("jb-hours"), val("jb-incl"), val("jb-price"), ...j.prices.map(p => p.price)].find(x => String(x || "").trim() && isNaN(+num(x)));
     if (bad != null) { m.querySelector("#jb-err").textContent = `"${bad}" is not a number.`; return; }
     let id = j.id || jobSlug(name); while (!j.id && all.some(x => x.id === id)) id += "x";
-    const next = { id, name, hours: num(val("jb-hours")), incl: num(val("jb-incl")), price: num(val("jb-price")), currency: (val("jb-cur").trim() || "EUR").toUpperCase(),
+    const next = { id, name, clientId: val("jb-client"), acType: val("jb-actype").trim(), regs: jobRegs({ regs: val("jb-regs") }).join(", "), hours: num(val("jb-hours")), incl: num(val("jb-incl")), price: num(val("jb-price")), currency: (val("jb-cur").trim() || "EUR").toUpperCase(),
       prices: j.prices.filter(p => p.clientId && String(p.price).trim()).map(p => ({ clientId: p.clientId, acType: String(p.acType || "").trim(), price: num(p.price) })) };
     const list = j.id ? all.map(x => x.id === j.id ? next : x) : [...all, next];
     await saveSettings({ jobTypes: list }); closeModal(); render(true); toast("Standard job saved");
