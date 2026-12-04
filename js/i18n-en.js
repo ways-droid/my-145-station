@@ -1412,3 +1412,14 @@ Object.assign(EN, { "fichier": "file", "fichiers": "files", "nouveau fichier Dro
 /* dashboard / fleet words found by the stricter check */
 Object.assign(EN, { "disponibles": "available", "panne / atelier": "fault / workshop", "✎ Personnaliser": "✎ Customise", "Personnaliser": "Customise",
   "Panne": "Fault", "panne": "fault", "atelier": "workshop", "Panne, plaque, identifiant, personne…": "Fault, plate, ID, person…" });
+
+/* phrases construites avec des valeurs (trouvées par le contrôle des phrases entières) */
+rule(/^(.+?) de plus de 25 Mo ignoré\S*$/, "$1 over 25 MB skipped");
+rule(/^Suppression interrompue après (.+?) \/ (.+?)\. Relancez-la pour terminer\.$/, "Deletion stopped after $1 / $2. Run it again to finish.");
+rule(/^(.+?) dans les (.+?) jours$/, "$1 within $2 days");
+rule(/^(.+?) à approuver$/, "$1 to approve");
+rule(/^(.+?) retiré\S*$/, "$1 removed");
+rule(/^Expiré depuis (.+?) j$/, "Expired $1 d ago");
+rule(/^(.+?) à renouveler$/, "$1 to renew");
+rule(/^(.+?) à jour$/, "$1 up to date");
+rule(/^Ajouté à la référence existante : (.+?) en stock$/, "Added to the existing part number: $1 in stock");
