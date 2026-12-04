@@ -116,7 +116,7 @@ function onErr(e) {
   const code = e && e.code;
   if (code === "invalid_argument") { readOnly = true; render(true); toast("Accès en lecture seule : la modification n'a pas été enregistrée."); }
   else if (code === "quota_exceeded") toast("La base est pleine : supprimez d'anciens documents pour continuer.");
-  else toast("Enregistrement impossible pour l'instant. Réessayez dans un instant." + (API && e && e.message ? " (" + e.message + ")" : ""));
+  else toast(tr("Enregistrement impossible pour l'instant. Réessayez dans un instant.") + (API && e && e.message ? " (" + tr(e.message) + ")" : ""));
   throw e;
 }
 function memUpsert(col, id, data, merge) {
@@ -206,7 +206,7 @@ const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.re
 async function apiPublic(method, path, body) {
   const r = await fetch("api/" + path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.error || "Erreur " + r.status); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(d.error || "Error " + r.status); e.status = r.status; throw e; }
   return d;
 }
 /* écran de connexion : nom → code à 8 chiffres reçu par e-mail (ou code maître) */
