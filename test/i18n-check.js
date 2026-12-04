@@ -12,7 +12,7 @@ const tr = s => vm.runInContext("tr", ctx)(s, "en");
 /* French: accented letter, or at least two common French words */
 const FR_W = /\b(le|la|les|des|du|une?|et|est|pour|dans|sur|aux?|avec|pas|ou|ce|cette|qui|que|sont|vous|nous|votre|aucune?|avion|avions|heures?|jour|jours)\b/gi;
 /* frequent French interface words without accents (a single one is enough) */
-const FR_UI = /\b(onglet|cochez|copiez|copier|collez|jeton|abonnement|ajoutez|saisissez|cliquez|puis)\b/i;
+const FR_UI = /\b(onglet|personnaliser|disponibles?|panne|atelier|immobilisés?|cochez|copiez|copier|collez|jeton|abonnement|ajoutez|saisissez|cliquez|puis)\b/i;
 const isFr = s => /[éèêàùçôîûœ]/i.test(s) || (s.match(FR_W) || []).length >= 2 || FR_UI.test(s);
 /* strip comments (keeps strings) */
 function strings(src) {
