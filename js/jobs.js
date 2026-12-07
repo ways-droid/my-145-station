@@ -19,7 +19,7 @@ VIEWS.jobs = {
     return head("Standard jobs", "Daily, Transit, Pre-Departure… : standard hours and fixed prices. In the shift they show in blue, with technicians but no MHRS.",
       ed ? `<button class="btn primary" data-a="job-form">Add a standard job</button>` : "") +
       `<div class="panel"><div class="tablewrap"><table><thead><tr><th>Standard job</th><th>Applies to</th><th class="r">Theoretical hours</th><th class="r">Defect rectification included</th><th class="r">Default price</th><th>Customer prices</th>${ed ? "<th></th>" : ""}</tr></thead><tbody>
-      ${js.map(j => `<tr class="${ed ? "click" : ""}" ${ed ? `data-a="job-form" data-id="${esc(j.id)}"` : ""}><td><span class="chip sm job-chip">${esc(j.name)}</span></td><td class="small">${jobScoped(j) ? [j.clientId ? `<b>${esc(chCode(client(j.clientId)) || client(j.clientId)?.name || "?")}</b>` : "", esc(j.acType || ""), esc(jobRegs(j).join(", "))].filter(Boolean).join(" · ") : `<span class="muted">All aircraft</span>`}</td>
+      ${js.map(j => `<tr class="${ed ? "click" : ""}" ${ed ? `data-a="job-form" data-id="${esc(j.id)}"` : ""}><td><span class="chip sm job-chip">${esc(j.name)}</span>${j.kind === "fs" ? ` <span class="chip sm fs-chip">Flying Spanner</span>` : ""}</td><td class="small">${jobScoped(j) ? [j.clientId ? `<b>${esc(chCode(client(j.clientId)) || client(j.clientId)?.name || "?")}</b>` : "", esc(j.acType || ""), esc(jobRegs(j).join(", "))].filter(Boolean).join(" · ") : `<span class="muted">All aircraft</span>`}</td>
         <td class="r num">${numH(j.hours) ? fmtH(numH(j.hours)) + " h" : `<span class="txt-warn small">to fill in</span>`}</td><td class="r num">${numH(j.incl) ? fmtH(numH(j.incl)) + " h" : "—"}</td>
         <td class="r num">${+j.price ? cur(j) : `<span class="txt-warn small">to fill in</span>`}</td>
         <td class="small">${(j.prices || []).map(p => `<b>${esc(chCode(client(p.clientId)) || "?")}</b>${p.acType ? " " + esc(p.acType) : ""} ${fmtN.format(+p.price || 0)}`).join(" · ") || "—"}</td>${ed ? `<td class="r"><button type="button" class="btn sm" data-a="job-form" data-dup="${esc(j.id)}" title="Copy this standard job, then change only what differs">⧉ Duplicate</button></td>` : ""}</tr>`).join("")}
@@ -37,7 +37,7 @@ ACTIONS["job-form"] = el => {
   const j = dup || all.find(x => x.id === el.dataset.id) || { name: "", hours: "", incl: "", price: "", currency: (all[0] || {}).currency || "EUR", prices: [] };
   const cls = S.clients.slice().sort(byName);
   const m = modal(`${mHead(j.id ? "Standard job" : "New standard job")}<form><div class="body"><div class="fields">
-    ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}
+    ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}${field("jb-kind", "Kind", j.kind || "", { type: "select", options: [["", "Tech Log task (Daily, Transit…)"], ["fs", "Flying Spanner (Travel, same price Operated / Covered)"]] })}
     ${field("jb-hours", "Theoretical labour hours (information)", j.hours, { cls: "mono", ph: "e.g. 1.5" })}${field("jb-incl", "Defect rectification hours included", j.incl, { cls: "mono", ph: "e.g. 1" })}
     ${field("jb-client", "Customer (empty = all)", j.clientId || "", { type: "select", options: [["", "All customers"], ...cls.map(c => [c.id, chCode(c) ? chCode(c) + " · " + c.name : c.name])] })}
     ${field("jb-actype", "Aircraft type (empty = all)", j.acType || "", { ph: "e.g. B747" })}${field("jb-regs", "Registrations only (empty = all)", j.regs || "", { cls: "mono", ph: "e.g. OO-ACE, OO-ACF" })}
@@ -66,7 +66,7 @@ ACTIONS["job-form"] = el => {
     const bad = [val("jb-hours"), val("jb-incl"), val("jb-price"), ...j.prices.map(p => p.price)].find(x => String(x || "").trim() && isNaN(+num(x)));
     if (bad != null) { m.querySelector("#jb-err").textContent = `"${bad}" is not a number.`; return; }
     let id = j.id || jobSlug(name); while (!j.id && all.some(x => x.id === id)) id += "x";
-    const next = { id, name, clientId: val("jb-client"), acType: val("jb-actype").trim(), regs: jobRegs({ regs: val("jb-regs") }).join(", "), hours: num(val("jb-hours")), incl: num(val("jb-incl")), price: num(val("jb-price")), currency: (val("jb-cur").trim() || "EUR").toUpperCase(),
+    const next = { id, name, kind: val("jb-kind"), clientId: val("jb-client"), acType: val("jb-actype").trim(), regs: jobRegs({ regs: val("jb-regs") }).join(", "), hours: num(val("jb-hours")), incl: num(val("jb-incl")), price: num(val("jb-price")), currency: (val("jb-cur").trim() || "EUR").toUpperCase(),
       prices: j.prices.filter(p => p.clientId && String(p.price).trim()).map(p => ({ clientId: p.clientId, acType: String(p.acType || "").trim(), price: num(p.price) })) };
     const list = j.id ? all.map(x => x.id === j.id ? next : x) : [...all, next];
     await saveSettings({ jobTypes: list }); closeModal(); render(true); toast("Standard job saved");

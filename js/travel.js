@@ -35,6 +35,19 @@ const FS_MODE = { operated: ["Operated", "Technician on board"], covered: ["Cove
 const TR_COST = ["Flight ticket", "Hotel", "Taxi", "Per diem", "Excess baggage", "Meals", "Other"];
 const trFlightCosts = f => [...(+f.cost ? [{ id: "ticket", what: "Flight ticket", note: [f.airline, f.flightNo, (f.from || "?") + "-" + (f.to || "?")].filter(Boolean).join(" "), amount: +f.cost, currency: f.currency || "EUR", files: f.files || [] }] : []),
   ...(f.costs || []).filter(c => +c.amount).map(c => Object.assign({ currency: f.currency || "EUR" }, c, { amount: +c.amount }))];
+/* Flying Spanner d'une date (pour le shift et le roster) ; le shift est celui de l'heure de départ du premier vol, sinon tous les shifts du jour */
+const fsOn = date => trFlights().filter(f => trActive(f) && isFS(f) && f.date === date);
+const fsShiftOf = f => { const l = trLegs(f)[0], st = String(settings().stationCode || "TLV").toUpperCase();
+  return l.dep && hmOk(l.dep) && (!l.from || l.from.toUpperCase() === st) && typeof stationUtcM === "function" ? shiftOfUtc(stationUtcM(f.date, hmMin(hmNorm(l.dep)))) : ""; };
+const fsSummary = f => { const L = trLegs(f), m = FS_MODE[f.fsMode || "operated"];
+  return `Flying Spanner ${m[0]} · ${chCode(client(f.clientId)) || "?"} ${f.reg || ""} · ${L.map(l => [l.flightNo, `${l.from || "?"}-${l.to || "?"}`, l.dep].filter(Boolean).join(" ")).join(" / ")}${f.fsMode === "covered" ? " · stays on the ground" : ""}`; };
+function shiftFs(id, date, sh) {
+  const fs = fsOn(date).filter(f => { const k = fsShiftOf(f); return !k || k === id; }); if (!fs.length) return "";
+  return `<details class="panel fs-sec" ${UI.fsOpen ? "open" : ""}><summary class="pad small"><span class="chip sm fs-chip">Flying Spanner</span> ${fs.length} · ${esc(fs.map(f => sName(f.staffId) + " (" + (f.reg || "?") + ")").join(", "))}</summary>
+    <div class="tablewrap"><table class="small"><tbody>${fs.map(f => `<tr class="click" data-a="tr-form" data-id="${f.id}"><td><b>${esc(sName(f.staffId))}</b></td><td>${trRoleChip(f)}</td><td><b>${esc(chCode(client(f.clientId)) || "—")}</b> <span class="mono">${esc(f.reg || "")}</span></td>
+      <td class="mono">${esc(trRoute(f))}</td><td class="mono">${trLegs(f).map(l => esc([l.flightNo, l.dep].filter(Boolean).join(" "))).join("<br>")}</td><td class="r">${(f.files || []).length ? "📎 " + f.files.length : ""}</td></tr>`).join("")}</tbody></table></div></details>`;
+}
+document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("fs-sec")) UI.fsOpen = e.target.open; }, true);
 const trRoleChip = f => isFS(f) ? `<span class="chip sm fs-chip" title="${esc(FS_MODE[f.fsMode || "operated"][1])}">Flying Spanner · ${FS_MODE[f.fsMode || "operated"][0]}</span>${isPos(f) ? ` <span class="chip sm">+ Positioning</span>` : ""}` : `<span class="chip sm">Duty Positioning</span>`;
 const trStays = () => S.travel.filter(x => x.kind === "hotel");
 const hotelName = id => (S.hotels || []).find(h => h.id === id)?.name || "";
