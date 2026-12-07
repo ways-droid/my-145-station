@@ -132,26 +132,45 @@ function trDutyList() {
 /* récap mensuel des frais par personne : vols, hôtels, taxis (fiches voyage et fiches duty) */
 function trCostRows(ym) {
   const by = {}, row = sid => by[sid] || (by[sid] = { sid, fl: {}, ho: {}, tx: {}, n: 0 }), inM = d => (d || "").slice(0, 7) === ym;
-  for (const f of trFlights()) if (trActive(f) && inM(f.date)) { costAdd(row(f.staffId).fl, f.cost, f.currency); row(f.staffId).n++; }
+  /* Duty Positioning : billet + frais du vol (taxi, hôtel…) ; les frais d'un Flying Spanner sont refacturés au client (tableau suivant) */
+  for (const f of trFlights()) if (trActive(f) && !isFS(f) && inM(f.date)) { const r = row(f.staffId); costAdd(r.fl, f.cost, f.currency); r.n++;
+    for (const c of f.costs || []) costAdd(c.what === "Hotel" ? r.ho : c.what === "Taxi" ? r.tx : c.what === "Flight ticket" ? r.fl : r.ot || (r.ot = {}), c.amount, c.currency || f.currency); }
   for (const h of trStays()) if (trActive(h) && inM(h.checkIn)) { costAdd(row(h.staffId).ho, h.cost, h.currency); row(h.staffId).n++; }
   for (const x of dutyDocs()) { if (!trActive(x)) continue; const c = x.currency || "EUR", r = () => row(x.staffId);
     for (const f of [x.out, x.back]) if (f && inM(f.date || x.from)) { costAdd(r().fl, f.cost, c); r().n++; }
     for (const h of x.hotels || []) if (inM(h.checkIn || x.from)) { costAdd(r().ho, h.cost, c); r().n++; }
     for (const t of x.taxis || []) if (inM(t.date || x.from)) { costAdd(r().tx, t.cost, c); r().n++; } }
-  return Object.values(by).map(r => Object.assign(r, { tot: [r.fl, r.ho, r.tx].reduce((m, x) => { Object.entries(x).forEach(([c, v]) => costAdd(m, v, c)); return m; }, {}) })).sort((a, b) => sName(a.sid).localeCompare(sName(b.sid)));
+  return Object.values(by).map(r => Object.assign(r, { ot: r.ot || {} })).map(r => Object.assign(r, { tot: [r.fl, r.ho, r.tx, r.ot].reduce((m, x) => { Object.entries(x).forEach(([c, v]) => costAdd(m, v, c)); return m; }, {}) })).sort((a, b) => sName(a.sid).localeCompare(sName(b.sid)));
 }
 function trCostList() {
   const ym = UI.trMonth || today().slice(0, 7), rows = trCostRows(ym), all = {};
   rows.forEach(r => Object.entries(r.tot).forEach(([c, v]) => costAdd(all, v, c)));
   return `<div class="panel"><div class="row-sb pad"><h3 class="np">${esc(tr("Travel costs per person"))}</h3><div class="row-g"><button class="btn sm" data-a="tr-month" data-n="-1" aria-label="${esc(tr("Previous month"))}">‹</button><b>${esc(fmtMonth(ym))}</b><button class="btn sm" data-a="tr-month" data-n="1" aria-label="${esc(tr("Next month"))}">›</button><button class="btn sm" data-a="tr-cost-xls">${esc(tr("Export (Excel)"))}</button></div></div>
-    <div class="tablewrap"><table><thead><tr><th>${esc(tr("Person"))}</th><th class="r">${esc(tr("Flights"))}</th><th class="r">${esc(tr("Hotels"))}</th><th class="r">${esc(tr("Taxis"))}</th><th class="r">${esc(tr("Total"))}</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(sName(r.sid))}</b></td><td class="r num">${esc(costTxt(r.fl))}</td><td class="r num">${esc(costTxt(r.ho))}</td><td class="r num">${esc(costTxt(r.tx))}</td><td class="r num"><b>${esc(costTxt(r.tot))}</b></td></tr>`).join("")}
-      ${rows.length ? `<tr class="tot"><td><b>${esc(tr("Total"))}</b></td><td></td><td></td><td></td><td class="r num"><b>${esc(costTxt(all))}</b></td></tr>` : ""}</tbody></table>
-      ${rows.length ? "" : `<div class="empty">${esc(tr("No travel cost this month."))}</div>`}</div><div class="pad hint">${esc(tr("Flights by flight date, hotels by check-in date, taxis by date; from the travel sheets and the duty sheets (flight mech / outstation)."))}</div></div>`;
+    <div class="pad small muted">Duty Positioning: costs of the station (not rebilled).</div>
+    <div class="tablewrap"><table><thead><tr><th>${esc(tr("Person"))}</th><th class="r">${esc(tr("Flights"))}</th><th class="r">${esc(tr("Hotels"))}</th><th class="r">${esc(tr("Taxis"))}</th><th class="r">Other</th><th class="r">${esc(tr("Total"))}</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(sName(r.sid))}</b></td><td class="r num">${esc(costTxt(r.fl))}</td><td class="r num">${esc(costTxt(r.ho))}</td><td class="r num">${esc(costTxt(r.tx))}</td><td class="r num">${esc(costTxt(r.ot))}</td><td class="r num"><b>${esc(costTxt(r.tot))}</b></td></tr>`).join("")}
+      ${rows.length ? `<tr class="tot"><td><b>${esc(tr("Total"))}</b></td><td></td><td></td><td></td><td></td><td class="r num"><b>${esc(costTxt(all))}</b></td></tr>` : ""}</tbody></table>
+      ${rows.length ? "" : `<div class="empty">${esc(tr("No travel cost this month."))}</div>`}</div><div class="pad hint">${esc(tr("Flights by flight date, hotels by check-in date, taxis by date; from the travel sheets and the duty sheets (flight mech / outstation)."))}</div></div>${trFsCostPanel(ym)}`;
+}
+/* Flying Spanner : frais refacturés au client (Charge Sheet → facture), avec leurs pièces jointes */
+const trFsOf = ym => trFlights().filter(f => trActive(f) && isFS(f) && (f.date || "").slice(0, 7) === ym).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+function trFsState(f) {
+  const ls = S.chargeLines.filter(l => l.src && l.src.item === f.id); if (!ls.length) return `<span class="chip sm warn">Not in the Charge Sheet yet</span>`;
+  const inv = ls.find(l => l.invoiced); return inv ? `<span class="chip sm ok">Invoiced${inv.invoiceNo ? " " + esc(inv.invoiceNo) : ""}</span>` : `<span class="chip sm">In the Charge Sheet</span>`;
+}
+function trFsCostPanel(ym) {
+  const fs = trFsOf(ym); if (!fs.length) return "";
+  return `<div class="panel" style="margin-top:12px"><div class="row-sb pad wrap"><h3 class="np">Flying Spanner · rebilled to the customer</h3>${isOffice() ? `<a class="btn sm" href="#charge">Open the Charge Sheet</a>` : ""}</div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Customer</th><th>Aircraft · flight</th><th>Person</th><th>Costs</th><th class="r">Total</th><th class="r">📎</th><th>Billing</th></tr></thead><tbody>${fs.map(f => { const cs = trFlightCosts(f), t = {}; cs.forEach(c => costAdd(t, c.amount, c.currency));
+      return `<tr class="click" data-a="tr-form" data-id="${f.id}"><td class="num">${fmtDate(f.date)}</td><td><b>${esc(chCode(client(f.clientId)) || "—")}</b></td><td class="mono small">${esc(f.reg || "")} ${esc(trLegs(f)[0].flightNo || "")}<div class="muted">${esc(FS_MODE[f.fsMode || "operated"][0])}</div></td><td>${esc(sName(f.staffId))}</td>
+        <td class="small">${cs.map(c => `${esc(c.what)} ${esc(costTxt({ [c.currency]: c.amount }))}`).join("<br>") || "—"}</td><td class="r num"><b>${esc(costTxt(t))}</b></td><td class="r small">${cs.reduce((a, c) => a + (c.files || []).length, 0) || ""}</td><td>${trFsState(f)}</td></tr>`; }).join("")}</tbody></table></div>
+    <div class="pad hint">Charge Sheet: "Prepare" proposes one Flying Spanner line (price from Items &amp; prices, item named "Flying Spanner") and one Expenses line per cost, with its receipt attached. They then go on the customer's invoice.</div></div>`;
 }
 ACTIONS["tr-cost-xls"] = async () => {
   const ym = UI.trMonth || today().slice(0, 7);
   try { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"); } catch { toast(tr("Excel export unavailable for now.")); return; }
-  const rows = [["Travel costs " + ym], [], ["Person", "Flights", "Hotels", "Taxis", "Total"], ...trCostRows(ym).map(r => [sName(r.sid), costTxt(r.fl), costTxt(r.ho), costTxt(r.tx), costTxt(r.tot)])];
+  const rows = [["Travel costs " + ym], [], ["Person", "Flights", "Hotels", "Taxis", "Other", "Total"], ...trCostRows(ym).map(r => [sName(r.sid), costTxt(r.fl), costTxt(r.ho), costTxt(r.tx), costTxt(r.ot), costTxt(r.tot)]),
+    ...(trFsOf(ym).length ? [[], ["Flying Spanner (rebilled)"], ["Date", "Customer", "Aircraft", "Flight", "Mode", "Person", "Cost", "Amount", "Currency"],
+      ...trFsOf(ym).flatMap(f => trFlightCosts(f).map(c => [f.date, chCode(client(f.clientId)), f.reg || "", trLegs(f)[0].flightNo || "", FS_MODE[f.fsMode || "operated"][0], sName(f.staffId), c.what + (c.note ? " · " + c.note : ""), c.amount, c.currency]))] : [])];
   const ws = window.XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 26 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 18 }];
   const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, ym);
   await offerFile(`travel-costs-${ym}.xlsx`, new Blob([window.XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));

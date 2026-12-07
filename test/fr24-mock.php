@@ -5,6 +5,13 @@ if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') === 'Bearer fr24-sandbox') { echo jso
 if (($_SERVER['HTTP_AUTHORIZATION'] ?? '') !== 'Bearer fr24-good') { http_response_code(401); echo json_encode(['message' => 'Unauthenticated.']); exit; }
 if (($_SERVER['HTTP_ACCEPT_VERSION'] ?? '') !== 'v1') { http_response_code(400); echo json_encode(['message' => 'Accept-Version required']); exit; }
 $p = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); $regs = explode(',', $_GET['registrations'] ?? '');
+$fls = explode(',', $_GET['flights'] ?? '');
+if (!empty($_GET['flights'])) {   // vols du personnel : LH1234 en vol, LH400 terminé
+    $d = [];
+    if (str_ends_with($p, 'live/flight-positions/full') && in_array('LH1234', $fls, true)) $d[] = ['flight' => 'LH1234', 'reg' => 'D-AIZA', 'orig_iata' => 'MUC', 'dest_iata' => 'FRA', 'eta' => '2026-12-08T10:05:00Z', 'alt' => 24000, 'gspeed' => 410, 'lat' => 49.5, 'lon' => 9.9, 'timestamp' => '2026-12-08T09:40:00Z'];
+    if (str_ends_with($p, 'flight-summary/full') && in_array('LH2001', $fls, true)) $d[] = ['flight' => 'LH2001', 'reg' => 'D-AIBA', 'orig_iata' => 'LGG', 'dest_iata' => 'MUC', 'datetime_takeoff' => '2026-12-08T06:00:00Z', 'datetime_landed' => '2026-12-08T07:10:00Z'];
+    echo json_encode(['data' => $d]); exit;
+}
 if (str_ends_with($p, 'live/flight-positions/full')) {
     $d = []; if (in_array('9H-ABC', $regs, true)) $d[] = ['fr24_id' => 'x1', 'flight' => 'MT123', 'reg' => '9H-ABC', 'type' => 'B763', 'orig_iata' => 'LGG', 'dest_iata' => 'TLV', 'eta' => '2026-11-19T14:35:00Z', 'alt' => 35000, 'gspeed' => 460, 'timestamp' => '2026-11-19T11:00:00Z'];
     echo json_encode(['data' => $d]); exit;

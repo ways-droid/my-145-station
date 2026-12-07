@@ -98,7 +98,7 @@ ACTIONS["inv-new"] = () => {
     e.preventDefault();
     const cid = (m.querySelector("[name=in-c]:checked") || {}).value, mo = val("in-month"); if (!cid) { m.querySelector("#in-err").textContent = "Choose a customer."; return; }
     const b = billCfg(), ls = invFreeLines(cid, mo), d = today(), due = iso(new Date(Date.now() + (+b.terms || 0) * 864e5));
-    const lines = ls.map(l => ({ chargeLineId: l.id, rotation: l.rotation || "", reg: l.reg || "", date: l.date, type: l.type, workType: l.workType || "", description: l.description || "", qty: +l.qty || 0, unit: l.unit || "", price: +l.price || 0, amount: chAmount(l), hDone: l.hDone, hIncl: l.hIncl }));
+    const lines = ls.map(l => ({ chargeLineId: l.id, rotation: l.rotation || "", reg: l.reg || "", date: l.date, type: l.type, workType: l.workType || "", description: l.description || "", qty: +l.qty || 0, unit: l.unit || "", price: +l.price || 0, amount: chAmount(l), hDone: l.hDone, hIncl: l.hIncl, files: (l.files || []).slice() }));
     const cur = (ls.find(l => l.currency) || {}).currency || b.currency, rate = +b.vatRate || 0;
     const id = await save("invoices", null, Object.assign({ kind: "invoice", status: "draft", date: d, due, month: mo, clientId: cid, currency: cur, vatRate: rate, vatNote: rate ? "" : b.vatNote || "", notes: "", lines }, invTotals(lines, rate)));
     closeModal(); toast("Draft created"); ACTIONS["inv-open"]({ dataset: { id } });
@@ -111,7 +111,7 @@ function invBlocksHtml(i, edit) {
   return `<div class="tablewrap"><table class="chs"><thead><tr><th>Type</th><th>Work type</th><th>Description</th><th class="r">Qty</th><th>Unit</th><th class="r">Price</th><th class="r">Amount</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
     ${keys.map(k => { const b = i.lines.filter(l => (l.rotation || "~" + l.date + l.reg) === k), l0 = b[0], ta = b.find(x => x.hIncl), sub = b.reduce((a, x) => a + (+x.amount || 0), 0);
       return `<tr class="ch-blk"><td colspan="${edit ? 8 : 7}"><div class="row-sb wrap"><div><b class="mono">${esc(l0.reg || "—")}</b> · ${esc(fmtDate(l0.date))}${l0.rotation ? ` · <span class="mono small">${esc(l0.rotation)}</span>` : ""}${ta ? ` <span class="small muted">Defects ${fmtN.format(ta.hDone)} h − ${fmtN.format(ta.hIncl)} h included = <b>${fmtN.format(ta.qty)} Mhrs</b></span>` : ""}</div><b class="num">${esc(invMoney(sub, i.currency))}</b></div></td></tr>` +
-        b.map(l => `<tr class="ch-in"><td class="small">${esc(l.type || "")}</td><td class="small">${esc(l.workType)}</td><td class="small pre chdesc">${esc(l.description)}</td><td class="r num">${fmtN.format(l.qty)}</td><td class="small">${esc(l.unit)}</td><td class="r num">${fmtN.format(l.price)}</td><td class="r num"><b>${fmtN.format(l.amount)}</b></td>
+        b.map(l => `<tr class="ch-in"><td class="small">${esc(l.type || "")}</td><td class="small">${esc(l.workType)}</td><td class="small pre chdesc">${esc(l.description)}${(l.files || []).length ? `<div class="row-g wrap">${l.files.map(x => fileThumb(x, "")).join("")}</div>` : ""}</td><td class="r num">${fmtN.format(l.qty)}</td><td class="small">${esc(l.unit)}</td><td class="r num">${fmtN.format(l.price)}</td><td class="r num"><b>${fmtN.format(l.amount)}</b></td>
           ${edit ? `<td><button type="button" class="x" data-inrm="${esc(l.chargeLineId || "")}" title="Remove from this invoice (stays in the Charge Sheet)">×</button></td>` : ""}</tr>`).join(""); }).join("")}
     </tbody></table></div>`;
 }
@@ -183,7 +183,7 @@ function invPrint(i) {
   const keys = [...new Set((i.lines || []).map(l => l.rotation || "~" + l.date + l.reg))], cur = i.currency;
   const body = keys.map(k => { const b = i.lines.filter(l => (l.rotation || "~" + l.date + l.reg) === k), l0 = b[0], ta = b.find(x => x.hIncl), sub = b.reduce((a, x) => a + (+x.amount || 0), 0);
     return `<tr class="blk"><td colspan="5"><b>${e(l0.reg)}</b> · ${e(fmtDate(l0.date))}${l0.rotation ? ` · ${e(l0.rotation)}` : ""}${ta ? ` · Defects ${ta.hDone} h − ${ta.hIncl} h included = ${ta.qty} Mhrs` : ""}</td><td class="r"><b>${e(invMoney(sub, cur))}</b></td></tr>` +
-      b.map(l => `<tr><td>${e(l.workType || l.type)}</td><td class="d">${e(l.description)}</td><td class="r">${e(fmtN.format(l.qty))} ${e(l.unit)}</td><td class="r">${e(fmtN.format(l.price))}</td><td></td><td class="r">${e(invMoney(l.amount, cur))}</td></tr>`).join(""); }).join("");
+      b.map(l => `<tr><td>${e(l.workType || l.type)}</td><td class="d">${e(l.description)}${(l.files || []).length ? `<div class="muted">Attached: ${e(l.files.map(x => x.name).join(", "))}</div>` : ""}</td><td class="r">${e(fmtN.format(l.qty))} ${e(l.unit)}</td><td class="r">${e(fmtN.format(l.price))}</td><td></td><td class="r">${e(invMoney(l.amount, cur))}</td></tr>`).join(""); }).join("");
   const title = `${i.kind === "credit" ? "CREDIT NOTE" : "INVOICE"} ${i.number || "DRAFT"}`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(title)}</title><style>
 body{font:13px/1.45 system-ui,Segoe UI,sans-serif;color:#111;max-width:900px;margin:24px auto;padding:0 20px}h1{font-size:22px;margin:0 0 4px}.top{display:flex;justify-content:space-between;gap:24px;margin-bottom:24px}.muted{color:#555}

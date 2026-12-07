@@ -331,6 +331,9 @@ R=$(curl -s -H "$HT" -X POST -d '{"regs":["9H-DEP"],"station":"TLV"}' $U/fr24/tr
 curl -s -H "$A" -X POST -d '{"key":"fr24-sandbox"}' $U/fr24/config >/dev/null
 ok "FR24 : clé de test (sandbox) signalée" "$(curl -s -H "$HT" -X POST -d '{"regs":["9H-CAC"]}' $U/fr24/track)" 'clé de test (sandbox)'
 curl -s -H "$A" -X POST -d '{"key":"fr24-good"}' $U/fr24/config >/dev/null
+R=$(curl -s -H "$HT" -X POST -d '{"flights":["LH 2001","lh1234","LY5"]}' $U/fr24/flights)
+ok "Travel : vol du technicien en cours (FR24)" "$R" '"LH1234":{"live":{"flight":"LH1234","reg":"D-AIZA","from":"MUC","to":"FRA"'
+ok "Travel : étape déjà volée (FR24)" "$R" '"LH2001":{"last":{"flight":"LH2001".*"landed":"2026-12-08T07:10:00Z"'
 ok "FR24 : diagnostic réservé aux admins" "$(curl -s -H "$B" -X POST -d '{"reg":"4X-ICA"}' $U/fr24/diag)" 'administrateurs'
 pkill -f "127.0.0.1:8774" || true
 (php -S 127.0.0.1:8774 "$D/adsbdb-mock.php" >/dev/null 2>&1 &); sleep 0.5

@@ -5,7 +5,7 @@
                        reviewed, invoiced, src: { ho, item, part } }
    Rotation # = AAMMJJ-REGSANSTIRET-CODEnn (nn = numéro de la rotation du client dans le mois), comme dans le fichier.
    Les lignes se préparent depuis les shifts (forfait du client pour le type d'avion, heures, matériel) et se revoient avant l'envoi. */
-const CH_TYPES = ["TLV Rotation", "Tech Assist", "Equipment", "Material", "Sheetmetal MHRS", "Expenses", "STORES", "Administration", "Escort fee"];
+const CH_TYPES = ["TLV Rotation", "Tech Assist", "Flying Spanner", "Equipment", "Material", "Sheetmetal MHRS", "Expenses", "STORES", "Administration", "Escort fee"];
 const KIND_TYPE = { forfait: "TLV Rotation", heure: "Tech Assist", materiel: "Equipment", autre: "Material" };
 const chAmount = l => r2((+l.qty || 0) * (+l.price || 0));
 const chMonth = () => UI.chMonth || (UI.chMonth = today().slice(0, 7));
@@ -63,6 +63,22 @@ function chProposals(ym) {
     out.push({ date: e.ho.slice(0, 10), clientId: c.id, company: chCode(c), reg: e.reg || "", rotation: vis ? rotOf[vis.id] || "" : "", type: p && p.kind === "materiel" ? "Equipment" : "Material", workType: p ? p.name : e.item, productId: p ? p.id : "",
       description: [e.item, e.note].filter(Boolean).join(" · "), qty: +e.qty || 1, unit: e.unit || p?.unit || "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || "EUR", reviewed: false, invoiced: false, src: { ho: e.ho, item: e.id, part: "eq" }, warn: p ? "" : "Article sans tarif" });
   }
+  /* Flying Spanner (module Travel) : la prestation + chaque frais refacturé, avec sa pièce jointe ; rattaché à la rotation de l'avion si elle existe */
+  for (const f of (typeof trFlights === "function" ? trFlights() : []).filter(f => isFS(f) && trActive(f) && f.clientId && (f.date || "").startsWith(ym))) {
+    const c = client(f.clientId); if (!c) continue;
+    const vis = visits.find(v => v.reg && f.reg && digits(v.reg) === digits(f.reg) && Math.abs(daysBetween(v.ho.slice(0, 10), f.date)) <= 1);
+    const known = S.chargeLines.find(l => l.src && l.src.item === f.id && l.rotation);
+    const rot = known ? known.rotation : vis && rotOf[vis.id] ? rotOf[vis.id] : vis && S.chargeLines.find(l => l.src && l.src.item === vis.id)?.rotation || (f.reg ? chRotation(f.date, f.reg, c.id, taken) : "");
+    if (rot) taken.push(rot);
+    const L = trLegs(f), mode = FS_MODE[f.fsMode || "operated"][0], who = sName(f.staffId);
+    const base = { date: f.date, clientId: c.id, company: chCode(c), reg: f.reg || "", rotation: rot, currency: f.currency || "EUR", reviewed: false, invoiced: false };
+    if (!done.has(f.id + "|fs")) { const p = chFindProduct(c.id, { name: "Flying Spanner " + mode }) || chFindProduct(c.id, { name: "Flying Spanner" });
+      out.push(Object.assign({}, base, { type: "Flying Spanner", workType: p ? p.name : "Flying Spanner " + mode, productId: p ? p.id : "", description: `FLYING SPANNER ${mode.toUpperCase()} · ${L[0].flightNo || ""} ${L[0].from || "?"}-${L[0].to || "?"} · ${who}`.slice(0, 300),
+        qty: 1, unit: "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || base.currency, src: { item: f.id, part: "fs", travel: 1 }, warn: p ? "" : "No Flying Spanner price in Items & prices" })); }
+    for (const k of trFlightCosts(f)) { const part = "fsc:" + k.id; if (done.has(f.id + "|" + part)) continue;
+      out.push(Object.assign({}, base, { type: "Expenses", workType: k.what, productId: "", description: [k.what, k.note, who].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA", price: k.amount, currency: k.currency || base.currency,
+        files: (k.files || []).slice(), src: { item: f.id, part, travel: 1 } })); }
+  }
   return out;
 }
 
@@ -92,7 +108,7 @@ VIEWS.charge = {
       `<div class="panel">${searchBar("Rechercher une immatriculation, une rotation, une description…", [["tous", "Tout"], ["arevoir", "À revoir", all.some(l => !l.reviewed)], ...cl.map(c => [c.id, chCode(c)])])}
       <div class="tablewrap"><table class="chs"><thead><tr><th>Date</th><th>Company</th><th>Reg</th><th>Rotation #</th><th>Type</th><th>Work Type</th><th>Description</th><th class="r">Qty</th><th>Unit</th><th class="c">Reviewed</th><th class="c">Invoiced</th><th class="r">Price</th><th class="r">Amount</th></tr></thead><tbody>
       ${rows.map((l, i) => chBlockHead(rows, i) + `<tr class="click ch-in" data-a="ch-form" data-id="${l.id}"><td class="num small">${esc(l.date.slice(8))}/${esc(l.date.slice(5, 7))}</td><td class="mono"><b>${esc(l.company)}</b></td><td class="mono">${esc(l.reg)}</td><td class="mono small">${esc(l.rotation)}</td>
-        <td class="small">${esc(l.type)}</td><td class="small">${esc(l.workType)}${l.warn ? ` <span class="chip sm warn" title="${esc(tr(l.warn))}">!</span>` : ""}</td><td class="small pre chdesc">${esc(l.description)}</td><td class="r num">${l.qty ?? ""}${l.hIncl ? `<div class="small muted ch-ded" title="Defect rectification hours done minus the hours included in the standard job">${fmtN.format(l.hDone)} − ${fmtN.format(l.hIncl)} incl.</div>` : ""}</td><td class="small">${esc(l.unit || "")}</td>
+        <td class="small">${esc(l.type)}</td><td class="small">${esc(l.workType)}${l.warn ? ` <span class="chip sm warn" title="${esc(tr(l.warn))}">!</span>` : ""}</td><td class="small pre chdesc">${esc(l.description)}${(l.files || []).length ? ` <span class="small muted" title="${esc(l.files.map(x => x.name).join(", "))}">📎 ${l.files.length}</span>` : ""}</td><td class="r num">${l.qty ?? ""}${l.hIncl ? `<div class="small muted ch-ded" title="Defect rectification hours done minus the hours included in the standard job">${fmtN.format(l.hDone)} − ${fmtN.format(l.hIncl)} incl.</div>` : ""}</td><td class="small">${esc(l.unit || "")}</td>
         <td class="c"><input type="checkbox" data-chk="reviewed" data-id="${l.id}" ${l.reviewed ? "checked" : ""} ${dis()} aria-label="Reviewed"></td><td class="c"><input type="checkbox" data-chk="invoiced" data-id="${l.id}" ${l.invoiced ? "checked" : ""} ${dis()} aria-label="Invoiced"></td>
         <td class="r num">${fmtN.format(+l.price || 0)}</td><td class="r num"><b>${fmtN.format(chAmount(l))}</b></td></tr>`).join("")}
       </tbody></table>${rows.length ? "" : `<div class="empty">${all.length ? "Rien ne correspond." : props.length ? "Aucune ligne pour ce mois : cliquez sur « Préparer depuis les shifts »." : "Aucune ligne pour ce mois."}</div>`}</div></div>`;
@@ -126,7 +142,8 @@ ACTIONS["ch-form"] = el => {
     ${field("cl-qty", "Qty", l.qty ?? "", { type: "number", step: "0.01" })}${field("cl-unit", "Unit", l.unit, { ph: "EA, Mhrs…" })}${field("cl-price", "Price", l.price ?? 0, { type: "number", step: "0.01" })}${field("cl-cur", "Devise", l.currency || "EUR", { type: "select", options: [["EUR", "EUR"], ["USD", "USD"], ["ILS", "ILS"]] })}</div>
     ${field("cl-desc", "Description (n° de WO du client…)", l.description, { type: "textarea" })}
     <div class="row-g"><label class="chk"><input type="checkbox" id="cl-rev" ${l.reviewed ? "checked" : ""}> Reviewed</label><label class="chk"><input type="checkbox" id="cl-inv" ${l.invoiced ? "checked" : ""}> Invoiced</label></div>
-    ${l.src ? `<div class="hint">Préparée depuis le shift ${esc(shiftName(l.src.ho.slice(0, 10), l.src.ho.slice(11)))}.</div>` : ""}</div>
+    ${(l.files || []).length ? `<div class="f wide"><span>Attachments (go with the invoice)</span><div class="row-g wrap">${l.files.map(x => fileThumb(x, "")).join("")}</div></div>` : ""}
+    ${l.src && l.src.ho ? `<div class="hint">Préparée depuis le shift ${esc(shiftName(l.src.ho.slice(0, 10), l.src.ho.slice(11)))}.</div>` : l.src && l.src.travel ? `<div class="hint">Prepared from a Flying Spanner flight (Travel).</div>` : ""}</div>
     <footer>${isNew ? "" : `<div class="left"><button type="button" class="btn danger" data-a="ch-del" data-id="${l.id}" ${dis()}>Supprimer</button></div>`}<button type="button" class="btn" data-close>Annuler</button><button class="btn primary" ${dis()}>Enregistrer</button></footer></form>`, "lg");
   const sel = m.querySelector("#cl-prod");
   sel.onchange = () => { const p = S.products.find(x => x.id === sel.value); if (!p) return; m.querySelector("#cl-wt").value = p.name; m.querySelector("#cl-price").value = p.price || 0; m.querySelector("#cl-cur").value = p.currency || "EUR"; if (p.unit) m.querySelector("#cl-unit").value = p.unit; if (KIND_TYPE[p.kind]) m.querySelector("#cl-type").value = KIND_TYPE[p.kind]; };

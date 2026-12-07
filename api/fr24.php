@@ -149,6 +149,38 @@ function adsbx_live(array $regs, $station = '') {
     return $out;
 }
 
+/* vols du personnel (Travel) : suivi par numéro de vol, une étape à la fois (LGG-MUC-FRA-TLV = 3 vols).
+   { NO: { live?, last? } } : live = en vol maintenant, last = dernier vol de ce numéro sur 48 h (décollage / atterrissage). */
+function fr24_norm_flight($f) { $f = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $f)); return preg_match('/^[A-Z0-9]{2,3}\d{1,5}[A-Z]?$/', $f) ? $f : ''; }
+function fr24_flights_track(array $nos) {
+    $nos = array_slice(array_values(array_unique(array_filter(array_map('fr24_norm_flight', $nos)))), 0, 30);
+    $out = array_fill_keys($nos, []); $GLOBALS['FR24_ERRORS'] = [];
+    if (!$nos) return $out;
+    $from = gmdate('Y-m-d\TH:i:s\Z', time() - 48 * 3600); $to = gmdate('Y-m-d\TH:i:s\Z');
+    $key = fn($p) => fr24_norm_flight($p['flight'] ?? '');
+    if (fr24_key() !== '') foreach (array_chunk($nos, 15) as $chunk) {
+        $list = implode(',', $chunk);
+        try { $live = fr24_http('live/flight-positions/full', ['flights' => $list]); } catch (RuntimeException $e) { $GLOBALS['FR24_ERRORS'][] = $e->getMessage(); $live = []; }
+        foreach ((array) ($live['data'] ?? []) as $p) { $n = $key($p); if (!isset($out[$n])) continue;
+            $out[$n]['live'] = ['flight' => $n, 'reg' => (string) ($p['reg'] ?? ''), 'from' => fr24_iata($p, 'orig_iata', 'orig_icao'), 'to' => fr24_iata($p, 'dest_iata', 'dest_icao'), 'eta' => (string) ($p['eta'] ?? ''),
+                'alt' => (int) ($p['alt'] ?? 0), 'gspeed' => (int) ($p['gspeed'] ?? 0), 'lat' => isset($p['lat']) ? (float) $p['lat'] : null, 'lon' => isset($p['lon']) ? (float) $p['lon'] : null, 'at' => (string) ($p['timestamp'] ?? ''), 'src' => 'FR24']; }
+        try { $sum = fr24_http('flight-summary/full', ['flights' => $list, 'flight_datetime_from' => $from, 'flight_datetime_to' => $to]); } catch (RuntimeException $e) { $GLOBALS['FR24_ERRORS'][] = $e->getMessage(); $sum = []; }
+        foreach ((array) ($sum['data'] ?? []) as $f) { $n = $key($f); if (!isset($out[$n])) continue;
+            $x = ['flight' => $n, 'reg' => (string) ($f['reg'] ?? ''), 'from' => fr24_iata($f, 'orig_iata', 'orig_icao'), 'to' => fr24_iata($f, 'dest_iata_actual', 'dest_iata') ?: fr24_iata($f, 'dest_icao_actual', 'dest_icao'),
+                'takeoff' => (string) ($f['datetime_takeoff'] ?? ''), 'landed' => (string) ($f['datetime_landed'] ?? '')];
+            if (!isset($out[$n]['last']) || strcmp($x['takeoff'], $out[$n]['last']['takeoff']) > 0) $out[$n]['last'] = $x; }
+    }
+    /* ADS-B Exchange : position en direct par indicatif quand FR24 ne voit pas le vol (l'indicatif radio est souvent le code OACI : ELY336) */
+    if (adsbx_key() !== '') foreach (array_slice(array_keys(array_filter($out, fn($x) => empty($x['live']))), 0, 10) as $n) {
+        try { $d = adsbx_http('v2/callsign/' . rawurlencode($n) . '/'); } catch (RuntimeException $e) { $GLOBALS['FR24_ERRORS'][] = $e->getMessage(); if (preg_match('/refused|quota/', $e->getMessage())) break; continue; }
+        $a = ((array) ($d['ac'] ?? []))[0] ?? null; if (!$a) continue;
+        $ground = ($a['alt_baro'] ?? null) === 'ground';
+        $out[$n]['live'] = ['flight' => $n, 'reg' => (string) ($a['r'] ?? ''), 'from' => '', 'to' => '', 'eta' => '', 'alt' => $ground ? 0 : (int) ($a['alt_baro'] ?? 0), 'gspeed' => (int) round((float) ($a['gs'] ?? 0)), 'ground' => $ground,
+            'lat' => isset($a['lat']) ? (float) $a['lat'] : null, 'lon' => isset($a['lon']) ? (float) $a['lon'] : null, 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'src' => 'ADSBx'];
+    }
+    return $out;
+}
+
 function fr24_routes($route, $parts, $method, $who, $role) {
     if ($route !== 'fr24' && $route !== 'adsbx') return;
     $act = $parts[1] ?? ''; $b = $method === 'POST' ? body_json() : [];
@@ -192,6 +224,12 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
         $items = array_fill_keys($regs, []); foreach (adsbx_live($regs, (string) ($b['station'] ?? $set['stationCode'] ?? '')) as $r => $x) $items[$r]['live'] = $x;
         out(['items' => $items, 'errors' => $GLOBALS['ADSBX_ERRORS'] ?? [], 'at' => gmdate('c')]);
+    }
+    if ($route === 'fr24' && $act === 'flights' && $method === 'POST') {
+        if (fr24_key() === '' && adsbx_key() === '') fail(400, 'Flight tracking is not configured: add a Flightradar24 or ADS-B Exchange key in Settings.');
+        $items = fr24_flights_track((array) ($b['flights'] ?? []));
+        if (!$items) fail(400, 'No flight number');
+        out(['items' => $items, 'errors' => $GLOBALS['FR24_ERRORS'] ?? [], 'at' => gmdate('c')]);
     }
     if (fr24_key() === '') fail(400, "Flightradar24 n'est pas configuré : saisissez les heures à la main, ou ajoutez une clé API FR24 dans Paramètres.");
     try {
