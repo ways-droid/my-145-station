@@ -33,7 +33,7 @@ function log_label($coll, $d) {
     if ($coll === 'handovers') return trim('Shift ' . ($d['date'] ?? '') . ' ' . (string) ($d['shift'] ?? ''));
     if ($coll === 'shiftItems') return trim(['visit' => 'Avion', 'todo' => 'Travail non terminé', 'equip' => 'Matériel'][$d['kind'] ?? ''] ?? 'Shift') . ' ' . ($d['reg'] ?? '') . ' · ' . ($d['ho'] ?? '');
     if ($coll === 'chargeLines') return trim('Charge Sheet ' . ($d['rotation'] ?? '') . ' ' . ($d['workType'] ?? ''));
-    if ($coll === 'travel') { $n = (string) (coll_docs('staff')[(string) ($d['staffId'] ?? '')]['name'] ?? ''); return trim((($d['kind'] ?? '') === 'hotel' ? 'Hôtel ' . ($d['checkIn'] ?? '') : 'Vol ' . ($d['date'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '')) . ' ' . $n); }
+    if ($coll === 'travel') { $n = (string) (coll_docs('staff')[(string) ($d['staffId'] ?? '')]['name'] ?? ''); return trim((($d['kind'] ?? '') === 'hotel' ? 'Hotel ' . ($d['checkIn'] ?? '') : (($d['role'] ?? '') === 'fs' ? 'Flying Spanner ' : 'Flight ') . ($d['date'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '')) . ' ' . $n); }
     if ($coll === 'partMoves') return trim(($d['dir'] ?? '') === 'in' ? 'Réception' : 'Envoi') . ' ' . ($d['pn'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '');
     if ($coll === 'needs') return trim('Besoin ' . mb_substr((string) ($d['title'] ?? ''), 0, 80));
     if ($coll === 'situations') return trim('Situation ' . mb_substr((string) ($d['title'] ?? $d['party'] ?? ''), 0, 80));
