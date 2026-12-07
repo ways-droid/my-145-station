@@ -14,6 +14,40 @@ const settings = () => Object.assign({}, DEFAULT_SETTINGS, S.settings);
    (un navigateur en Belgique ne doit pas décider du shift en cours à Tel Aviv) */
 const STATION_TZ = { TLV: "Asia/Jerusalem", ETM: "Asia/Jerusalem", HFA: "Asia/Jerusalem", LGG: "Europe/Brussels", BRU: "Europe/Brussels", CRL: "Europe/Brussels", OST: "Europe/Brussels",
   CGN: "Europe/Berlin", FRA: "Europe/Berlin", LEJ: "Europe/Berlin", MLA: "Europe/Malta", AMS: "Europe/Amsterdam", CDG: "Europe/Paris", LHR: "Europe/London", JFK: "America/New_York", HKG: "Asia/Hong_Kong", DWC: "Asia/Dubai", DXB: "Asia/Dubai" };
+/* devises : champ « currency » = saisie semi-assistée par code, nom de devise ou pays (« India » → INR) */
+const CUR_INFO = { EUR: "Euro · Eurozone, Belgium, France, Germany, Netherlands, Italy, Spain, Ireland, Malta, Cyprus, Greece, Austria, Portugal, Finland",
+  USD: "US dollar · United States, USA", ILS: "Israeli new shekel · Israel", INR: "Indian rupee · India", GBP: "Pound sterling · United Kingdom, UK, England", CHF: "Swiss franc · Switzerland",
+  HKD: "Hong Kong dollar · Hong Kong", AED: "UAE dirham · United Arab Emirates, Dubai, Abu Dhabi", SGD: "Singapore dollar · Singapore", THB: "Thai baht · Thailand", JPY: "Japanese yen · Japan",
+  CNY: "Chinese yuan renminbi · China", KRW: "South Korean won · South Korea, Korea", TRY: "Turkish lira · Turkey, Türkiye", PLN: "Polish zloty · Poland", CZK: "Czech koruna · Czech Republic, Czechia",
+  HUF: "Hungarian forint · Hungary", RON: "Romanian leu · Romania", BGN: "Bulgarian lev · Bulgaria", SEK: "Swedish krona · Sweden", NOK: "Norwegian krone · Norway", DKK: "Danish krone · Denmark",
+  ISK: "Icelandic krona · Iceland", CAD: "Canadian dollar · Canada", AUD: "Australian dollar · Australia", NZD: "New Zealand dollar · New Zealand", ZAR: "South African rand · South Africa",
+  EGP: "Egyptian pound · Egypt", MAD: "Moroccan dirham · Morocco", TND: "Tunisian dinar · Tunisia", KES: "Kenyan shilling · Kenya", NGN: "Nigerian naira · Nigeria", ETB: "Ethiopian birr · Ethiopia",
+  SAR: "Saudi riyal · Saudi Arabia", QAR: "Qatari riyal · Qatar", KWD: "Kuwaiti dinar · Kuwait", BHD: "Bahraini dinar · Bahrain", OMR: "Omani rial · Oman", JOD: "Jordanian dinar · Jordan",
+  GEL: "Georgian lari · Georgia", AZN: "Azerbaijani manat · Azerbaijan", KZT: "Kazakhstani tenge · Kazakhstan", UZS: "Uzbek som · Uzbekistan", PKR: "Pakistani rupee · Pakistan", LKR: "Sri Lankan rupee · Sri Lanka",
+  BDT: "Bangladeshi taka · Bangladesh", NPR: "Nepalese rupee · Nepal", MYR: "Malaysian ringgit · Malaysia", IDR: "Indonesian rupiah · Indonesia", PHP: "Philippine peso · Philippines", VND: "Vietnamese dong · Vietnam",
+  TWD: "New Taiwan dollar · Taiwan", MXN: "Mexican peso · Mexico", BRL: "Brazilian real · Brazil", ARS: "Argentine peso · Argentina", CLP: "Chilean peso · Chile", COP: "Colombian peso · Colombia",
+  UAH: "Ukrainian hryvnia · Ukraine", RSD: "Serbian dinar · Serbia", MKD: "Macedonian denar · North Macedonia", ALL: "Albanian lek · Albania", MDL: "Moldovan leu · Moldova", XOF: "CFA franc BCEAO · Senegal, Ivory Coast, Mali, Burkina Faso",
+  XAF: "CFA franc BEAC · Cameroon, Gabon, Chad, Congo" };
+const CURRENCIES = Object.keys(CUR_INFO);
+/* taux de référence BCE (Frankfurter, gratuit, sans clé) : 1 <cur> = x EUR à une date ; null si inconnu */
+const FX = {};
+function fxRate(cur, date) {
+  cur = String(cur || "").toUpperCase(); if (cur === "EUR") return Promise.resolve(1); if (!/^[A-Z]{3}$/.test(cur)) return Promise.resolve(null);
+  const d = !date || date > today() ? today() : date, k = cur + "|" + d;
+  return FX[k] || (FX[k] = fetch(`https://api.frankfurter.dev/v1/${d}?base=${cur}&symbols=EUR`).then(r => r.ok ? r.json() : null).then(j => j && j.rates && +j.rates.EUR ? { rate: +j.rates.EUR, date: j.date || d } : null).catch(() => { delete FX[k]; return null; }));
+}
+const curOpts = (v) => [...new Set([...CURRENCIES, ...(v ? [v] : [])])].map(c => [c, c]);
+/* texte tapé → code : « inr », « India », « rupee », « Indian rupee · India » */
+function curFind(t) {
+  t = String(t || "").trim(); if (!t) return ""; const u = t.toUpperCase();
+  if (/^[A-Z]{3}$/.test(u)) return u; const m = /^([A-Z]{3})\b/.exec(u); if (m && CUR_INFO[m[1]]) return m[1];
+  const q = t.toLowerCase(), hit = Object.entries(CUR_INFO).filter(([, n]) => n.toLowerCase().includes(q));
+  return hit.length ? (hit.find(([, n]) => n.toLowerCase().split(/[·,]/).some(w => w.trim() === q)) || hit[0])[0] : "";
+}
+function curDl() { if (document.getElementById("cur-dl")) return; document.body.insertAdjacentHTML("beforeend", `<datalist id="cur-dl">${Object.entries(CUR_INFO).map(([c, n]) => `<option value="${c}" label="${esc(n)}">${esc(c + " · " + n)}</option>`).join("")}</datalist>`); }
+const curInput = (attrs, v) => (setTimeout(curDl), `<input ${attrs} data-cur list="cur-dl" class="mono cur-in" value="${esc(v || "")}" autocomplete="off" placeholder="EUR, India, rupee…" style="text-transform:uppercase">`);
+/* à la sortie du champ : le texte devient un code (« India » → INR) */
+document.addEventListener("change", e => { const i = e.target; if (!i || !i.hasAttribute || !i.hasAttribute("data-cur")) return; const c = curFind(i.value); if (c && c !== i.value) { i.value = c; i.dispatchEvent(new Event("input", { bubbles: true })); } }, true);
 const stationTz = () => { const s = settings(); return s.timeZone || STATION_TZ[(s.stationCode || "TLV").toUpperCase()] || ""; };
 
 /* ======================= utilitaires ======================= */
@@ -47,7 +81,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || ""), "fr");
 const client = id => S.clients.find(c => c.id === id);
 const clientName = id => client(id)?.name || "—";
-const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
+const val = id => { const e = document.getElementById(id); return !e ? "" : e.hasAttribute("data-cur") ? curFind(e.value) || e.value.trim().toUpperCase() : e.value.trim(); };
 const strip = o => { const c = Object.assign({}, o); delete c.id; return c; };
 const clone = o => JSON.parse(JSON.stringify(o));
 /* « 3 tâches » : le mot est traduit ici, car il est souvent collé à une phrase déjà traduite (le DOM ne le retrouverait plus) */
@@ -565,7 +599,8 @@ function field(id, label, value, opts = {}) {
   const t = opts.type || "text";
   const attrs = `id="${id}" ${opts.required ? "required" : ""} ${opts.ph ? `placeholder="${esc(opts.ph)}"` : ""} ${opts.step ? `step="${opts.step}"` : ""} ${opts.min != null ? `min="${opts.min}"` : ""} ${opts.autofocus ? "autofocus" : ""}`;
   let input;
-  if (t === "select") input = `<select ${attrs}>${opts.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  if (t === "currency") input = curInput(attrs, value);
+  else if (t === "select") input = `<select ${attrs}>${opts.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(value ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   else if (t === "textarea") input = `<textarea ${attrs}>${esc(value)}</textarea>`;
   else input = `<input type="${t}" ${attrs} value="${esc(value ?? "")}" ${opts.cls ? `class="${opts.cls}"` : ""}>`;
   return `<label class="f ${opts.wide ? "wide" : ""}">${label}${opts.required ? " *" : ""}${input}</label>`;

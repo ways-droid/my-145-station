@@ -83,7 +83,7 @@ ACTIONS["prod-form"] = el => {
     ${field("p-kind", "Type", p.kind || "autre", { type: "select", options: Object.entries(PROD_KIND) })}
     ${field("p-client", "Client", p.clientId || "", { type: "select", options: [["", "Tarif général"], ...S.clients.slice().sort(byName).map(c => [c.id, c.name])] })}
     ${field("p-ac", "Type d'avion", p.acType, { ph: "767, 777, 747…" })}${field("p-unit", "Unité", p.unit, { ph: "EA, MHRS…" })}
-    ${field("p-price", "Prix", p.price, { type: "number", step: "0.01", required: true })}${field("p-cur", "Devise", p.currency || "EUR", { type: "select", options: [["EUR", "EUR"], ["USD", "USD"], ["ILS", "ILS"]] })}
+    ${field("p-price", "Prix", p.price, { type: "number", step: "0.01", required: true })}${field("p-cur", "Devise", p.currency || "EUR", { type: "currency" })}
   </div>${field("p-notes", "Notes", p.notes, { type: "textarea" })}</div>
   <footer>${isNew ? "" : `<div class="left"><button type="button" class="btn danger" data-a="prod-del" data-id="${p.id}" ${dis()}>Supprimer</button></div>`}
   <button type="button" class="btn" data-close>Annuler</button><button class="btn primary" ${dis()}>Enregistrer</button></footer></form>`);

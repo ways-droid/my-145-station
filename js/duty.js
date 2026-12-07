@@ -6,7 +6,7 @@
      back: { … }                                                         vol retour (jour T juste après)
      legs:   [{ date, flightNo, from, to, reg, acType, dep, arr, notes }]  secteurs volés (flight mech) avec l'avion
      hotels: [{ name, city, checkIn, checkOut, conf, cost }]
-     taxis:  [{ date, from, to, cost, notes }] }
+     taxis:  [{ date, dep, arr, from, to, cost, notes, files }]   files = reçus (aussi sur hotels) }
    Une fiche couvre les jours encadrés, plus le jour T qui les précède ou les suit (aller et retour dans la même fiche).
    Le roster et le module Voyages ouvrent la même fiche. */
 const DUTY = { fm: { l: "Flight mech", col: "black", ic: "✈" }, out: { l: "Outstation", col: "blue", ic: "🏢" } };
@@ -28,17 +28,25 @@ const costTxt = m => Object.entries(m || {}).filter(([, v]) => v).map(([c, v]) =
 /* ---- fiche ---- */
 const DLEG = [["date", "Date", "date"], ["flightNo", "Flight", "mono"], ["from", "From", "mono"], ["to", "To", "mono"], ["reg", "Aircraft reg", "mono"], ["acType", "Type", "mono"], ["dep", "Dep (UTC)", "mono"], ["arr", "Arr (UTC)", "mono"], ["notes", "Notes", ""]];
 const DHOT = [["name", "Hotel", ""], ["city", "City", ""], ["checkIn", "Check-in", "date"], ["checkOut", "Check-out", "date"], ["conf", "Confirmation", "mono"], ["cost", "Cost", "num"]];
-const DTAX = [["date", "Date", "date"], ["from", "From", ""], ["to", "To", ""], ["cost", "Cost", "num"], ["notes", "Notes", ""]];
+const DTAX = [["date", "Date", "date"], ["dep", "Pick-up (LT)", "mono"], ["from", "From", ""], ["to", "To", ""], ["arr", "Drop-off (LT)", "mono"], ["cost", "Cost", "num"], ["notes", "Notes", ""]];
+/* reçus joints à une ligne (taxi, hôtel) : gardés sur la ligne (data-files) */
+const D_FILES = ["taxis", "hotels"];
+const dFiles = (fs, ro) => `<td class="dfiles">${(fs || []).map((f, j) => fileThumb(f, ro ? "" : `data-a="duty-file-rm" data-j="${j}"`)).join("")}${ro || typeof assets === "undefined" || !assets ? "" : `<button type="button" class="btn sm" data-a="duty-file-add" title="Attach the receipt">📎</button>`}</td>`;
 const DFLT = [["date", "Date", "date"], ["from", "From", "mono"], ["to", "To", "mono"], ["airline", "Airline", ""], ["flightNo", "Flight", "mono"], ["dep", "Dep (LT)", "mono"], ["arr", "Arr (LT)", "mono"], ["pnr", "PNR", "mono"], ["cost", "Cost", "num"]];
 const dInput = (k, t, v, ro) => `<input data-k="${k}" ${t === "date" ? `type="date"` : t === "num" ? `type="number" step="0.01"` : ""} class="${t === "mono" ? "mono" : ""}" value="${esc(v ?? "")}" ${ro ? "disabled" : ""}>`;
-const dRow = (cols, r, ro) => `<tr>${cols.map(([k, , t]) => `<td>${dInput(k, t, r[k], ro)}</td>`).join("")}${ro ? "" : `<td><button type="button" class="x" data-a="duty-row-rm" aria-label="${esc(tr("Remove"))}">×</button></td>`}</tr>`;
+const dRow = (cols, r, ro, key) => `<tr ${D_FILES.includes(key) ? `data-files="${esc(JSON.stringify(r.files || []))}"` : ""}>${cols.map(([k, , t]) => `<td>${dInput(k, t, r[k], ro)}</td>`).join("")}${D_FILES.includes(key) ? dFiles(r.files, ro) : ""}${ro ? "" : `<td><button type="button" class="x" data-a="duty-row-rm" aria-label="${esc(tr("Remove"))}">×</button></td>`}</tr>`;
 const dTable = (key, title, cols, rows, ro) => `<div class="dsec"><div class="row-sb"><b>${esc(tr(title))}</b>${ro ? "" : `<button type="button" class="btn sm" data-a="duty-row-add" data-t="${key}">+ ${esc(tr("Add"))}</button>`}</div>
-  <div class="tablewrap"><table class="dtab" data-t="${key}"><thead><tr>${cols.map(([, l]) => `<th>${esc(tr(l))}</th>`).join("")}${ro ? "" : "<th></th>"}</tr></thead><tbody>${rows.map(r => dRow(cols, r, ro)).join("")}</tbody></table></div></div>`;
+  <div class="tablewrap"><table class="dtab" data-t="${key}"><thead><tr>${cols.map(([, l]) => `<th>${esc(tr(l))}</th>`).join("")}${D_FILES.includes(key) ? "<th>Receipt</th>" : ""}${ro ? "" : "<th></th>"}</tr></thead><tbody>${rows.map(r => dRow(cols, r, ro, key)).join("")}</tbody></table></div></div>`;
 const dFlight = (key, title, f, ro) => `<div class="dsec"><b>${esc(tr(title))}</b><div class="tablewrap"><table class="dtab dflt" data-t="${key}"><thead><tr>${DFLT.map(([, l]) => `<th>${esc(tr(l))}</th>`).join("")}</tr></thead><tbody><tr>${DFLT.map(([k, , t]) => `<td>${dInput(k, t, (f || {})[k], ro)}</td>`).join("")}</tr></tbody></table></div></div>`;
 const DCOLS = { legs: DLEG, hotels: DHOT, taxis: DTAX };
-ACTIONS["duty-row-add"] = el => { const t = el.dataset.t, tb = el.closest(".dsec").querySelector("tbody"); tb.insertAdjacentHTML("beforeend", dRow(DCOLS[t], t === "legs" ? { date: (tb.querySelector("tr:last-child [data-k=date]") || {}).value || "" } : {}, false)); };
+ACTIONS["duty-row-add"] = el => { const t = el.dataset.t, tb = el.closest(".dsec").querySelector("tbody"); tb.insertAdjacentHTML("beforeend", dRow(DCOLS[t], t === "legs" ? { date: (tb.querySelector("tr:last-child [data-k=date]") || {}).value || "" } : {}, false, t)); };
+const dRowFiles = tr => { try { return JSON.parse(tr.dataset.files || "[]"); } catch { return []; } };
+const dRowSet = (tr, fs) => { tr.dataset.files = JSON.stringify(fs); tr.querySelector(".dfiles").outerHTML = dFiles(fs, false); };
+ACTIONS["duty-file-rm"] = el => { const tr = el.closest("tr"), fs = dRowFiles(tr); fs.splice(+el.dataset.j, 1); dRowSet(tr, fs); };
+ACTIONS["duty-file-add"] = el => { const tr = el.closest("tr"), inp = document.createElement("input"); inp.type = "file"; inp.multiple = true;
+  inp.onchange = async () => { const add = await uploadFiles([...inp.files]); if (add.length) { dRowSet(tr, [...dRowFiles(tr), ...add]); toast("Receipt attached"); } }; inp.click(); };
 ACTIONS["duty-row-rm"] = el => el.closest("tr").remove();
-const dRead = (m, key) => [...m.querySelectorAll(`table[data-t=${key}] tbody tr`)].map(tr => { const o = {}; tr.querySelectorAll("[data-k]").forEach(i => { const v = i.value.trim(); if (v !== "") o[i.dataset.k] = i.type === "number" ? +v : (i.classList.contains("mono") ? v.toUpperCase() : v); }); return o; }).filter(o => Object.keys(o).length);
+const dRead = (m, key) => [...m.querySelectorAll(`table[data-t=${key}] tbody tr`)].map(tr => { const o = {}; tr.querySelectorAll("[data-k]").forEach(i => { const v = i.value.trim(); if (v !== "") o[i.dataset.k] = i.type === "number" ? +v : (i.classList.contains("mono") ? v.toUpperCase() : v); }); const fs = dRowFiles(tr); if (fs.length) o.files = fs; return o; }).filter(o => Object.keys(o).length);
 
 /* ouvre la fiche d'un jour du roster (la crée d'après le roster si besoin), ou une fiche existante (data-id) */
 ACTIONS["duty-open"] = el => {
@@ -52,7 +60,7 @@ function dutyForm(x) {
   const m = modal(`${mHead(`${DUTY[x.duty]?.ic || ""} ${esc(tr(DUTY[x.duty]?.l || "Duty"))} · ${esc(p?.name || "?")}`)}<form><div class="body"><fieldset ${ro ? "disabled" : ""} class="plain"><div class="fields">
     ${field("du-type", "Duty", x.duty, { type: "select", options: Object.entries(DUTY).map(([k, v]) => [k, `${v.l} (${v.col} frame)`]) })}
     ${field("du-st", "Station / base", x.station, { cls: "mono", ph: "CGN" })}${field("du-from", "From", x.from, { type: "date", required: true })}${field("du-to", "To", x.to, { type: "date", required: true })}
-    ${field("du-cur", "Currency", cur, { type: "select", options: ["EUR", "USD", "ILS"].map(c => [c, c]) })}</div></fieldset>
+    ${field("du-cur", "Currency", cur, { type: "currency" })}</div></fieldset>
     ${dFlight("out", "Outbound flight (travel day before)", x.out, ro)}
     ${dTable("legs", x.duty === "out" ? "Flights during the duty" : "Sectors flown (legs) and aircraft", DLEG, x.legs || [], ro)}
     ${dTable("hotels", "Hotels", DHOT, x.hotels || [], ro)}
@@ -133,8 +141,8 @@ function trDutyList() {
 function trCostRows(ym) {
   const by = {}, row = sid => by[sid] || (by[sid] = { sid, fl: {}, ho: {}, tx: {}, n: 0 }), inM = d => (d || "").slice(0, 7) === ym;
   /* Duty Positioning : billet + frais du vol (taxi, hôtel…) ; les frais d'un Flying Spanner sont refacturés au client (tableau suivant) */
-  for (const f of trFlights()) if (trActive(f) && !isFS(f) && inM(f.date)) { const r = row(f.staffId); costAdd(r.fl, f.cost, f.currency); r.n++;
-    for (const c of f.costs || []) costAdd(c.what === "Hotel" ? r.ho : c.what === "Taxi" ? r.tx : c.what === "Flight ticket" ? r.fl : r.ot || (r.ot = {}), c.amount, c.currency || f.currency); }
+  for (const f of trFlights()) if (trActive(f) && !isFS(f) && inM(f.date)) { const r = row(f.staffId); r.n++;
+    for (const c of trFlightCosts(f)) costAdd(c.what === "Hotel" ? r.ho : c.what === "Taxi" ? r.tx : c.what === "Flight ticket" ? r.fl : r.ot || (r.ot = {}), c.amount, c.currency); }
   for (const h of trStays()) if (trActive(h) && inM(h.checkIn)) { costAdd(row(h.staffId).ho, h.cost, h.currency); row(h.staffId).n++; }
   for (const x of dutyDocs()) { if (!trActive(x)) continue; const c = x.currency || "EUR", r = () => row(x.staffId);
     for (const f of [x.out, x.back]) if (f && inM(f.date || x.from)) { costAdd(r().fl, f.cost, c); r().n++; }
@@ -162,7 +170,7 @@ function trFsCostPanel(ym) {
   return `<div class="panel" style="margin-top:12px"><div class="row-sb pad wrap"><h3 class="np">Flying Spanner · rebilled to the customer</h3>${isOffice() ? `<a class="btn sm" href="#charge">Open the Charge Sheet</a>` : ""}</div>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Customer</th><th>Aircraft · flight</th><th>Person</th><th>Costs</th><th class="r">Total</th><th class="r">📎</th><th>Billing</th></tr></thead><tbody>${fs.map(f => { const cs = trFlightCosts(f), t = {}; cs.forEach(c => costAdd(t, c.amount, c.currency));
       return `<tr class="click" data-a="tr-form" data-id="${f.id}"><td class="num">${fmtDate(f.date)}</td><td><b>${esc(chCode(client(f.clientId)) || "—")}</b></td><td class="mono small">${esc(f.reg || "")} ${esc(trLegs(f)[0].flightNo || "")}<div class="muted">${esc(FS_MODE[f.fsMode || "operated"][0])}</div></td><td>${esc(sName(f.staffId))}</td>
-        <td class="small">${cs.map(c => `${esc(c.what)} ${esc(costTxt({ [c.currency]: c.amount }))}`).join("<br>") || "—"}</td><td class="r num"><b>${esc(costTxt(t))}</b></td><td class="r small">${cs.reduce((a, c) => a + (c.files || []).length, 0) || ""}</td><td>${trFsState(f)}</td></tr>`; }).join("")}</tbody></table></div>
+        <td class="small">${cs.map(c => `${esc(c.what)} ${esc(costTxt({ [c.currency]: c.amount }))}${c.orig ? ` <span class="muted">(${esc(c.orig)})</span>` : ""}`).join("<br>") || "—"}</td><td class="r num"><b>${esc(costTxt(t))}</b></td><td class="r small">${cs.reduce((a, c) => a + (c.files || []).length, 0) || ""}</td><td>${trFsState(f)}</td></tr>`; }).join("")}</tbody></table></div>
     <div class="pad hint">Charge Sheet: "Prepare" proposes one Flying Spanner line (price from Standard jobs, kind "Flying Spanner") and one Expenses line per cost, with its receipt attached. They then go on the customer's invoice.</div></div>`;
 }
 ACTIONS["tr-cost-xls"] = async () => {

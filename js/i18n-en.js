@@ -613,7 +613,7 @@ Object.assign(EN, {
   "Type de fichier": "File type", "Dernières positions / compteurs": "Last positions / odometers", "Rapport de trajets": "Trip report", "Colonnes reconnues (vérifier ou corriger)": "Detected columns (check or correct)",
   "— ignorée —": "— ignored —", "Véhicule (nom / plaque)": "Vehicle (name / plate)", "N° d'objet WebFleet": "WebFleet object no.", "Départ (date et heure)": "Departure (date and time)", "Arrivée (date et heure)": "Arrival (date and time)",
   "Adresse de départ": "Departure address", "Adresse d'arrivée": "Arrival address", "Type (pro / privé)": "Type (business / private)", "Compteur au départ": "Start odometer", "Compteur à l'arrivée": "End odometer",
-  "Date et heure du signal": "Signal date and time", "Latitude": "Latitude", "Longitude": "Longitude", "Adresse": "Address", "Compteur kilométrique": "Odometer", "Contact": "Ignition",
+  "Date et heure du signal": "Signal date and time", "Latitude": "Latitude", "Longitude": "Longitude", "Adresse": "Address", "Compteur kilométrique": "Odometer",
   "Unité du compteur": "Odometer unit", "Automatique": "Automatic", "centaines de mètres (API WebFleet)": "hundreds of metres (WebFleet API)", "mètres": "metres", "centaines de mètres": "hundreds of metres",
   "Mettre à jour le kilométrage des fiches véhicules (seulement s'il est plus élevé)": "Update vehicle mileage (only if higher)", "Unité de la distance": "Distance unit", "Véhicule trouvé": "Matched vehicle",
   "Le fichier n'a pas pu être lu.": "The file could not be read.", "Le fichier est vide ou n'est pas un CSV.": "The file is empty or not a CSV.",
