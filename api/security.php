@@ -126,7 +126,7 @@ function sec_fail_note() {
     $m = sec_recent('master_fail', 15); $m[] = sec_now(); kv_set('master_fail', json_encode($m));
     if (count($m) >= MASTER_FAILS) {
         kv_set('master_lock', (string) (sec_now() + MASTER_LOCK_MIN * 60000)); kv_set('master_fail', '[]');
-        sec_alert_admins('Code maître bloqué', "Après " . MASTER_FAILS . " échecs de connexion en 15 minutes, le code maître de l'outil est bloqué pendant " . MASTER_LOCK_MIN . " minutes.\n\nDernier essai depuis l'adresse $ip.\n\nSi ce n'était pas vous ou votre équipe, quelqu'un essaie peut-être d'entrer dans l'outil : changez le code maître (api/setup.php).");
+        sec_alert_admins('Master code locked', "After " . MASTER_FAILS . " failed sign-ins in 15 minutes, the master code is locked for " . MASTER_LOCK_MIN . " minutes.\n\nLast attempt from address $ip.\n\nIf this was not you or your team, someone may be trying to get in: change the master code (api/setup.php).");
     }
 }
 function sec_master_locked() { return (int) kv_get('master_lock', '0') > sec_now(); }
@@ -139,7 +139,7 @@ function sec_alert_admins($subject, $text) {
 
 /* ---------- étape 1 réussie : session directe ou étape 2 ---------- */
 function auth_after_code($u, $master) {
-    if ($master) sec_alert_admins('Connexion avec le code maître', "Le code maître vient d'être utilisé pour entrer dans le compte de « {$u['name']} » (adresse " . sec_ip() . ', ' . mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 120) . ").\n\nSi ce n'était pas vous, changez le code maître (api/setup.php) et fermez les sessions de ce compte en le désactivant puis réactivant.");
+    if ($master) sec_alert_admins('Sign-in with the master code', "The master code was just used to sign in to the account of \"{$u['name']}\" (address " . sec_ip() . ', ' . mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 120) . ").\n\nIf this was not you, change the master code (api/setup.php) and close this account's sessions by deactivating then reactivating it.");
     $reset = (string) (cfg('tfa_reset') ?? '');   // secours via config.php (accès FTP) : nom de l'utilisateur dont le 2e facteur est remis à zéro
     if ($reset !== '' && norm_name($reset) === norm_name($u['name'])) tfa_set($u['id'], null);
     if (tfa_on($u['id'])) out(['ok' => true, 'tfa' => 'verify', 'ticket' => tfa_ticket($u, $master, null)]);
@@ -170,7 +170,7 @@ function auth_step2($b) {
     }
     tfa_ticket_drop($v);
     if (function_exists('log_event')) log_event('auth', $u['id'], 'login', $how === 'recovery' ? 'Connexion à l\'outil (code de secours)' : ($how === 'activation' ? 'Connexion à l\'outil · second facteur activé' : 'Connexion à l\'outil'), null, $u['name']);
-    if ($how === 'recovery') sec_alert_admins('Code de secours utilisé', "« {$u['name']} » s'est connecté avec un code de secours du second facteur. Il lui en reste " . count(tfa_get($u['id'])['rec'] ?? []) . '.');
+    if ($how === 'recovery') sec_alert_admins('Recovery code used', "\"{$u['name']}\" signed in with a two-factor recovery code. Codes left: " . count(tfa_get($u['id'])['rec'] ?? []) . '.');
     $o = ['ok' => true, 'token' => new_session($u), 'user' => user_out(sysadmin_elevate($u)), 'hours' => SESSION_HOURS];
     if ($rec) $o['recovery'] = $rec;
     out($o);
@@ -212,7 +212,7 @@ function security_admin_routes($parts, $method, $who) {
         tfa_set($u['id'], null);
         db()->prepare('DELETE FROM ways_sessions WHERE user_id = ?')->execute([$u['id']]);
         if (function_exists('log_event')) log_event('auth', $u['id'], 'update', 'Second facteur réinitialisé par un administrateur', null);
-        sec_alert_admins('Second facteur réinitialisé', "Le second facteur de « {$u['name']} » a été réinitialisé par " . ($who['user']['name'] ?? 'une clé d\'accès') . ". Il devra le réactiver à sa prochaine connexion.");
+        sec_alert_admins('Two-factor reset', "The two-factor authentication of \"{$u['name']}\" was reset by " . ($who['user']['name'] ?? 'an access key') . ". They will set it up again at their next sign-in.");
         out(['ok' => true]);
     }
 }
