@@ -42,7 +42,7 @@ ACTIONS["job-form"] = el => {
     ${field("jb-client", "Customer (empty = all)", j.clientId || "", { type: "select", options: [["", "All customers"], ...cls.map(c => [c.id, chCode(c) ? chCode(c) + " · " + c.name : c.name])] })}
     ${field("jb-actype", "Aircraft type (empty = all)", j.acType || "", { ph: "e.g. B747" })}${field("jb-regs", "Registrations only (empty = all)", j.regs || "", { cls: "mono", ph: "e.g. OO-ACE, OO-ACF" })}
     <div class="wide hint">An aircraft with its own standard jobs (customer, type or registration) is only offered those in the shift; the others are offered the general ones.</div>
-    ${field("jb-price", "Default fixed price", j.price, { cls: "mono", ph: "e.g. 350" })}${field("jb-cur", "Currency", j.currency || "EUR", { cls: "mono", ph: "EUR" })}</div>
+    ${field("jb-price", "Default fixed price", j.price, { cls: "mono", ph: "e.g. 350" })}${field("jb-cur", "Currency", j.currency || "EUR", { type: "currency" })}</div>
     <div class="f wide"><span>Customer prices (override the default; aircraft type optional)</span><div id="jb-prices" class="stack"></div>
       <div><button type="button" class="btn sm" data-jbadd>+ Customer price</button></div></div><div class="err" id="jb-err"></div></div>
     <footer>${j.id ? `<div class="left"><button type="button" class="btn danger" data-jbdel>Remove</button> <button type="button" class="btn" data-jbdup>⧉ Duplicate</button></div>` : ""}<button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></footer></form>`);

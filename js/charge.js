@@ -76,7 +76,7 @@ function chProposals(ym) {
       out.push(Object.assign({}, base, { type: "Flying Spanner", workType: j ? j.name : "Flying Spanner", productId: "", description: `FLYING SPANNER ${mode.toUpperCase()} · ${L[0].flightNo || ""} ${L[0].from || "?"}-${L[0].to || "?"} · ${who}`.slice(0, 300),
         qty: 1, unit: "EA", price: pr ? pr.price : 0, currency: j ? j.currency || "EUR" : base.currency, src: { item: f.id, part: "fs", travel: 1 }, warn: pr && pr.price ? "" : "No Flying Spanner price: add one in Standard jobs" })); }
     for (const k of trFlightCosts(f)) { const part = "fsc:" + k.id; if (done.has(f.id + "|" + part)) continue;
-      out.push(Object.assign({}, base, { type: "Expenses", workType: k.what, productId: "", description: [k.what, k.note, who].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA", price: k.amount, currency: k.currency || base.currency,
+      out.push(Object.assign({}, base, { type: "Expenses", workType: k.what, productId: "", description: [k.what, k.note, k.orig ? k.orig + " converted at the ECB rate" : "", who].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA", price: k.amount, currency: k.currency || base.currency,
         files: (k.files || []).slice(), src: { item: f.id, part, travel: 1 } })); }
   }
   return out;
@@ -139,7 +139,7 @@ ACTIONS["ch-form"] = el => {
     ${field("cl-rot", "Rotation #", l.rotation, { cls: "mono", ph: "AAMMJJ-REG-CODE01" })}${field("cl-type", "Type", l.type, { type: "select", options: Array.from(new Set([...CH_TYPES, l.type].filter(Boolean))).map(t => [t, t]) })}
     <label class="f wide">Work Type (article)<select id="cl-prod"><option value="">${esc(tr("— texte libre —"))}</option>${prods.map(p => `<option value="${p.id}" ${p.id === l.productId ? "selected" : ""}>${esc(p.name)}${p.clientId ? " · " + esc(chCode(client(p.clientId))) : ""} · ${fmtN.format(p.price || 0)} ${esc(p.currency || "EUR")}</option>`).join("")}</select></label>
     ${field("cl-wt", "Work Type (texte)", l.workType, { wide: true })}${field("cl-task", "Task", l.task)}
-    ${field("cl-qty", "Qty", l.qty ?? "", { type: "number", step: "0.01" })}${field("cl-unit", "Unit", l.unit, { ph: "EA, Mhrs…" })}${field("cl-price", "Price", l.price ?? 0, { type: "number", step: "0.01" })}${field("cl-cur", "Devise", l.currency || "EUR", { type: "select", options: [["EUR", "EUR"], ["USD", "USD"], ["ILS", "ILS"]] })}</div>
+    ${field("cl-qty", "Qty", l.qty ?? "", { type: "number", step: "0.01" })}${field("cl-unit", "Unit", l.unit, { ph: "EA, Mhrs…" })}${field("cl-price", "Price", l.price ?? 0, { type: "number", step: "0.01" })}${field("cl-cur", "Devise", l.currency || "EUR", { type: "currency" })}</div>
     ${field("cl-desc", "Description (n° de WO du client…)", l.description, { type: "textarea" })}
     <div class="row-g"><label class="chk"><input type="checkbox" id="cl-rev" ${l.reviewed ? "checked" : ""}> Reviewed</label><label class="chk"><input type="checkbox" id="cl-inv" ${l.invoiced ? "checked" : ""}> Invoiced</label></div>
     ${(l.files || []).length ? `<div class="f wide"><span>Attachments (go with the invoice)</span><div class="row-g wrap">${l.files.map(x => fileThumb(x, "")).join("")}</div></div>` : ""}

@@ -62,7 +62,7 @@ ACTIONS["bill-cfg"] = () => {
     ${field("b-regno", "Company registration no.", b.regNo || "", { cls: "mono", ph: "e.g. kennitala, KBO, Companies House…" })}${field("b-vatno", "VAT no.", b.vatNo || s.vat || "", { cls: "mono" })}
     ${field("b-email", "Billing e-mail", b.email || s.email || "", { type: "email" })}${field("b-phone", "Phone", b.phone || s.phone || "")}
     ${field("b-bank", "Bank", b.bank || "")}${field("b-iban", "IBAN / account no.", b.iban || "", { cls: "mono" })}${field("b-swift", "BIC / SWIFT", b.swift || "", { cls: "mono" })}
-    ${field("b-cur", "Default currency", b.currency || "EUR", { cls: "mono", ph: "EUR, USD, ISK…" })}${field("b-vat", "Default VAT rate (%)", b.vatRate ?? 0, { cls: "mono" })}
+    ${field("b-cur", "Default currency", b.currency || "EUR", { type: "currency" })}${field("b-vat", "Default VAT rate (%)", b.vatRate ?? 0, { cls: "mono" })}
     ${field("b-vatnote", "VAT mention when 0% (e.g. reverse charge, export of services)", b.vatNote || "", { wide: true })}
     ${field("b-terms", "Payment terms (days)", b.terms ?? 30, { type: "number", min: 0 })}${field("b-prefix", "Number prefix", b.prefix ?? "INV-", { cls: "mono" })}
     ${field("b-next", "Next number", invNextSeq(), { type: "number", min: 1 })}
@@ -121,7 +121,7 @@ ACTIONS["inv-open"] = el => {
   const m = modal(`${mHead(`${i.kind === "credit" ? "Credit note" : "Invoice"} ${esc(i.number || "(draft)")}`)}<div class="body stack">
     <div class="row-sb wrap"><div><b>${esc(chCode(client(i.clientId)) || "")}</b> ${esc(c.name || "")}<div class="small muted">${esc(clientAddr(c))}${c.vat ? " · VAT " + esc(c.vat) : ""}</div></div>
       <div><span class="chip ${invOverdue(i) ? "bad" : INV_ST[i.status]?.[1] || ""}">${invOverdue(i) ? "Overdue" : INV_ST[i.status]?.[0]}</span>${i.issued ? `<div class="small muted">Issued by ${esc(i.issued.by)} · ${esc(fmtDT(i.issued.at))}</div>` : ""}${i.paid ? `<div class="small muted">Paid ${esc(fmtDate(i.paid.date || i.paid.at.slice(0, 10)))}${i.paid.ref ? " · " + esc(i.paid.ref) : ""}</div>` : ""}${i.creditOf ? `<div class="small">Cancels ${esc(S.invoices.find(x => x.id === i.creditOf)?.number || "")}</div>` : ""}${i.creditedBy ? `<div class="small">Cancelled by credit note ${esc(S.invoices.find(x => x.id === i.creditedBy)?.number || "")}</div>` : ""}</div></div>
-    ${ed ? `<div class="fields">${field("iv-date", "Invoice date", i.date, { type: "date" })}${field("iv-due", "Due date", i.due, { type: "date" })}${field("iv-cur", "Currency", i.currency, { cls: "mono" })}${field("iv-rate", "VAT rate (%)", i.vatRate, { cls: "mono" })}
+    ${ed ? `<div class="fields">${field("iv-date", "Invoice date", i.date, { type: "date" })}${field("iv-due", "Due date", i.due, { type: "date" })}${field("iv-cur", "Currency", i.currency, { type: "currency" })}${field("iv-rate", "VAT rate (%)", i.vatRate, { cls: "mono" })}
       ${field("iv-vatnote", "VAT mention (when 0%)", i.vatNote || "", { wide: true })}${field("iv-notes", "Note on the invoice (PO number, contract…)", i.notes || "", { wide: true })}</div>`
       : `<div class="small">Date <b>${esc(fmtDate(i.date))}</b> · due <b>${esc(fmtDate(i.due))}</b> · period ${esc(i.month || "")}${i.notes ? ` · ${esc(i.notes)}` : ""}</div>`}
     <div id="iv-lines">${invBlocksHtml(i, ed)}</div>

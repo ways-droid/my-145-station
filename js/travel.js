@@ -13,7 +13,9 @@ const trActive = x => x.status !== "cancel";
 const trFlights = () => S.travel.filter(x => x.kind === "flight");
 const isFS = f => f.role === "fs";
 /* étapes d'un voyage : legs (LGG-MUC-FRA-TLV = 3 vols) ; les anciens vols n'ont qu'une étape, prise dans les champs du vol */
-const trLegs = f => f.legs && f.legs.length ? f.legs : [{ date: f.date || "", from: f.from || "", to: f.to || "", airline: f.airline || "", flightNo: f.flightNo || "", dep: f.dep || "", arr: f.arr || "" }];
+const dutySteps = x => [x.out, ...(x.taxis || []).map(t => Object.assign({ type: "taxi", airline: t.notes || "" }, t)), ...(x.legs || []), x.back].filter(l => l && (l.from || l.to || l.flightNo))
+  .map(l => Object.assign({ date: x.from }, l)).sort((a, b) => (a.date + (a.dep || "")).localeCompare(b.date + (b.dep || "")));
+const trLegs = f => f.kind === "duty" ? (dutySteps(f).length ? dutySteps(f) : [{ date: f.from, from: "", to: f.station || "", flightNo: "" }]) : f.legs && f.legs.length ? f.legs : [{ date: f.date || "", from: f.from || "", to: f.to || "", airline: f.airline || "", flightNo: f.flightNo || "", dep: f.dep || "", arr: f.arr || "" }];
 /* sens du voyage : "in" = vient à la station pour son shift (vert), "out" = quitte la station après le shift (orange).
    Choisi dans la fiche, sinon déduit de la station : arrivée à la station = in, départ de la station = out ;
    pour une correspondance (LHR → SNN), les autres vols du même PNR de la même personne à ±2 jours décident. */
@@ -29,12 +31,18 @@ function trDir(f) {
   return "";
 }
 const trDirChip = f => { const d = trDir(f); return d ? `<span class="chip sm tr-dir-${d}" title="${esc(TR_DIR[d][1])}">${TR_DIR[d][0]}</span>` : ""; };
-const trRoute = f => { const L = trLegs(f); return [L[0].from || "?", ...L.map(l => l.to || "?")].join(" → "); };
+/* étapes d'un trajet porte à porte : vol (défaut), taxi, train, voiture ; seuls les vols sont suivis par FR24 / ADS-B */
+const LEG_T = { flight: ["✈", "Flight"], taxi: ["🚕", "Taxi"], train: ["🚆", "Train"], car: ["🚗", "Car"] };
+const legT = l => LEG_T[l.type] ? l.type : "flight";
+const isAir = l => legT(l) === "flight";
+const trRoute = f => { const L = trLegs(f), ic = L.some(l => !isAir(l)); return [L[0].from || "?", ...L.map(l => (ic ? LEG_T[legT(l)][0] + " " : "") + (l.to || "?"))].join(" → "); };
 const isPos = f => !isFS(f) || (f.alsoPos && f.fsMode !== "covered");
 const FS_MODE = { operated: ["Operated", "Technician on board"], covered: ["Covered", "Technician handles the aircraft on the ground, does not board"] };
 const TR_COST = ["Flight ticket", "Hotel", "Taxi", "Per diem", "Excess baggage", "Meals", "Other"];
-const trFlightCosts = f => [...(+f.cost ? [{ id: "ticket", what: "Flight ticket", note: [f.airline, f.flightNo, (f.from || "?") + "-" + (f.to || "?")].filter(Boolean).join(" "), amount: +f.cost, currency: f.currency || "EUR", files: f.files || [] }] : []),
-  ...(f.costs || []).filter(c => +c.amount).map(c => Object.assign({ currency: f.currency || "EUR" }, c, { amount: +c.amount }))];
+/* frais d'un vol : billet + autres frais ; une dépense dans une autre devise compte pour son montant converti en EUR quand il est connu */
+const inEur = (c, amt, cur, eur) => eur != null && eur !== "" && cur !== "EUR" ? Object.assign(c, { amount: +eur, currency: "EUR", orig: `${amt} ${cur}` }) : Object.assign(c, { amount: +amt, currency: cur });
+const trFlightCosts = f => [...(+f.cost ? [inEur({ id: "ticket", what: "Flight ticket", note: [f.airline, f.flightNo, (f.from || "?") + "-" + (f.to || "?")].filter(Boolean).join(" "), files: f.files || [] }, f.cost, f.currency || "EUR", f.eur)] : []),
+  ...(f.costs || []).filter(c => +c.amount).map(c => inEur(Object.assign({}, c), c.amount, c.currency || f.currency || "EUR", c.eur))];
 /* Flying Spanner d'une date (pour le shift et le roster) ; le shift est celui de l'heure de départ du premier vol, sinon tous les shifts du jour */
 const fsOn = date => trFlights().filter(f => trActive(f) && isFS(f) && f.date === date);
 const fsShiftOf = f => { const l = trLegs(f)[0], st = String(settings().stationCode || "TLV").toUpperCase();
@@ -88,35 +96,42 @@ const trPast = () => UI.filter === "passe";
 /* ---- où est le technicien ? suivi des vols du voyage (FR24 / ADS-B Exchange), étape par étape ---- */
 let TRK = null;   // { at, items: { FLIGHTNO: { live?, last? } }, errors }
 const trNo = n => String(n || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-const trTrips = () => trFlights().filter(f => trActive(f) && !(isFS(f) && f.fsMode === "covered") && trLegs(f).some(l => l.date && Math.abs(daysBetween(l.date, today())) <= 1))
+const trStayOf = (sid, d) => staysOn(d).find(x => x.staffId === sid);
+const trTrips = () => [...trFlights(), ...(typeof dutyDocs === "function" ? dutyDocs() : [])].filter(f => trActive(f) && !(isFS(f) && f.fsMode === "covered") && trLegs(f).some(l => l.date && Math.abs(daysBetween(l.date, today())) <= 1))
   .sort((a, b) => sName(a.staffId).localeCompare(sName(b.staffId)));
+const trNowHM = () => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: (typeof stationTz === "function" && stationTz()) || undefined, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); } catch { return new Date().toTimeString().slice(0, 5); } };
 const hhmm = iso => iso ? String(iso).slice(11, 16) + " UTC" : "";
 function trWhere(f) {
-  const L = trLegs(f), T = (TRK && TRK.items) || {}, st = L.map(l => T[trNo(l.flightNo)] || {});
+  const L = trLegs(f), T = (TRK && TRK.items) || {}, st = L.map(l => isAir(l) ? T[trNo(l.flightNo)] || {} : {});
+  const ho = trStayOf(f.staffId, today()), hoTxt = ho ? ` · hotel ${hotelName(ho.hotelId) || "?"} tonight` : "";
   const okLast = (l, t) => t.last && t.last.landed && (!l.date || t.last.landed.slice(0, 10) >= addDays(l.date, -1));
   const li = st.findIndex(t => t.live && !t.live.ground);
   if (li >= 0) { const l = L[li], v = st[li].live;
     return { ic: "✈", cls: "c-blue", txt: `In the air on ${l.flightNo} ${l.from || v.from || "?"} → ${l.to || v.to || "?"}`, sub: [v.alt ? `FL${Math.round(v.alt / 100)}` : "", v.gspeed ? v.gspeed + " kt" : "", v.eta ? "ETA " + hhmm(v.eta) : "", `leg ${li + 1}/${L.length}`, v.src].filter(Boolean).join(" · ") }; }
   let k = -1; st.forEach((t, i) => { if (okLast(L[i], t) || (t.live && t.live.ground)) k = i; });
   if (k >= 0) { const l = L[k], t = st[k], nx = L[k + 1];
-    return { ic: nx ? "⇄" : "✓", cls: nx ? "c-orange" : "c-teal", txt: nx ? `At ${l.to || "?"}, connecting to ${nx.flightNo || "the next flight"} → ${nx.to || "?"}` : `Arrived at ${l.to || "?"}`,
+    return { ic: nx ? "⇄" : "✓", cls: nx ? "c-orange" : "c-teal", txt: nx ? `At ${l.to || "?"}, then ${isAir(nx) ? nx.flightNo || "the next flight" : LEG_T[legT(nx)][0] + " " + LEG_T[legT(nx)][1]} → ${nx.to || "?"}` : `Arrived at ${l.to || "?"}${hoTxt}`,
       sub: [t.last && t.last.landed ? `${l.flightNo} landed ${hhmm(t.last.landed)}` : `${l.flightNo} on the ground`, nx && nx.dep ? `next dep. ${nx.dep} local` : "", `leg ${k + 1}/${L.length}`].filter(Boolean).join(" · ") }; }
-  /* rien vu : position théorique d'après les dates du voyage */
-  const d = today(), past = L.filter(l => l.date && l.date < d).length;
-  if (past >= L.length) return { ic: "✓", cls: "c-teal", txt: `Should be at ${L[L.length - 1].to || "?"}`, sub: "theoretical: all flights dated before today" };
-  const l = L[past]; return { ic: "○", cls: "", txt: past ? `Should be at ${L[past - 1].to || "?"}` : `At ${l.from || "?"}, before departure`, sub: `next: ${l.flightNo || "flight"} ${l.from || "?"} → ${l.to || "?"} on ${fmtDate(l.date)}${l.dep ? " at " + l.dep + " local" : ""} · theoretical` };
+  /* rien vu : position théorique d'après les dates et heures du trajet (heures locales, comparées à l'heure de la station : approximatif) */
+  const d = today(), now = trNowHM(), stp = x => isAir(x) ? (x.flightNo || "flight") : LEG_T[legT(x)][0] + " " + LEG_T[legT(x)][1] + (x.airline ? " " + x.airline : "");
+  const done = x => x.date && (x.date < d || (x.date === d && x.arr && hmOk(x.arr) && hmNorm(x.arr) <= now && (!x.dep || hmNorm(x.dep) <= hmNorm(x.arr))));
+  const past = L.filter(done).length;
+  if (past >= L.length) return { ic: "✓", cls: "c-teal", txt: `Should be at ${L[L.length - 1].to || "?"}${hoTxt}`, sub: "theoretical: every step of the trip is over" };
+  const l = L[past];
+  if (l.date === d && l.dep && hmOk(l.dep) && hmNorm(l.dep) <= now) return { ic: isAir(l) ? "✈" : LEG_T[legT(l)][0], cls: "c-blue", txt: `On the way: ${stp(l)} ${l.from || "?"} → ${l.to || "?"}`, sub: `dep. ${l.dep}${l.arr ? ", arr. " + l.arr : ""} local · step ${past + 1}/${L.length} · theoretical` };
+  return { ic: "○", cls: "", txt: past ? `Should be at ${L[past - 1].to || "?"}` : `At ${l.from || "?"}, before departure`, sub: `next: ${stp(l)} ${l.from || "?"} → ${l.to || "?"} on ${fmtDate(l.date)}${l.dep ? " at " + l.dep + " local" : ""} · theoretical` };
 }
 function trTrackPanel() {
   const ts = trTrips(); if (!ts.length) return "";
   const can = SERVER && typeof FR24 !== "undefined" && FR24 && FR24.configured;
   return `<div class="panel"><div class="row-sb pad wrap"><h3 class="np">Travelling now</h3><div class="row-g small muted">${TRK ? `Positions ${esc(fmtDT(TRK.at))}` : can ? "" : "Positions from the flight dates (add a Flightradar24 or ADS-B Exchange key in Settings for live tracking)"}
     ${can ? `<button class="btn sm" data-a="tr-track">↻ Refresh positions</button>` : ""}</div></div>
-    <div class="tablewrap"><table><tbody>${ts.map(f => { const w = trWhere(f); return `<tr class="click" data-a="tr-form" data-id="${f.id}"><td><b>${esc(sName(f.staffId))}</b><div class="small muted mono">${esc(trRoute(f))}</div></td>
-      <td><span class="chip sm ${w.cls}">${w.ic}</span> ${esc(w.txt)}<div class="small muted">${esc(w.sub)}</div></td><td>${trRoleChip(f)}</td></tr>`; }).join("")}</tbody></table></div>
+    <div class="tablewrap"><table><tbody>${ts.map(f => { const w = trWhere(f); return `<tr class="click" data-a="${f.kind === "duty" ? "duty-open" : "tr-form"}" data-id="${f.id}"><td><b>${esc(sName(f.staffId))}</b><div class="small muted mono">${esc(trRoute(f))}</div></td>
+      <td><span class="chip sm ${w.cls}">${w.ic}</span> ${esc(w.txt)}<div class="small muted">${esc(w.sub)}</div></td><td>${f.kind === "duty" ? `<span class="dchip d-${f.duty}">${DUTY[f.duty]?.ic || ""} ${esc(DUTY[f.duty]?.l || "Duty")}</span>` : trRoleChip(f)}</td></tr>`; }).join("")}</tbody></table></div>
     ${TRK && TRK.errors && TRK.errors.length ? `<div class="pad small txt-warn">${esc(TRK.errors[0])}</div>` : ""}</div>`;
 }
 async function trTrackRun(quiet) {
-  const nos = [...new Set(trTrips().flatMap(f => trLegs(f).map(l => trNo(l.flightNo))).filter(Boolean))]; if (!nos.length || !SERVER || !API) return;
+  const nos = [...new Set(trTrips().flatMap(f => trLegs(f).filter(isAir).map(l => trNo(l.flightNo))).filter(Boolean))]; if (!nos.length || !SERVER || !API) return;
   try { const r = await API.call("POST", "fr24/flights", { flights: nos }); TRK = { at: r.at || new Date().toISOString(), items: r.items || {}, errors: r.errors || [] }; if (!quiet) toast("Positions updated"); }
   catch (e) { if (!quiet) toast(e.message || "Tracking unavailable for now."); return; }
   if (route() === "voyages") render(true);
@@ -134,7 +149,7 @@ function trFlightList() {
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Person</th><th>Section</th><th>Customer · aircraft</th><th>Route</th><th>Flight</th><th>Times</th><th>PNR</th><th class="r">📎</th><th></th></tr></thead><tbody>${rows.map(f => { const nf = (f.files || []).length + (f.costs || []).reduce((a, c) => a + (c.files || []).length, 0);
       return `<tr class="click ${trActive(f) ? "" : "muted"} ${trDir(f) ? "tr-row-" + trDir(f) : ""}" data-a="tr-form" data-id="${f.id}">
       <td class="num">${fmtDate(f.date)}</td><td><b>${esc(sName(f.staffId))}</b>${demoTag(f)}</td><td>${trDirChip(f)} ${trRoleChip(f)}</td><td class="small">${isFS(f) ? `<b>${esc(chCode(client(f.clientId)) || "—")}</b> <span class="mono">${esc(f.reg || "")}</span>` : ""}</td>
-      <td class="mono">${esc(trRoute(f))}</td><td class="mono small">${trLegs(f).map(l => esc(l.flightNo || "—")).join("<br>")}</td>
+      <td class="mono">${esc(trRoute(f))}</td><td class="mono small">${trLegs(f).map(l => isAir(l) ? esc(l.flightNo || "—") : LEG_T[legT(l)][0] + " " + esc(LEG_T[legT(l)][1])).join("<br>")}</td>
       <td class="mono small">${trLegs(f).map(l => esc([l.dep, l.arr].filter(Boolean).join(" → ") || "—")).join("<br>")}</td><td class="mono small">${esc(f.pnr || "—")}</td><td class="r small">${nf || ""}</td><td>${trActive(f) ? "" : `<span class="chip">Cancelled</span>`}</td></tr>`; }).join("")}</tbody></table>
       ${rows.length ? "" : `<div class="empty">${past ? "No past flight." : "No upcoming flight."}</div>`}</div></div></div>`;
 }
@@ -187,12 +202,14 @@ ACTIONS["tr-form"] = el => {
         <div class="wide"><div class="seg" role="group" aria-label="Operated or Covered">${Object.entries(FS_MODE).map(([k, [l, d]]) => `<button type="button" data-trmode="${k}" class="${mode === k ? "on" : ""}" title="${esc(d)}">${l}</button>`).join("")}</div>
           <div class="hint" id="tr-mode-h">${esc(FS_MODE[mode][1])}. Always the aircraft's departing flight (not the arrival).</div></div>
         <label class="chk wide" id="tr-alsopos-l"><input type="checkbox" id="tr-alsopos" ${x.alsoPos ? "checked" : ""}> This flight also serves as duty positioning for the technician</label></div></div>
-      <div class="f wide" style="grid-column:1/-1"><span>Flights of the trip, one line per leg (e.g. LGG → MUC → FRA → TLV = 3 legs). Times are local.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th>Date</th><th>From</th><th>To</th><th>Airline</th><th>Flight No.</th><th>Dep.</th><th>Arr.</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
-        ${ro ? "" : `<div><button type="button" class="btn sm" data-trladd>+ Connection (next leg)</button></div>`}</div>
+      <div class="f wide" style="grid-column:1/-1"><span>Door-to-door trip, one line per step: taxi, flights, train… (e.g. 🚕 home → BRU, ✈ BRU → MUC, ✈ MUC → BOM). Times are local. The hotel is booked in the Hotel tab.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th></th><th>Date</th><th>From</th><th>To</th><th>Airline / company</th><th>Flight No.</th><th>Dep.</th><th>Arr.</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
+        ${ro ? "" : `<div><button type="button" class="btn sm" data-trladd>+ Connection (next leg)</button> <button type="button" class="btn sm" data-trladd="taxi">+ 🚕 Taxi</button></div>`}</div>
       ${field("tr-pnr", "PNR / réservation", x.pnr, { cls: "mono" })}${field("tr-dir", "Direction", x.dir || "", { type: "select", options: [["", "Automatic (from the station and the PNR)"], ["in", "Coming to the station (green)"], ["out", "Leaving the station (orange)"], ["none", "Neither"]] })}`
       : `${field("tr-hotel", "Hôtel", x.hotelId, { type: "select", required: true, options: [["", hs.length ? "Choisir…" : "Ajoutez d'abord un hôtel (onglet Hôtels)"], ...hs.map(h => [h.id, h.name])] })}${field("tr-in", "Arrivée (check-in)", x.checkIn, { type: "date", required: true })}${field("tr-out", "Départ (check-out)", x.checkOut, { type: "date", required: true })}
       ${field("tr-room", "Chambre", x.room, { cls: "mono" })}${field("tr-conf", "N° de confirmation", x.conf, { cls: "mono" })}`}
-    ${isOffice() ? `${field("tr-cost", f ? "Ticket cost" : "Coût", x.cost, { type: "number", step: "0.01" })}${field("tr-cur", "Devise", x.currency || "EUR", { type: "select", options: ["EUR", "USD", "ILS"].map(c => [c, c]) })}` : ""}</div>
+    ${isOffice() ? `${field("tr-cost", f ? "Ticket cost" : "Coût", x.cost, { type: "number", step: "0.01" })}${field("tr-cur", "Devise", x.currency || "EUR", { type: "currency" })}
+      ${f ? `<div class="row-g wrap" id="tr-tconv" style="grid-column:1/-1" ${(x.currency || "EUR") === "EUR" ? "hidden" : ""}><label class="small">Ticket purchase date <input type="date" id="tr-pdate" value="${esc(x.pdate || x.date || "")}"></label>
+        <label class="small">Ticket in EUR <input id="tr-eur" class="mono" value="${esc(x.eur ?? "")}" inputmode="decimal" style="width:100px"></label><span class="small muted" id="tr-eur-h">${x.eur != null && x.eurBy !== "manual" ? `Suggested conversion${x.rate ? ` (1 ${esc(x.currency)} = ${x.rate} EUR, ECB ${esc(x.rateDate || "")})` : ""}` : x.eurBy === "manual" ? "Set by hand" : ""}</span></div>` : ""}` : ""}</div>
     ${field("tr-notes", "Notes", x.notes, { type: "textarea", wide: true })}
     ${f ? `<div class="f wide"><span>Ticket and other attachments</span><div id="tr-files" class="row-g wrap"></div></div>
       ${isOffice() ? `<div class="f wide"><span id="tr-costs-h"></span><div id="tr-costs" class="stack"></div><div><button type="button" class="btn sm" data-trcadd>+ Cost</button></div></div>` : ""}<input type="file" id="tr-up" multiple hidden>` : ""}</fieldset>${f && x.staffId && typeof travelRosterNote === "function" ? travelRosterNote(x) : ""}<div class="err" id="tr-err"></div></div>
@@ -205,28 +222,47 @@ ACTIONS["tr-form"] = el => {
     m.querySelector("#tr-costs-h").textContent = role === "fs" ? "Flying Spanner costs (rebilled to the customer, with their attachments)" : "Other costs (hotel, taxi, per diem…)";
     b.innerHTML = costs.map((c, i) => `<div class="row-g wrap tr-cost" data-ci="${i}"><select data-ck="what">${TR_COST.map(w => `<option ${w === c.what ? "selected" : ""}>${w}</option>`).join("")}</select>
       <input data-ck="note" value="${esc(c.note || "")}" placeholder="Detail" style="flex:1;min-width:140px"><input data-ck="amount" class="mono" value="${esc(c.amount ?? "")}" placeholder="Amount" inputmode="decimal" style="width:100px">
-      <select data-ck="currency">${["EUR", "USD", "ILS"].map(k => `<option ${k === (c.currency || val("tr-cur") || "EUR") ? "selected" : ""}>${k}</option>`).join("")}</select>
+      ${curInput('data-ck="currency" style="width:90px"', c.currency || val("tr-cur") || "EUR")}
+      <span class="tr-conv row-g" ${(c.currency || "EUR") === "EUR" ? "hidden" : ""}><label class="small">Purchase date <input type="date" data-ck="date" value="${esc(c.date || x.date || "")}" style="width:140px"></label>
+        <label class="small">EUR <input data-ck="eur" class="mono" value="${esc(c.eur ?? "")}" inputmode="decimal" style="width:90px"></label><span class="small muted tr-conv-h">${c.eur && c.eurBy !== "manual" ? `Suggested conversion${c.rate ? ` (1 ${esc(c.currency)} = ${c.rate} EUR, ECB ${esc(c.rateDate || "")})` : ""}` : c.eurBy === "manual" ? "Set by hand" : ""}</span></span>
       ${c.files.map((y, j) => fileThumb(y, ro ? "" : `data-tcfdel="${j}"`)).join("")}${canUp ? `<button type="button" class="btn sm" data-tcfadd="${i}" title="Attach the receipt">📎</button>` : ""}<button type="button" class="x" data-tcdel="${i}" aria-label="Remove">×</button></div>`).join(""); };
+  /* frais dans une autre devise que l'euro : date d'achat, conversion suggérée au taux BCE de ce jour, modifiable à la main */
+  const convRow = async i => { const c = costs[i], r = m.querySelector(`[data-ci="${i}"]`); if (!c || !r) return; const cur = curFind(c.currency) || "EUR", box = r.querySelector(".tr-conv"); box.hidden = cur === "EUR";
+    if (cur === "EUR" || c.eurBy === "manual") return; const amt = +String(c.amount || "").replace(",", "."); if (!amt) return;
+    const fx = await fxRate(cur, c.date || x.date); const h = r.querySelector(".tr-conv-h");
+    if (!fx) { h.textContent = "No reference rate found: enter the EUR amount by hand"; return; }
+    c.eur = Math.round(amt * fx.rate * 100) / 100; c.rate = Math.round(fx.rate * 1e6) / 1e6; c.rateDate = fx.date; c.eurBy = "auto"; r.querySelector('[data-ck="eur"]').value = c.eur; h.textContent = `Suggested conversion (1 ${cur} = ${c.rate} EUR, ECB ${fx.date})`; };
+  const tk = { eurBy: x.eurBy || "", rate: x.rate, rateDate: x.rateDate };
+  const convTicket = async () => { const box = m.querySelector("#tr-tconv"); if (!box) return; const cur = curFind(val("tr-cur")) || "EUR"; box.hidden = cur === "EUR";
+    if (cur === "EUR" || tk.eurBy === "manual") return; const amt = +String(val("tr-cost") || "").replace(",", "."); if (!amt) return;
+    const fx = await fxRate(cur, val("tr-pdate") || val("tr-date")); const h = m.querySelector("#tr-eur-h");
+    if (!fx) { h.textContent = "No reference rate found: enter the EUR amount by hand"; return; }
+    Object.assign(tk, { eurBy: "auto", rate: Math.round(fx.rate * 1e6) / 1e6, rateDate: fx.date }); m.querySelector("#tr-eur").value = Math.round(amt * fx.rate * 100) / 100; h.textContent = `Suggested conversion (1 ${cur} = ${tk.rate} EUR, ECB ${fx.date})`; };
+  if (f && !ro && isOffice()) { ["tr-cost", "tr-cur", "tr-pdate"].forEach(i => m.querySelector("#" + i)?.addEventListener("change", convTicket));
+    m.querySelector("#tr-eur")?.addEventListener("input", e => { tk.eurBy = e.target.value.trim() ? "manual" : ""; m.querySelector("#tr-eur-h").textContent = tk.eurBy ? "Set by hand" : ""; }); }
   const drawRole = () => { if (!f) return; m.querySelector("#tr-fs").hidden = role !== "fs"; m.querySelectorAll("[data-trrole]").forEach(b => b.classList.toggle("on", b.dataset.trrole === role));
     m.querySelectorAll("[data-trmode]").forEach(b => b.classList.toggle("on", b.dataset.trmode === mode)); m.querySelector("#tr-mode-h").textContent = FS_MODE[mode][1] + ". Always the aircraft's departing flight (not the arrival).";
     const ap = m.querySelector("#tr-alsopos"); ap.disabled = ro || mode === "covered"; if (mode === "covered") ap.checked = false; m.querySelector("#tr-alsopos-l").style.opacity = mode === "covered" ? .5 : "";
     m.querySelector("header h2").textContent = (x.id ? (role === "fs" ? "Flying Spanner flight" : "Duty Positioning flight") : (role === "fs" ? "New Flying Spanner flight" : "New Duty Positioning flight")); drawCosts(); };
   const drawLegs = () => { const b = m.querySelector("#tr-legs"); if (!b) return; const inp = (i, k, v, a = "") => `<input data-lk="${k}" value="${esc(v || "")}" ${a} ${ro ? "disabled" : ""}>`;
-    b.innerHTML = legs.map((l, i) => `<tr data-li="${i}"><td>${inp(i, "date", l.date, 'type="date" style="width:140px"')}</td><td>${inp(i, "from", l.from, 'class="mono" placeholder="LGG" style="width:60px"')}</td><td>${inp(i, "to", l.to, 'class="mono" placeholder="MUC" style="width:60px"')}</td>
-      <td>${inp(i, "airline", l.airline, 'style="width:110px"')}</td><td>${inp(i, "flightNo", l.flightNo, 'class="mono" placeholder="LH2001" style="width:90px"')}</td><td>${inp(i, "dep", l.dep, 'class="mono" placeholder="06:00" style="width:64px"')}</td><td>${inp(i, "arr", l.arr, 'class="mono" placeholder="08:10" style="width:64px"')}</td>
+    b.innerHTML = legs.map((l, i) => `<tr data-li="${i}"><td><select data-lk="type" ${ro ? "disabled" : ""} aria-label="Kind">${Object.entries(LEG_T).map(([k, [ic, n]]) => `<option value="${k}" ${legT(l) === k ? "selected" : ""}>${ic} ${n}</option>`).join("")}</select></td><td>${inp(i, "date", l.date, 'type="date" style="width:140px"')}</td><td>${inp(i, "from", l.from, `class="${isAir(l) ? "mono" : ""}" placeholder="${isAir(l) ? "LGG" : "Home"}" style="width:${isAir(l) ? 60 : 110}px"`)}</td><td>${inp(i, "to", l.to, `class="${isAir(l) ? "mono" : ""}" placeholder="${isAir(l) ? "MUC" : "BRU"}" style="width:${isAir(l) ? 60 : 110}px"`)}</td>
+      <td>${inp(i, "airline", l.airline, 'style="width:110px"')}</td><td>${isAir(l) ? inp(i, "flightNo", l.flightNo, 'class="mono" placeholder="LH2001" style="width:90px"') : ""}</td><td>${inp(i, "dep", l.dep, 'class="mono" placeholder="06:00" style="width:64px"')}</td><td>${inp(i, "arr", l.arr, 'class="mono" placeholder="08:10" style="width:64px"')}</td>
       <td>${!ro && legs.length > 1 ? `<button type="button" class="x" data-trldel="${i}" aria-label="Remove leg">×</button>` : ""}</td></tr>`).join(""); };
   if (f) { drawLegs(); drawFiles(); drawRole();
     const lb = m.querySelector("#tr-legs"), lupd = e => { const r = e.target.closest("[data-li]"); if (r && e.target.dataset.lk) legs[+r.dataset.li][e.target.dataset.lk] = e.target.value; };
-    lb.addEventListener("input", lupd); lb.addEventListener("change", lupd); }
+    lb.addEventListener("input", lupd); lb.addEventListener("change", e => { lupd(e); if (e.target.dataset.lk === "type") drawLegs(); }); }
   if (ro) return;
   if (f) {
     const addFiles = async (to, fs) => { const add = await uploadFiles(fs); if (!add.length) return; if (to >= 0 && costs[to]) { costs[to].files.push(...add); drawCosts(); } else { files.push(...add); drawFiles(); } toast("File added"); };
     m.querySelector("#tr-up").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(upTo, fs); });
     const cb = m.querySelector("#tr-costs");
-    if (cb) { const upd = e => { const r = e.target.closest("[data-ci]"); if (r && e.target.dataset.ck) costs[+r.dataset.ci][e.target.dataset.ck] = e.target.value; }; cb.addEventListener("input", upd); cb.addEventListener("change", upd); }
+    if (cb) { const upd = e => { const r = e.target.closest("[data-ci]"), k = e.target.dataset.ck; if (!r || !k) return; const i = +r.dataset.ci; costs[i][k] = e.target.value;
+        if (k === "eur") { costs[i].eurBy = e.target.value.trim() ? "manual" : ""; r.querySelector(".tr-conv-h").textContent = costs[i].eurBy ? "Set by hand" : ""; }
+        if (e.type === "change" && ["currency", "amount", "date"].includes(k)) convRow(i); };
+      cb.addEventListener("input", upd); cb.addEventListener("change", upd); }
     m.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const r = b.closest("[data-ci]");
       if (b.dataset.trrole) { role = b.dataset.trrole; drawRole(); }
-      else if (b.hasAttribute("data-trladd")) { const p = legs[legs.length - 1] || {}; legs.push({ date: p.date || "", from: p.to || "", to: "", airline: p.airline || "", flightNo: "", dep: "", arr: "" }); drawLegs(); }
+      else if (b.hasAttribute("data-trladd")) { const p = legs[legs.length - 1] || {}, tx = b.dataset.trladd === "taxi"; legs.push(Object.assign(tx ? { type: "taxi" } : {}, { date: p.date || "", from: p.to || "", to: "", airline: tx ? "" : p.airline || "", flightNo: "", dep: "", arr: "" })); drawLegs(); }
       else if (b.dataset.trldel != null) { legs.splice(+b.dataset.trldel, 1); drawLegs(); }
       else if (b.dataset.trmode) { mode = b.dataset.trmode; drawRole(); }
       else if (b.hasAttribute("data-trfadd")) { upTo = -1; m.querySelector("#tr-up").click(); }
@@ -245,13 +281,17 @@ ACTIONS["tr-form"] = el => {
     const d = Object.assign(strip(x), { staffId: val("tr-staff"), notes: val("tr-notes"), cost: +val("tr-cost") || 0, currency: val("tr-cur") || "EUR" });
     if (f) { const num = v => +String(v || "").replace(",", ".") || 0;
       if (role === "fs" && !val("tr-client")) { m.querySelector("#tr-err").textContent = "Choose the customer this Flying Spanner flight is operated for."; return; }
-      const L = legs.map(l => ({ date: l.date || "", from: String(l.from || "").toUpperCase().trim(), to: String(l.to || "").toUpperCase().trim(), airline: String(l.airline || "").trim(), flightNo: String(l.flightNo || "").toUpperCase().replace(/\s+/g, ""), dep: String(l.dep || "").trim(), arr: String(l.arr || "").trim() }))
+      const L = legs.map(l => { const a = isAir(l), up = v => a ? String(v || "").toUpperCase().trim() : String(v || "").trim();
+        return Object.assign(a ? {} : { type: legT(l) }, { date: l.date || "", from: up(l.from), to: up(l.to), airline: String(l.airline || "").trim(), flightNo: a ? String(l.flightNo || "").toUpperCase().replace(/\s+/g, "") : "", dep: String(l.dep || "").trim(), arr: String(l.arr || "").trim() }); })
         .filter(l => l.from || l.to || l.flightNo);
       if (!L.length || !L[0].date) { m.querySelector("#tr-err").textContent = "Fill in at least the date and route of the first flight."; return; }
       L.forEach((l, i) => { if (!l.date) l.date = L[i - 1].date; });
       const a = L[0], z = L[L.length - 1];
       Object.assign(d, { legs: L, date: a.date, from: a.from, to: z.to, airline: [...new Set(L.map(l => l.airline).filter(Boolean))].join(" / "), flightNo: L.map(l => l.flightNo).filter(Boolean).join(" / "), dep: a.dep, arr: z.arr, arrDate: z.date, pnr: val("tr-pnr").toUpperCase(), dir: val("tr-dir"),
-        role, files, costs: costs.filter(c => num(c.amount) || c.files.length).map(c => Object.assign(c, { amount: num(c.amount) })) });
+        role, files, ...(isOffice() ? (() => { const cur = curFind(val("tr-cur")) || "EUR";
+          return cur === "EUR" || !+d.cost ? { eur: null, rate: null, rateDate: null, eurBy: null, pdate: null } : { eur: val("tr-eur") === "" ? null : num(val("tr-eur")), rate: tk.rate ?? null, rateDate: tk.rateDate ?? null, eurBy: tk.eurBy || null, pdate: val("tr-pdate") || null }; })() : {}),
+        costs: costs.filter(c => num(c.amount) || c.files.length).map(c => { const cur = curFind(c.currency) || "EUR", o = Object.assign(c, { amount: num(c.amount), currency: cur });
+          if (cur === "EUR") { delete o.eur; delete o.rate; delete o.rateDate; delete o.eurBy; } else o.eur = String(o.eur ?? "").trim() === "" ? null : num(o.eur); return o; }) });
       if (role === "fs") Object.assign(d, { clientId: val("tr-client"), reg: val("tr-reg").toUpperCase().replace(/\s+/g, ""), fsMode: mode, alsoPos: mode !== "covered" && m.querySelector("#tr-alsopos").checked });
       else { delete d.clientId; delete d.reg; delete d.fsMode; delete d.alsoPos; } }
     else { if (val("tr-out") <= val("tr-in")) { m.querySelector("#tr-err").textContent = tr("Le départ doit être après l'arrivée."); return; } Object.assign(d, { hotelId: val("tr-hotel"), checkIn: val("tr-in"), checkOut: val("tr-out"), room: val("tr-room"), conf: val("tr-conf") }); }
@@ -264,8 +304,8 @@ ACTIONS["hotel-form"] = el => {
   const h = (S.hotels || []).find(x => x.id === el.dataset.id) || { currency: "USD" };
   const ro = readOnly || !isOffice();
   const m = modal(`${mHead(h.id ? esc(h.name) : "Nouvel hôtel")}<form><div class="body"><fieldset ${ro ? "disabled" : ""} class="plain"><div class="fields">
-    ${field("ho-name", "Nom", h.name, { required: true, wide: true })}${field("ho-addr", "Adresse", h.address, { wide: true })}${field("ho-contact", "Contact", h.contact)}${field("ho-phone", "Téléphone", h.phone)}${field("ho-email", "E-mail", h.email, { type: "email" })}
-    ${field("ho-rate", "Tarif par nuit", h.rate, { type: "number", step: "0.01" })}${field("ho-cur", "Devise", h.currency, { type: "select", options: ["EUR", "USD", "ILS"].map(c => [c, c]) })}</div>
+    ${field("ho-name", "Nom", h.name, { required: true, wide: true })}${field("ho-addr", "Adresse", h.address, { wide: true })}${field("ho-contact", "Contact person", h.contact)}${field("ho-phone", "Téléphone", h.phone)}${field("ho-email", "E-mail", h.email, { type: "email" })}
+    ${field("ho-rate", "Tarif par nuit", h.rate, { type: "number", step: "0.01" })}${field("ho-cur", "Devise", h.currency || "EUR", { type: "currency" })}</div>
     ${field("ho-notes", "Notes (contrat, petit-déjeuner, navette…)", h.notes, { type: "textarea", wide: true })}</fieldset></div>
     <footer>${h.id && !ro ? `<div class="left"><button type="button" class="btn danger" data-a="hotel-del" data-id="${h.id}">Supprimer</button></div>` : ""}<button type="button" class="btn" data-close>${ro ? "Fermer" : "Annuler"}</button>${ro ? "" : `<button class="btn primary">Enregistrer</button>`}</footer></form>`);
   if (ro) return;
