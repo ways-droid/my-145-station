@@ -521,11 +521,16 @@ const TAB_IC = {
   note: '<path d="M5 3h14v12l-6 6H5z"/><path d="M13 21v-6h6M8 8h8M8 12h5"/>',
   euro: '<path d="M18 6a7 7 0 1 0 0 12M4 10h10M4 14h10"/>',
   tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+  plane: '<path d="M10.5 3.5a1.5 1.5 0 0 1 3 0V9l7.5 4.5v2L13.5 13v4.5l2.5 2V21L12 20l-4 1v-1.5l2.5-2V13L3 15.5v-2L10.5 9z"/>',
+  bed: '<path d="M3 6v13M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="11" r="2"/>',
+  hotel: '<path d="M4 21V4h11v17M15 9h5v12M2 21h20"/><path d="M7 7.5h1.5M10.5 7.5H12M7 11h1.5M10.5 11H12M7 14.5h1.5M10.5 14.5H12M17.5 12.5v.01M17.5 16v.01"/><path d="M8.5 21v-3h3v3"/>',
+  badge: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M10 3v3h4V3"/><circle cx="12" cy="11" r="2.5"/><path d="M8 18c0-2 2-3 4-3s4 1 4 3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const TAB_ICON = { mois: "chart", jour: "people", codes: "tag", equipe: "people", matrice: "check", vehicules: "car", taches: "check", pannes: "alert", documents: "doc", pneus: "tire", amendes: "ticket",
   entretiens: "tools", stats: "chart", stock: "box", bouteilles: "bottle", clients: "people", livraisons: "truck", config: "cog", atelier: "flask", outils: "tools", labos: "flask", echeances: "bell",
-  mouv: "bank", coda: "file", rclients: "people", ramendes: "ticket", vehicles: "car", tools: "tools", products: "tag", centres: "chart", anparam: "cog", notes: "note", gaz: "bottle", frais: "euro", etalonnage: "flask", articles: "tag", cours: "truck", fini: "check", vols: "truck", sejours: "people", organiser: "bell", hotels: "people", sortis: "tools", etal: "flask" };
-const tabIcon = (route, k) => { const n = TAB_ICON[k] || (route === "admin" && k === "documents" ? "folder" : null); return n && TAB_IC[n] ? `<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true">${TAB_IC[n]}</svg>` : ""; };
+  mouv: "bank", coda: "file", rclients: "people", ramendes: "ticket", vehicles: "car", tools: "tools", products: "tag", centres: "chart", anparam: "cog", notes: "note", gaz: "bottle", frais: "euro", etalonnage: "flask", articles: "tag", cours: "clock", fini: "check", vols: "plane", sejours: "bed", duties: "badge", organiser: "bell", hotels: "hotel", costs: "euro", sortis: "tools", etal: "flask" };
+const tabIcon = (route, k) => { const n = (route === "pieces" && k === "cours" ? "truck" : null) || TAB_ICON[k] || (route === "admin" && k === "documents" ? "folder" : null); return n && TAB_IC[n] ? `<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true">${TAB_IC[n]}</svg>` : ""; };
 function tabs(routeKey, list) {
   const cur = UI.tab[routeKey] || list[0][0];
   return `<div class="tabs" role="tablist">${list.map(([k, l, n, alert]) => `<button role="tab" aria-selected="${cur === k}" data-tab="${routeKey}:${k}" class="${cur === k ? "on" : ""}${alert ? " has-alert" : ""}">${tabIcon(routeKey, k)}<span>${l}</span>${n ? `<span class="cnt${alert ? " alert" : ""}">${n}</span>` : alert ? ADOT : ""}</button>`).join("")}</div>`;
