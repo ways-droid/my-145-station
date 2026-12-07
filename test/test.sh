@@ -248,7 +248,7 @@ no "terrain : changements sans le vol d'un collègue" "$(curl -s -H "$HT" "$U/ch
 ok "terrain : vol d'un collègue introuvable" "$(curl -s -H "$HT" $U/docs/travel/f2)" 'introuvable'
 ok "terrain : ne réserve pas" "$(curl -s -H "$HT" -X PATCH -d '{"pnr":"X"}' $U/docs/travel/f1)" 'rôle'
 ok "terrain : hôtels visibles" "$(curl -s -H "$HT" $U/docs/hotels)" 'Hôtel Test TLV'
-ok "historique : vol nommé" "$(curl -s -H "$A" "$U/log?coll=travel")" 'Vol 2026-12-01 BRU→TLV Marc Terrain'
+ok "historique : vol nommé" "$(curl -s -H "$A" "$U/log?coll=travel")" 'Flight 2026-12-01 BRU→TLV Marc Terrain'
 echo "> avions"
 ok "bureau : avion" "$(curl -s -H "$B" -X PUT -d '{"reg":"4X-EKA","acType":"B777","licences":["E","I"],"active":true}' $U/docs/aircraft/ac1)" '"ok":true'
 ok "terrain : avions visibles" "$(curl -s -H "$HT" $U/docs/aircraft)" '4X-EKA'
@@ -597,7 +597,10 @@ R=$(curl -s -H "$B" -X POST -d '{"text":"Joins fichier note='$NAX' file='$FID'"}
 # Parts Transfers : Huginn joint une photo (WhatsApp) au transfert ; avion reconnu par le vol du shift
 curl -s -H "$A" -X PUT -d '{"ho":"2026-12-09-day","kind":"visit","reg":"9H-CAZ","flight":"5C770","notes":"DEP 5C773 to HAJ"}' $U/docs/shiftItems/vcaz >/dev/null
 curl -s -H "$A" -X PUT -d '{"dir":"out","kind":"station","status":"prep","pn":"PN-1","flight":"5C773","fltDate":"2026-12-09","files":[]}' $U/docs/partMoves/pmx >/dev/null
-R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID'"}' $U/assistant/say); ok "Huginn joint une photo au transfert" "$R" 'Joint : .*ok'
+R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID'"}' $U/assistant/say)
+R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
+R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 
+ok "vol Flying Spanner : GENDEC joint" "$R" '"files":.."id":"'$FID'"'
 ok "photo dans le transfert" "$(curl -s -H "$A" $U/docs/partMoves/pmx)" "\"id\":\"$FID\""
 ok "transfert : avion reconnu par le vol" "$(curl -s -H "$B" -X POST -d '{"text":"Pièce à bord de CAZ"}' $U/assistant/say)" 'aircraftFromShift.....9H-CAZ'
 ok "transfert : photo visible pour Huginn (fileId)" "$(tail -1 $T/ai.log)" "$FID"
@@ -615,7 +618,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":31'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":32'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'

@@ -35,7 +35,7 @@ const AI_LABELS = [
     'roster' => "roster de la station, un document par personne et par mois (id <staffId>_<AAAA-MM>, staffId, month, days {jour du mois: {c = code, start, end, note}}). Codes : D jour 08-20, N nuit 20-08, D/N jour ou nuit à affecter, C horaire libre (start-end), T jour de voyage, TLV à la station sans shift, OJT/TRNG formation, OFF repos, code de 3 lettres d'une autre station = détaché / flight mech ; duty = cadre fm (flight mech, noir) ou out (outstation, bleu) ; fiches des déplacements dans travel (kind duty : legs, hotels, taxis, out/back)",
     'handovers' => 'fiches de shift (id <date>-<clé du shift, ex. day|evening|night selon le découpage> : foreman, extra, checks Station Control, out/in = remise et reprise du shift)',
     'shiftItems' => 'lignes des shifts (ho = id du shift ; kind visit = avion : reg, acType, arr, dep UTC, crs, mech = staffIds, tasks = Tech Log [{text défaut/tâche, action, logPage, wo, techs [{id, h}], job (id of a Standard job de settings.company.jobTypes: Daily, Transit…, hours and price are fixed there, NEVER put h or mhrs on it), mhrs} ; sp = tâche spéciale non maintenance (ex. COMAT offload) : text + spDone ; chaque tâche que tu écris est marquée « encodée par Huginn – à vérifier » : une personne doit la valider avant la remise du shift, tu ne peux pas la valider toi-même], planned, done, mhrs = textes recalculés depuis tasks, atl = LogBook n° arrivée, open ; kind todo = travail non terminé ; kind equip = matériel : user, item, qty)',
-    'travel' => 'voyages du personnel (kind flight|hotel, staffId, status booked|cancel ; vol : date, from, to, airline, flightNo, dep, arr, pnr ; hôtel : hotelId, checkIn, checkOut, room, conf ; cost, currency)',
+    'travel' => 'voyages du personnel (kind flight|hotel|duty, staffId, status booked|cancel ; vol : role pos (Duty Positioning) | fs (Flying Spanner : clientId, reg, fsMode operated|covered, alsoPos), legs [{date, from, to, airline, flightNo, dep, arr}], date, from, to, flightNo, pnr, dir in|out, files, costs [{what, note, amount, currency, files}] ; hôtel : hotelId, checkIn, checkOut, room, conf ; cost, currency). Vols : écris-les avec save_flight',
     'aircraft' => 'avions servis par la station (reg = immatriculation, clientId = compagnie, acType, variant = modèle, engines = moteur, modeS = code Mode S hex (choisis dans actypes), licRule = conditions pour signer, arbre {op: "and"|"or", items: [code | sous-arbre]} avec les codes des catégories de settings.condCats (par défaut E, I, F sur le Type Rating ; B1, B2, A, C sur la licence), licences = codes « Type Rating » de licRule, amosRef, active, notes) — la maintenance et la navigabilité restent dans AMOS',
     'actypes' => "types d'appareils, base en arbre (maker = fabricant, code ex. B747, name, models [{name ex. -400, engines [..]}])",
     'hotels' => 'hôtels du personnel (name, address, contact, phone, email, rate, currency)',
@@ -221,6 +221,18 @@ function ai_tools($role) {
           'required' => ['vehicleId', 'fileId', 'docType']]],
         ['name' => 'add_part_file', 'description' => "Joint un fichier (fileId, ex. une photo reçue sur WhatsApp : « Fichier joint : … · fileId … ») à un transfert de pièce (partMoves). Utilise-le pour toute photo ou pièce jointe d'un transfert (pas update_record).",
          'input_schema' => ['type' => 'object', 'properties' => ['partMoveId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['partMoveId', 'fileId']]],
+        ['name' => 'save_flight', 'description' => "Crée ou modifie un vol du module Travel (collection travel, kind flight) : seule façon d'écrire un vol. Duty Positioning (role pos) = le technicien voyage pour venir à la station ou en repartir. Flying Spanner (role fs) = le technicien accompagne un avion d'un client sur son vol de DÉPART : clientId, reg, fsMode operated (à bord) ou covered (s'occupe de l'avion au sol et ne monte pas). Un voyage = une fiche, une ligne legs par vol (LGG-MUC-FRA-TLV = 3 legs ; TLV-NMI puis NMI-HKG du même Flying Spanner = 2 legs). fileIds = fichiers joints du chat (billet, GENDEC, reçu) à attacher au vol. Pour modifier, donne id : seuls les champs donnés changent, les fichiers s'ajoutent.",
+         'input_schema' => ['type' => 'object', 'properties' => [
+            'id' => ['type' => 'string', 'description' => 'vol existant à modifier (sinon création)'],
+            'staffId' => ['type' => 'string'], 'role' => ['type' => 'string', 'enum' => ['pos', 'fs']],
+            'clientId' => ['type' => 'string', 'description' => 'Flying Spanner : client pour qui le vol est opéré'], 'reg' => ['type' => 'string', 'description' => 'Flying Spanner : immatriculation'],
+            'fsMode' => ['type' => 'string', 'enum' => ['operated', 'covered']], 'alsoPos' => ['type' => 'boolean', 'description' => 'Flying Spanner operated qui sert aussi de positioning'],
+            'legs' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['date' => ['type' => 'string', 'description' => 'AAAA-MM-JJ'], 'from' => ['type' => 'string', 'description' => 'code IATA'], 'to' => ['type' => 'string'], 'airline' => ['type' => 'string'], 'flightNo' => ['type' => 'string'], 'dep' => ['type' => 'string', 'description' => 'HH:MM heure locale'], 'arr' => ['type' => 'string']], 'required' => ['date', 'from', 'to']]],
+            'pnr' => ['type' => 'string'], 'dir' => ['type' => 'string', 'enum' => ['', 'in', 'out', 'none'], 'description' => 'vide = automatique'], 'notes' => ['type' => 'string'],
+            'cost' => ['type' => 'number', 'description' => 'prix du billet'], 'currency' => ['type' => 'string'],
+            'fileIds' => ['type' => 'array', 'items' => ['type' => 'string']],
+            'costs' => ['type' => 'array', 'description' => 'frais en plus du billet (hôtel, taxi…), refacturés au client pour un Flying Spanner', 'items' => ['type' => 'object', 'properties' => ['what' => ['type' => 'string', 'enum' => ['Flight ticket', 'Hotel', 'Taxi', 'Per diem', 'Excess baggage', 'Meals', 'Other']], 'note' => ['type' => 'string'], 'amount' => ['type' => 'number'], 'currency' => ['type' => 'string'], 'fileIds' => ['type' => 'array', 'items' => ['type' => 'string']]], 'required' => ['what', 'amount']]]],
+          'required' => []]],
         ['name' => 'add_note_file', 'description' => "Joint un fichier (fileId, par exemple celui d'une photo ou d'un PDF reçu : « Fichier joint : … · fileId … ») à une note. Utilise-le pour toute pièce jointe de note (pas update_record).",
          'input_schema' => ['type' => 'object', 'properties' => ['noteId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['noteId', 'fileId']]],
         ...(is_office($role) && function_exists('dbx_connected') && dbx_connected() ? [
@@ -286,6 +298,7 @@ function ai_system($who, $role) {
             : '')
         . (function_exists('wa_configured') && wa_configured() ? "- Message WhatsApp à un collègue (« dis à Marc sur WhatsApp que… ») : propose_whatsapp_message (destinataire + texte exact), montre-le, attends « oui », puis confirm_action. Ne l'envoie jamais sans ce oui ; un seul destinataire par proposition.\n" : '')
         . (function_exists('wa_relay_for') && ($rl = wa_relay_for((string) ($who['user']['id'] ?? ''))) ? "- Pour contexte : le " . date('d/m H:i', $rl['at']) . ", tu as transmis à cette personne sur WhatsApp ce message de {$rl['from']} : « " . mb_substr($rl['text'], 0, 400) . " ». Si elle y répond, propose de transmettre sa réponse à {$rl['from']} (propose_whatsapp_message).\n" : '')
+        . "- Vols du personnel (Travel) : écris-les avec save_flight, jamais avec create_record. « Flying Spanner » (FS) = un vol Travel role fs : le technicien accompagne l'avion d'un client sur son vol de départ, Operated s'il est à bord, Covered s'il le prend en charge au sol sans monter ; client = la compagnie de l'avion (ex. Challenge pour 5C / 4X-ICA, 9H-C.., OO-ACE). Un FS sur plusieurs vols (TLV-NMI puis NMI-HKG) = une fiche avec une ligne legs par vol. Le retour vers la station ou vers chez soi = Duty Positioning (role pos), sur un vol de ligne ou à bord d'un avion de la compagnie. GENDEC, billet, reçu déposés dans le chat : joins-les au vol (fileIds) ; un GENDEC donne le vol, l'avion, la route, la date et l'équipage. Le roster montre tout seul « FS » le jour d'un Flying Spanner : ne change le roster (cadre fm / out) que si on te le demande. Une réservation d'hôtel reste kind hotel (create_record).\n"
         . "- Parts Transfers (partMoves) : un avion peut être donné par la fin de son immatriculation (« CAZ » = 9H-CAZ, « CAH » = 9H-CAH). Pour la pièce « à bord de » un avion : search_records partMoves avec l'immat ; si rien, regarde aircraftFromShift, ou cherche l'avion dans shiftItems pour son n° de vol puis partMoves par ce vol (flight). En cours = status prep, onboard, offloaded ou sent. Changer le statut (« la pièce de CAZ est à bord ») : update_record status + la date/heure et le nom correspondants. Pour envoyer sa photo : whatsapp_send_file avec le fileId de ses files. Pour ajouter une photo reçue à un transfert : add_part_file (dis lequel ; s'il y en a plusieurs en cours sur l'avion, demande lequel).\n"
         . "- Si un résultat d'outil indique qu'il n'a pas été conservé ou a été raccourci, relance l'outil au lieu de supposer son contenu. N'affirme jamais avoir vérifié quelque chose que tu n'as pas vu.\n"
         . "- Ne décris jamais le résultat d'une écriture au-delà de ce que l'outil t'a renvoyé (ex. « shifts dédoublés », « aucun doublon ») : vérifie d'abord avec get_record / search_records, ou ne l'affirme pas.\n"
@@ -535,7 +548,7 @@ function ai_run($who, $role, $msgs) {
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
-            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
+            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_whatsapp_message') $r = ai_wa_propose($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'whatsapp_send_file') { try { $r = wa_send_file_to_me($who, (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
             elseif (str_starts_with($u['name'], 'dropbox_') && !is_office($role)) $r = ['error' => "Le Dropbox de l'entreprise n'est pas accessible avec le rôle Terrain."];
@@ -807,6 +820,50 @@ function ai_mark_tasks($coll, $old, $new) {
     $new['tasks'] = array_values($new['tasks']);
     return $new;
 }
+/* vol du module Travel : même structure que la fiche de l'outil (legs, champs du voyage déduits des étapes, fichiers joints) */
+function ai_file_ref($fid) {
+    $fid = preg_replace('/[^a-f0-9]/', '', (string) $fid); if ($fid === '') return null;
+    $st = db()->prepare('SELECT name, mime FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
+    return $f ? ['id' => $fid, 'name' => (string) $f['name'], 'mime' => (string) $f['mime'], 'at' => gmdate('c'), 'by' => AI_NAME] : null;
+}
+function ai_save_flight($who, $role, $in, &$actions) {
+    $id = (string) ($in['id'] ?? ''); $old = null;
+    if ($id !== '') { $r = get_doc('travel', $id); $old = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null; if (!$old || ($old['kind'] ?? '') !== 'flight') return ['error' => 'Vol introuvable : retrouve-le avec search_records (collection travel).']; }
+    $d = $old ?? ['kind' => 'flight', 'status' => 'booked'];
+    foreach (['staffId', 'role', 'clientId', 'fsMode', 'pnr', 'dir', 'notes', 'currency'] as $k) if (array_key_exists($k, $in)) $d[$k] = trim((string) $in[$k]);
+    if (array_key_exists('reg', $in)) $d['reg'] = strtoupper(preg_replace('/\s+/', '', (string) $in['reg']));
+    if (array_key_exists('alsoPos', $in)) $d['alsoPos'] = (bool) $in['alsoPos'];
+    if (array_key_exists('cost', $in)) $d['cost'] = (float) $in['cost'];
+    if (empty($d['staffId']) || !get_doc('staff', (string) $d['staffId'])) return ['error' => 'staffId manquant ou inconnu : retrouve la personne avec search_records (collection staff).'];
+    if (($d['role'] ?? '') !== 'fs') { $d['role'] = 'pos'; unset($d['clientId'], $d['reg'], $d['fsMode'], $d['alsoPos']); }
+    else {
+        if (empty($d['clientId']) || !get_doc('clients', (string) $d['clientId'])) return ['error' => 'Flying Spanner : clientId manquant ou inconnu (search_records clients). Demande pour quel client le vol est opéré si ce n\'est pas clair.'];
+        $d['fsMode'] = ($d['fsMode'] ?? '') === 'covered' ? 'covered' : 'operated'; if ($d['fsMode'] === 'covered') $d['alsoPos'] = false;
+    }
+    if (isset($in['legs'])) {
+        $L = [];
+        foreach ((array) $in['legs'] as $l) { $l = (array) $l; $x = ['date' => (string) ($l['date'] ?? ''), 'from' => strtoupper(trim((string) ($l['from'] ?? ''))), 'to' => strtoupper(trim((string) ($l['to'] ?? ''))), 'airline' => trim((string) ($l['airline'] ?? '')),
+            'flightNo' => strtoupper(preg_replace('/\s+/', '', (string) ($l['flightNo'] ?? ''))), 'dep' => trim((string) ($l['dep'] ?? '')), 'arr' => trim((string) ($l['arr'] ?? ''))];
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $x['date'])) return ['error' => 'legs : date AAAA-MM-JJ obligatoire pour chaque vol.'];
+            if ($x['from'] === '' && $x['to'] === '' && $x['flightNo'] === '') continue; $L[] = $x; }
+        if (!$L) return ['error' => 'legs : au moins un vol (date, from, to).'];
+        $a = $L[0]; $z = $L[count($L) - 1];
+        $d = array_merge($d, ['legs' => $L, 'date' => $a['date'], 'from' => $a['from'], 'to' => $z['to'], 'dep' => $a['dep'], 'arr' => $z['arr'], 'arrDate' => $z['date'],
+            'airline' => implode(' / ', array_values(array_unique(array_filter(array_column($L, 'airline'))))), 'flightNo' => implode(' / ', array_filter(array_column($L, 'flightNo')))]);
+    }
+    if (empty($d['legs']) && empty($d['date'])) return ['error' => 'legs : au moins un vol (date, from, to).'];
+    $files = array_values((array) ($d['files'] ?? []));
+    foreach ((array) ($in['fileIds'] ?? []) as $fid) { $f = ai_file_ref($fid); if (!$f) return ['error' => "fileId inconnu ($fid) : utilise celui indiqué dans « Fichier joint »."]; if (!array_filter($files, fn($x) => ($x['id'] ?? '') === $f['id'])) $files[] = $f; }
+    $d['files'] = $files;
+    if (isset($in['costs'])) { $cs = array_values((array) ($d['costs'] ?? []));
+        foreach ((array) $in['costs'] as $c) { $c = (array) $c; $fs = [];
+            foreach ((array) ($c['fileIds'] ?? []) as $fid) { $f = ai_file_ref($fid); if (!$f) return ['error' => "fileId inconnu ($fid)."]; $fs[] = $f; }
+            $cs[] = ['id' => 'c' . bin2hex(random_bytes(5)), 'what' => (string) ($c['what'] ?? 'Other'), 'note' => (string) ($c['note'] ?? ''), 'amount' => (float) ($c['amount'] ?? 0), 'currency' => (string) ($c['currency'] ?? ($d['currency'] ?? 'EUR')), 'files' => $fs]; }
+        $d['costs'] = $cs; }
+    if (empty($d['currency'])) $d['currency'] = 'EUR';
+    return $old ? ai_write($who, $role, 'update_record', ['collection' => 'travel', 'id' => $id, 'changes' => $d], $actions)
+        : ai_write($who, $role, 'create_record', ['collection' => 'travel', 'data' => $d], $actions);
+}
 function ai_write($who, $role, $tool, $in, &$actions) {
     if (!in_array($tool, ['confirm_delete', 'confirm_action'], true) && count(array_filter($actions, fn($a) => !in_array($a['op'] ?? '', ['delete', 'deleted'], true))) >= AI_MAX_WRITES) return ['error' => 'Trop de modifications pour une seule demande : fais une pause et demande à l\'utilisateur de continuer.'];
     $wrole = $role === 'admin' ? 'bureau' : $role;                 // Huginn a les droits d'un employé Bureau
@@ -824,6 +881,7 @@ function ai_write($who, $role, $tool, $in, &$actions) {
         $files[] = ['id' => $fid, 'name' => (string) $f['name'], 'mime' => (string) $f['mime']];
         return ai_write($who, $role, 'update_record', ['collection' => 'partMoves', 'id' => (string) $in['partMoveId'], 'changes' => ['files' => $files]], $actions);
     }
+    if ($tool === 'save_flight') return ai_save_flight($who, $role, $in, $actions);
     if ($tool === 'add_note_file') {   // pièce jointe ajoutée à une note (même contrôle qu'une modification)
         $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? ''));
         $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
