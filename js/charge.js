@@ -72,9 +72,9 @@ function chProposals(ym) {
     if (rot) taken.push(rot);
     const L = trLegs(f), mode = FS_MODE[f.fsMode || "operated"][0], who = sName(f.staffId);
     const base = { date: f.date, clientId: c.id, company: chCode(c), reg: f.reg || "", rotation: rot, currency: f.currency || "EUR", reviewed: false, invoiced: false };
-    if (!done.has(f.id + "|fs")) { const p = chFindProduct(c.id, { name: "Flying Spanner " + mode }) || chFindProduct(c.id, { name: "Flying Spanner" });
-      out.push(Object.assign({}, base, { type: "Flying Spanner", workType: p ? p.name : "Flying Spanner " + mode, productId: p ? p.id : "", description: `FLYING SPANNER ${mode.toUpperCase()} · ${L[0].flightNo || ""} ${L[0].from || "?"}-${L[0].to || "?"} · ${who}`.slice(0, 300),
-        qty: 1, unit: "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || base.currency, src: { item: f.id, part: "fs", travel: 1 }, warn: p ? "" : "No Flying Spanner price in Items & prices" })); }
+    if (!done.has(f.id + "|fs")) { const j = fsJobFor(f.reg, c.id), pr = j ? jobPrice(j, c.id, (typeof aircraftOf === "function" && aircraftOf(f.reg)?.acType) || "") : null;
+      out.push(Object.assign({}, base, { type: "Flying Spanner", workType: j ? j.name : "Flying Spanner", productId: "", description: `FLYING SPANNER ${mode.toUpperCase()} · ${L[0].flightNo || ""} ${L[0].from || "?"}-${L[0].to || "?"} · ${who}`.slice(0, 300),
+        qty: 1, unit: "EA", price: pr ? pr.price : 0, currency: j ? j.currency || "EUR" : base.currency, src: { item: f.id, part: "fs", travel: 1 }, warn: pr && pr.price ? "" : "No Flying Spanner price: add one in Standard jobs" })); }
     for (const k of trFlightCosts(f)) { const part = "fsc:" + k.id; if (done.has(f.id + "|" + part)) continue;
       out.push(Object.assign({}, base, { type: "Expenses", workType: k.what, productId: "", description: [k.what, k.note, who].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA", price: k.amount, currency: k.currency || base.currency,
         files: (k.files || []).slice(), src: { item: f.id, part, travel: 1 } })); }

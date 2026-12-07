@@ -163,7 +163,7 @@ function trFsCostPanel(ym) {
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Customer</th><th>Aircraft · flight</th><th>Person</th><th>Costs</th><th class="r">Total</th><th class="r">📎</th><th>Billing</th></tr></thead><tbody>${fs.map(f => { const cs = trFlightCosts(f), t = {}; cs.forEach(c => costAdd(t, c.amount, c.currency));
       return `<tr class="click" data-a="tr-form" data-id="${f.id}"><td class="num">${fmtDate(f.date)}</td><td><b>${esc(chCode(client(f.clientId)) || "—")}</b></td><td class="mono small">${esc(f.reg || "")} ${esc(trLegs(f)[0].flightNo || "")}<div class="muted">${esc(FS_MODE[f.fsMode || "operated"][0])}</div></td><td>${esc(sName(f.staffId))}</td>
         <td class="small">${cs.map(c => `${esc(c.what)} ${esc(costTxt({ [c.currency]: c.amount }))}`).join("<br>") || "—"}</td><td class="r num"><b>${esc(costTxt(t))}</b></td><td class="r small">${cs.reduce((a, c) => a + (c.files || []).length, 0) || ""}</td><td>${trFsState(f)}</td></tr>`; }).join("")}</tbody></table></div>
-    <div class="pad hint">Charge Sheet: "Prepare" proposes one Flying Spanner line (price from Items &amp; prices, item named "Flying Spanner") and one Expenses line per cost, with its receipt attached. They then go on the customer's invoice.</div></div>`;
+    <div class="pad hint">Charge Sheet: "Prepare" proposes one Flying Spanner line (price from Standard jobs, kind "Flying Spanner") and one Expenses line per cost, with its receipt attached. They then go on the customer's invoice.</div></div>`;
 }
 ACTIONS["tr-cost-xls"] = async () => {
   const ym = UI.trMonth || today().slice(0, 7);

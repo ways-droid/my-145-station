@@ -134,7 +134,7 @@ VIEWS.shift = {
       (hoClosed(h) ? `<div class="banner good">Handover terminé : remis par ${esc(h.out?.by || "?")} et repris par ${esc(h.in.by)} (${fmtDT(h.in.at)}).</div>` : "") +
       (bad ? `<div class="banner warn">${plural(bad, "avion")} sans CRS qualifié affecté : voir la section 2.</div>` : "") +
       (typeof shiftSituations === "function" ? shiftSituations() : "") +
-      shiftManpower(id, date, sh, h) + `<div class="${prevBlock(id) && !hoClosed(h) && !(h.out && h.out.at) ? "ho-locked" : ""}">` + shiftTodo(id, date, sh) + shiftVisits(id) + shiftEquip(id) + (hoEd(id) ? shiftChecks(id, h) + shiftCrew(id, date, sh, h)
+      shiftManpower(id, date, sh, h) + (typeof shiftFs === "function" ? shiftFs(id, date, sh) : "") + `<div class="${prevBlock(id) && !hoClosed(h) && !(h.out && h.out.at) ? "ho-locked" : ""}">` + shiftTodo(id, date, sh) + shiftVisits(id) + shiftEquip(id) + (hoEd(id) ? shiftChecks(id, h) + shiftCrew(id, date, sh, h)
         : (shiftChecks(id, h) + shiftCrew(id, date, sh, h)).replace('id="ho-ckn"', 'id="ho-ckn" disabled').replace('id="ho-fm"', 'id="ho-fm" disabled')) + `</div>`;
   }
 };
@@ -410,7 +410,11 @@ const jobNorm = x => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const jobRegs = j => String(j.regs || "").split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
 const jobScoped = j => !!(j.clientId || j.acType || jobRegs(j).length);
 const jobFits = (j, reg, ty, cid) => (!j.clientId || j.clientId === cid) && (!j.acType || (!!ty && jobNorm(ty).includes(jobNorm(j.acType)))) && (!jobRegs(j).length || jobRegs(j).includes(String(reg || "").toUpperCase()));
-const jobsFor = (reg, ty, cid) => { const fit = jobTypes().filter(j => jobFits(j, reg, ty, cid)), own = fit.filter(jobScoped); return own.length ? own : fit; };
+const jobsFor = (reg, ty, cid) => { const fit = jobTypes().filter(j => j.kind !== "fs" && jobFits(j, reg, ty, cid)), own = fit.filter(jobScoped); return own.length ? own : fit; };
+/* Flying Spanner : prix défini dans Standard jobs (une tâche de type « Flying Spanner », même prix Operated / Covered),
+   avec la même portée que les autres (client, type, immatriculations) : la plus précise gagne */
+const fsJobFor = (reg, cid) => { const ty = (typeof aircraftOf === "function" && aircraftOf(reg)?.acType) || "", fit = jobTypes().filter(j => j.kind === "fs" && jobFits(j, reg, ty, cid));
+  return fit.find(jobScoped) || fit[0] || null; };
 const jobInfo = j => j ? [numH(j.hours) ? `${fmtH(numH(j.hours))} h standard` : "", numH(j.incl) ? `incl. ${fmtH(numH(j.incl))} h defect rectification` : ""].filter(Boolean).join(" · ") || "No MHRS: set in Standard jobs" : "";
 /* la tâche standard d'une ligne du Tech Log (par son id, sinon par son nom exact pour les anciennes lignes) */
 const jobOf = t => { if (!t || t.sp) return null; const js = jobTypes();
