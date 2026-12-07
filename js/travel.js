@@ -85,8 +85,8 @@ VIEWS.voyages = {
       `<div class="pipeline"><div class="panel tile c-blue"><div class="lbl">Vols à venir</div><div class="val">${fut.length}</div><div class="note">${fut.filter(f => f.date <= addDays(today(), 7)).length} dans les 7 jours</div></div>
         <div class="panel tile c-teal"><div class="lbl">À l'hôtel cette nuit</div><div class="val">${tonight.length}</div></div>
         ${isOffice() ? `<div class="panel tile c-orange ${tb.length ? "alert" : ""}"><div class="lbl">Voyages à organiser</div><div class="val">${tb.length}</div><div class="note">Jours T du roster sans vol</div></div>` : ""}</div>` +
-      tabs("voyages", [["vols", "Vols", fut.length], ["sejours", "Hôtel", trStays().filter(x => trActive(x) && x.checkOut >= today()).length], ["duties", "Duties", dutyDocs().filter(x => trActive(x) && x.to >= today()).length], ...(isOffice() ? [["organiser", "À organiser", tb.length, tb.length > 0], ["hotels", "Hôtels", (S.hotels || []).length || ""], ["costs", "Costs"]] : [])]) +
-      ({ vols: trFlightList, sejours: trStayList, duties: trDutyList, organiser: trToBookList, hotels: trHotelList, costs: trCostList })[tab]();
+      tabs("voyages", [["vols", "Vols", fut.length], ["sejours", "Hôtel", trStays().filter(x => trActive(x) && x.checkOut >= today()).length], ["duties", "Missions", missions().filter(m => m.to >= today()).length], ...(isOffice() ? [["organiser", "À organiser", tb.length, tb.length > 0], ["hotels", "Hôtels", (S.hotels || []).length || ""], ["costs", "Costs"]] : [])]) +
+      ({ vols: trFlightList, sejours: trStayList, duties: trMissionList, organiser: trToBookList, hotels: trHotelList, costs: trCostList })[tab]();
   },
   after() { if (curTab("voyages", "vols") !== "vols" || !SERVER || !trTrips().length) return;
     const go = () => { if (FR24 && FR24.configured && (!TRK || Date.now() - Date.parse(TRK.at) > 5 * 60000)) trTrackRun(true); };
@@ -186,7 +186,7 @@ function trHotelList() {
 }
 ACTIONS["tr-form"] = el => {
   if (!isOffice() && !el.dataset.id) return;
-  const x = S.travel.find(t => t.id === el.dataset.id) || (el.dataset.kind === "hotel" ? { kind: "hotel", status: "booked", checkIn: today(), checkOut: addDays(today(), 1) }
+  const x = S.travel.find(t => t.id === el.dataset.id) || (el.dataset.kind === "hotel" ? { kind: "hotel", status: "booked", staffId: el.dataset.staff || "", checkIn: el.dataset.date || today(), checkOut: addDays(el.dataset.date || today(), 1) }
     : Object.assign({ kind: "flight", status: "booked", staffId: el.dataset.staff || "", date: el.dataset.date || today(), to: el.dataset.staff ? settings().stationCode || "TLV" : "" },
       el.dataset.role === "fs" ? { role: "fs", fsMode: "operated", from: settings().stationCode || "TLV", to: "" } : {}));
   const ro = readOnly || !isOffice(), crew = staffActive().slice().sort(staffSort), hs = (S.hotels || []).slice().sort((a, b) => a.name.localeCompare(b.name));
