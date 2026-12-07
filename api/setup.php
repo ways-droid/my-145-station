@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['step'] ?? '') === 'save') 
         if ($ex) db()->prepare("UPDATE ways_users SET email = ?, role = 'admin', active = 1 WHERE id = ?")->execute([$admin['email'], $ex['id']]);
         else db()->prepare("INSERT INTO ways_users (id, name, email, role, active, created_at) VALUES (?, ?, ?, 'admin', 1, ?)")->execute(['u' . bin2hex(random_bytes(6)), $admin['name'], $admin['email'], now_ms()]);
         $mail = '';
-        try { send_mail($admin['email'], 'my-145-station : connexion configurée', "La connexion par code de my-145-station ($env) est configurée. Les codes de connexion seront envoyés depuis " . $cur['smtp_user'] . '.'); $mail = '<p class="ok">Un e-mail de test a été envoyé à ' . h($admin['email']) . '. Vérifiez votre boîte (et les indésirables).</p>'; }
+        try { send_mail($admin['email'], 'my-145-station: sign-in configured', "Sign-in by code for my-145-station ($env) is configured. Sign-in codes will be sent from " . $cur['smtp_user'] . '.'); $mail = '<p class="ok">A test e-mail was sent to ' . h($admin['email']) . '. Check the mailbox (and the spam folder).</p>'; }
         catch (Throwable $e) { $mail = '<p class="warn"><b>Réglages enregistrés, mais l\'e-mail de test n\'est pas parti :</b><br>' . h($e->getMessage()) . '<br>Vérifiez l\'adresse et le mot de passe de la boîte, puis enregistrez à nouveau. Le code maître permet déjà de se connecter.</p>'; }
         page('Connexion configurée', '<h1>Connexion configurée ✔</h1>' . $mail
             . '<p>Ouvrez l\'outil (<a href="../">' . h($env) . '</a>) : tapez votre nom (<b>' . h($admin['name']) . '</b>), puis le code reçu par e-mail ou votre code maître.</p>'

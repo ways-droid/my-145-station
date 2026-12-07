@@ -76,6 +76,16 @@ for (const f of fs.readdirSync(path.join(root, "api")).filter(f => f.endsWith(".
     miss.set(f + ": " + t, 1);
   }
 }
+/* outgoing e-mails (sign-in code, security alerts, test mail): not translated on screen, so they must be written in English.
+   Checks every string literal on a line that sends or builds a mail, and the body of the *_mail() helpers. */
+for (const f of fs.readdirSync(path.join(root, "api")).filter(f => f.endsWith(".php"))) {
+  const lines = fs.readFileSync(path.join(root, "api", f), "utf8").split("\n"); let inMail = false;
+  lines.forEach((l, i) => {
+    if (/^function \w*_mail\b/.test(l)) inMail = true; else if (/^function /.test(l) || /^}/.test(l)) inMail = inMail && !/^}/.test(l) && !/^function /.test(l);
+    if (!inMail && !/\b(?:send_mail|sec_alert_admins)\(/.test(l) || /function (?:send_mail|sec_alert_admins)\(/.test(l) || /\/\/ i18n-ok\b/.test(l)) return;
+    for (const m of l.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"/g)) { const t = (m[1] ?? m[2]).replace(/<[^>]+>/g, " ").trim(); if (t.length > 3 && isFr(t)) miss.set(`${f}:${i + 1}: e-mail text "${t.slice(0, 70)}"`, 1); }
+  });
+}
 /* composed texts: a symbol in front, several sentences in one system message */
 for (const [fr, en] of [["○ Badge aéroport et règles d'accès", "○ Airport badge and access rules"],
   ["Aucun message. Aucun message.", "No messages. No messages."]]) {

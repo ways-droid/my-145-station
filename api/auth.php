@@ -112,10 +112,10 @@ function send_mail($to, $subject, $text, $html = null) {
 
 function code_mail($name, $code) {
     $c = substr($code, 0, 4) . ' ' . substr($code, 4);
-    $text = "Bonjour $name,\n\nVotre code de connexion à my-145-station : $c\n\nIl est valable " . CODE_MINUTES . " minutes. Si vous n'avez pas demandé ce code, ignorez ce message.\n\nmy-145-station";
-    $html = '<div style="font-family:Arial,sans-serif;font-size:15px;color:#222">Bonjour ' . htmlspecialchars($name) . ',<br><br>Votre code de connexion à my-145-station :'
+    $text = "Hello $name,\n\nYour my-145-station sign-in code: $c\n\nIt is valid for " . CODE_MINUTES . " minutes. If you did not ask for this code, ignore this message.\n\nmy-145-station";
+    $html = '<div style="font-family:Arial,sans-serif;font-size:15px;color:#222">Hello ' . htmlspecialchars($name) . ',<br><br>Your my-145-station sign-in code:'
         . '<div style="font-size:30px;font-weight:bold;letter-spacing:6px;margin:16px 0;color:#7a1f2b">' . $c . '</div>'
-        . 'Il est valable ' . CODE_MINUTES . ' minutes. Si vous n\'avez pas demandé ce code, ignorez ce message.<br><br>my-145-station</div>';
+        . 'It is valid for ' . CODE_MINUTES . ' minutes. If you did not ask for this code, ignore this message.<br><br>my-145-station</div>';
     return [$text, $html];
 }
 
@@ -150,7 +150,7 @@ function auth_public_routes($route, $parts, $method) {
         $pdo->prepare('INSERT INTO ways_codes (id, user_id, code_hash, expires, attempts, created_at) VALUES (?, ?, ?, ?, 0, ?)')
             ->execute([bin2hex(random_bytes(8)), $u['id'], password_hash($code, PASSWORD_DEFAULT), now_ms() + CODE_MINUTES * 60000, now_ms()]);
         [$text, $html] = code_mail($u['name'], $code);
-        try { send_mail($u['email'], 'Votre code de connexion my-145-station', $text, $html); }
+        try { send_mail($u['email'], 'Your my-145-station sign-in code', $text, $html); }
         catch (Throwable $e) { error_log('WAYS mail: ' . $e->getMessage()); fail(502, 'L\'e-mail n\'a pas pu être envoyé. Utilisez le code maître ou prévenez l\'administrateur.'); }
         out(['ok' => true, 'sentTo' => mask_email($u['email']), 'minutes' => CODE_MINUTES]);
     }
@@ -246,7 +246,7 @@ function auth_private_routes($route, $parts, $method, $who) {
         $b = body_json();
         $to = $b['to'] ?? ($who['user']['email'] ?? '');
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) fail(400, 'Adresse e-mail invalide.');
-        try { send_mail($to, 'Test my-145-station', "Ce message confirme que my-145-station peut envoyer des e-mails."); }
+        try { send_mail($to, 'Test my-145-station', "This message confirms that my-145-station can send e-mails."); }
         catch (Throwable $e) { fail(502, 'Envoi impossible : ' . $e->getMessage()); }
         out(['ok' => true]);
     }
