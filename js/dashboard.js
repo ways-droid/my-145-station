@@ -129,4 +129,6 @@ ACTIONS["dash-add"] = () => {
 /* lien « Ouvrir » d'un widget : ouvre le bon onglet du module */
 document.addEventListener("click", e => { const a = e.target.closest(".wdg .w-more"); if (!a) return; const id = a.closest(".grid-stack-item")?.getAttribute("gs-id"); const w = WIDGETS[id]; if (w && w.go) w.go(); }, true);
 
-init();
+/* démarrage une fois TOUS les scripts chargés : le premier affichage peut appeler des fonctions des modules suivants
+   (ex. Paramètres → fridayOff de roster.js) ; démarré trop tôt, une erreur bloquait la connexion (page blanche) */
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => init()); else init();
