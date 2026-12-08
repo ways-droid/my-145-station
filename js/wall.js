@@ -61,10 +61,17 @@ function wallGantt(id) {
   const tz = stationTz() || undefined, ticks = [];
   for (let t = Math.ceil(w0 / 3600000) * 3600000; t <= w1; t += 3600000) ticks.push(t);
   const now = Date.now();
-  const grid = ticks.map(t => `<i class="wg-tick${(+hm(t, tz).slice(0, 2)) % 3 === 0 ? " maj" : ""}" style="left:${pct(t)}%"></i>`).join("");
+  const grid = ticks.map(t => `<i class="wg-tick${hm(t, tz) === "00:00" ? " mid" : (+hm(t, tz).slice(0, 2)) % 3 === 0 ? " maj" : ""}" style="left:${pct(t)}%"></i>`).join("");
   /* une étiquette d'heure par heure ; la largeur décide lesquelles restent (toutes, paires, toutes les 3 h, toutes les 6 h) — container queries */
   const hcls = t => { const h = +hm(t, tz).slice(0, 2); return ["e1", h % 2 ? "" : "e2", h % 3 ? "" : "e3", h % 6 ? "" : "e6"].filter(Boolean).join(" "); };
   const closed = wgClosed(), nowIn = now > w0 && now < w1;
+  /* où suis-je ? plage affichée (dates), shifts de la fenêtre avec leur date, séparateurs de minuit, écart avec maintenant */
+  const dfmt = (ms, o) => { try { return new Intl.DateTimeFormat("en-GB", Object.assign({ timeZone: tz }, o)).format(new Date(ms)); } catch { return ""; } };
+  const dlong = ms => dfmt(ms, { weekday: "short", day: "2-digit", month: "short" }), range = `${dlong(w0)} ${hm(w0, tz)} → ${dlong(w1)} ${hm(w1, tz)} LT`;
+  const shs = []; for (let d = addDays(new Date(w0).toISOString().slice(0, 10), -1); d <= addDays(new Date(w1).toISOString().slice(0, 10), 1); d = addDays(d, 1))
+    for (const k of shiftKeys()) { const [x0, x1] = shiftWindow(hoId(d, k)); if (x1 > w0 && x0 < w1) shs.push({ d, k, x0, x1, me: hoId(d, k) === id }); }
+  const mids = ticks.filter(t => hm(t, tz) === "00:00");
+  const nowOff = nowIn ? "" : `<button type="button" class="chip sm wg-off" data-a="wg-now" title="Centre on the current time">${now < w0 ? "◂ now: " + wgAgo(w0 - now) + " earlier" : "now: " + wgAgo(now - w1) + " later ▸"}</button>`;
   /* heures ARR / DEP sur une ligne au-dessus de la barre : jamais coupées ; barre courte = une seule étiquette « ARR → DEP » ;
      escale qui commence avant / finit après la fenêtre = flèche ◂ / ▸ avec l'heure réelle */
   const times = (r, p0, p1, cut0, cut1) => {
@@ -76,7 +83,10 @@ function wallGantt(id) {
   return `<section class="wall-gantt${closed ? " wg-closed" : ""}"><div class="row-sb wrap"><h3><button class="wg-tog" data-a="wg-toggle" aria-expanded="${!closed}" title="${esc(tr(closed ? "Show the Gantt" : "Hide the Gantt"))}">${closed ? "▸" : "▾"}</button> ${esc(tr("Ground time"))} <span class="muted small">${esc(tr("shift ± 6 h"))} · ${rows.length} ${esc(tr(rows.length > 1 ? "aircraft" : "aircraft"))}</span></h3>
       <span class="row-g wg-nav"><button type="button" class="btn sm" data-a="wg-move" data-h="-3" aria-label="Earlier">◀</button><button type="button" class="btn sm" data-a="wg-now" title="Centre on the current time">Now</button>${off ? `<button type="button" class="btn sm" data-a="wg-move" data-h="0" title="Back to the shift ± 6 h">Shift</button>` : ""}<button type="button" class="btn sm" data-a="wg-move" data-h="3" aria-label="Later">▶</button></span>
       <span class="small muted wg-legend"><span><i class="wg-key in"></i> ${esc(tr("this shift"))}</span> <span><i class="wg-key out"></i> ${esc(tr("before / after"))}</span>${nowIn ? ` <span><i class="wg-key now"></i> now</span>` : ""}</span></div>
-    <div class="wg"><div class="wg-lbl wg-lt">LT</div><div class="wg-axis">${ticks.filter(t => +pct(t) > 1.5 && +pct(t) < 98.5 && !(nowIn && Math.abs(+pct(t) - +pct(now)) < 2)).map(t => `<span class="${hcls(t)}${nowIn && Math.abs(+pct(t) - +pct(now)) < 10 ? " nn" : ""}" style="left:${pct(t)}%" title="${esc(hm(t, tz))} LT · ${esc(hm(t, "UTC"))} UTC">${esc(hm(t, tz).slice(0, 2))}</span>`).join("")}
+    <div class="wg-where"><b>${esc(range)}</b> ${nowOff}</div>
+    <div class="wg"><div class="wg-lbl wg-lt">Shift</div><div class="wg-shs">${shs.map(x => { const l = Math.max(0, +pct(x.x0)), r = Math.min(100, +pct(x.x1));
+      return `<span class="wg-shb${x.me ? " me" : ""}${shDefK(x.k).code === "N" || /night/i.test(shDefK(x.k).name) ? " nt" : ""}" style="left:${l.toFixed(3)}%;width:${(r - l).toFixed(3)}%" title="${esc(shDefK(x.k).name)} shift · ${esc(dlong(x.x0))}"><em>${esc(shDefK(x.k).name)} · ${esc(dfmt(x.x0, { weekday: "short", day: "2-digit" }))}</em></span>`; }).join("")}</div>
+    <div class="wg-lbl wg-lt">LT</div><div class="wg-axis">${ticks.filter(t => +pct(t) > 1.5 && +pct(t) < 98.5 && !(nowIn && Math.abs(+pct(t) - +pct(now)) < 2)).map(t => `<span class="${hcls(t)}${nowIn && Math.abs(+pct(t) - +pct(now)) < 10 ? " nn" : ""}" style="left:${pct(t)}%" title="${esc(dlong(t))} ${esc(hm(t, tz))} LT · ${esc(hm(t, "UTC"))} UTC">${hm(t, tz) === "00:00" ? `<b class="wg-day">${esc(dfmt(t, { weekday: "short", day: "2-digit" }))}</b>` : esc(hm(t, tz).slice(0, 2))}</span>`).join("")}
       ${nowIn ? `<b class="wg-nowlbl" style="left:${pct(now)}%">${esc(hm(now, tz))}</b>` : ""}</div>
     ${rows.map(r => { const inSh = r.s1 > a && r.s0 < b, cut0 = r.arr == null || r.arr < w0, cut1 = r.dep == null || r.dep > w1, unk = r.arr == null || r.dep == null, p0 = +pct(r.s0), p1 = +pct(r.s1);
       return `<div class="wg-lbl"><b>${esc(r.v.reg)}</b><span>${esc(r.v.acType || "")}</span></div><div class="wg-row"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}
@@ -101,6 +111,7 @@ ACTIONS["wg-now"] = () => { const cur = currentShift(), [d, sh] = UI.wallShift |
   document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
   document.addEventListener("wheel", e => { const g = e.target.closest && e.target.closest(".wg"); if (!g || Math.abs(e.deltaX) < Math.abs(e.deltaY) || Math.abs(e.deltaX) < 20) return; e.preventDefault(); wgSet((UI.wgOff || 0) + Math.sign(e.deltaX) * 3600000); }, { passive: false });
 })();
+const wgAgo = ms => ms < 3600000 ? Math.max(1, Math.round(ms / 60000)) + " min" : Math.round(ms / 3600000) + " h";
 /* Gantt repliable ; l'état est retenu sur ce navigateur */
 const wgClosed = () => { try { return localStorage.getItem("st-wg-closed") === "1"; } catch { return false; } };
 ACTIONS["wg-toggle"] = () => { const c = !wgClosed(); try { localStorage.setItem("st-wg-closed", c ? "1" : "0"); } catch {} render(true); };
