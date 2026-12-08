@@ -10,14 +10,15 @@ const ROLES = ['admin', 'bureau', 'terrain'];
 require_once __DIR__ . '/security.php';
 
 function auth_tables() {
-    static $done = false;
-    if ($done) return;
+    static $done = [];   // par organisme (préfixe des tables)
+    $tp = db()->tprefix;
+    if (isset($done[$tp])) return;
     $pdo = db();
     $pdo->exec('CREATE TABLE IF NOT EXISTS ways_users (id VARCHAR(64) NOT NULL PRIMARY KEY, name VARCHAR(191) NOT NULL, email VARCHAR(191) NOT NULL, role VARCHAR(20) NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at BIGINT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS ways_codes (id VARCHAR(64) NOT NULL PRIMARY KEY, user_id VARCHAR(64) NOT NULL, code_hash VARCHAR(255) NOT NULL, expires BIGINT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS ways_sessions (token_hash VARCHAR(64) NOT NULL PRIMARY KEY, user_id VARCHAR(64) NOT NULL, expires BIGINT NOT NULL, created_at BIGINT NOT NULL, last_seen BIGINT NOT NULL, agent VARCHAR(255) NULL)');
     $pdo->exec('CREATE TABLE IF NOT EXISTS ways_kv (k VARCHAR(64) NOT NULL PRIMARY KEY, v TEXT NOT NULL)');
-    $done = true;
+    $done[$tp] = true;
 }
 
 function kv_get($k, $def = null) {
@@ -40,7 +41,7 @@ function kv_set($k, $v) {
 }
 
 function login_configured() {
-    if (!kv_get('master_hash') || !kv_get('smtp_host')) return false;
+    if (!kv_get('smtp_host')) return false;   // code maître facultatif (un organisme créé par la plateforme n'en a pas)
     $st = db()->query("SELECT COUNT(*) AS n FROM ways_users WHERE role = 'admin' AND active = 1");
     return ((int) $st->fetch()['n']) > 0;
 }
@@ -63,7 +64,8 @@ function get_user($id) {
 }
 function user_out($u) {
     return ['id' => $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'active' => (int) $u['active'] === 1,
-        'tfa' => tfa_on($u['id']), 'tfaRequired' => tfa_required($u), 'sysAdmin' => !empty($u['sysAdmin']), 'hq' => !empty($u['hq']), 'sysAdminPending' => !empty($u['sysAdminPending']), 'baseRole' => (string) ($u['baseRole'] ?? $u['role'])];
+        'tfa' => tfa_on($u['id']), 'tfaRequired' => tfa_required($u), 'sysAdmin' => !empty($u['sysAdmin']), 'hq' => !empty($u['hq']), 'sysAdminPending' => !empty($u['sysAdminPending']), 'baseRole' => (string) ($u['baseRole'] ?? $u['role']),
+        'platform' => (org_current()['kind'] ?? '') === 'platform' && (int) $u['active'] === 1 && tfa_on($u['id'])];   // console de la plateforme (api/tenant.php)
 }
 function mask_email($e) {
     [$a, $d] = array_pad(explode('@', $e, 2), 2, '');
@@ -188,7 +190,7 @@ function auth_private_routes($route, $parts, $method, $who) {
     $isAdmin = $who['kind'] === 'key' || ($who['user']['role'] ?? '') === 'admin';
 
     if ($what === 'me' && $method === 'GET') {
-        out(['user' => $who['kind'] === 'session' ? user_out($who['user']) : ['id' => '', 'name' => 'Clé d\'accès', 'email' => '', 'role' => 'admin', 'active' => true], 'kind' => $who['kind'], 'configured' => login_configured(),
+        out(['user' => $who['kind'] === 'session' ? user_out($who['user']) : ['id' => '', 'name' => 'Clé d\'accès', 'email' => '', 'role' => 'admin', 'active' => true], 'kind' => $who['kind'], 'configured' => login_configured(), 'platform' => platform_allowed($who),
              'sandbox' => function_exists('sbx_id') && sbx_id() ? ['since' => (int) $GLOBALS['SBX']['since']] : null,
              'session' => $who['kind'] === 'session' ? ['since' => (int) $who['user']['s_created'], 'expires' => (int) $who['user']['expires']] : null]);
     }

@@ -234,7 +234,7 @@ const isAdmin = () => !SERVER || !ME || ME.role === "admin";
 /* modules masqués pour le rôle Terrain (pas de clients, de prix ni d'administration) */
 const ROLE_HIDE = { terrain: ["charge", "invoices", "clients", "produits", "admin", "historique", "parametres", "headquarters", "rapport"], bureau: ["headquarters"] };
 const isOffice = () => !ME || ME.key || ["admin", "bureau"].includes(ME.role);
-const allowed = r => !ME || (r === "jobs" ? isOffice() || (typeof meStaff === "function" && meStaff()?.function === "lead") : !(ROLE_HIDE[ME.role] || []).includes(r));
+const allowed = r => r === "platform" ? !!(ME && ME.platform) : !ME || (r === "jobs" ? isOffice() || (typeof meStaff === "function" && meStaff()?.function === "lead") : !(ROLE_HIDE[ME.role] || []).includes(r));
 const lsGet = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
 const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { } };
 async function apiPublic(method, path, body) {
@@ -413,9 +413,9 @@ const NAV = [
   ["Operations", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["formulaires", "Formulaires"], ["voyages", "Voyages"]]],
   ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
   ["Clients", [["charge", "Charge Sheet"], ["invoices", "Invoices"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
-  ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["jobs", "Standard jobs"], ["historique", "Historique"], ["parametres", "Paramètres"]]]
+  ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["jobs", "Standard jobs"], ["historique", "Historique"], ["parametres", "Paramètres"], ["platform", "Platform"]]]
 ];
-const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow" };
+const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow", platform: "grey" };
 /* couleur de la pastille du menu, quand elle diffère de la couleur du module */
 const NAV_DOT = { charge: "white", invoices: "white", clients: "white", produits: "white" };
 const VIEWS = {};   // route -> { title, render(), static?, after?() }

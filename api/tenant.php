@@ -18,8 +18,8 @@
 //
 //  POST portal/lookup {code}     public : adresse de l'organisme (404 si le portail est éteint)
 //  GET|PATCH platform/settings   {portalEnabled, portalHost, orgDomain}
-//  GET  platform/orgs            liste des organismes        (clé d'accès de config.php seulement)
-//  POST platform/orgs            crée un organisme {slug, code, name, hosts[]}
+//  GET  platform/orgs            liste des organismes  (clé d'accès de config.php, ou équipe de la plateforme avec 2FA)
+//  POST platform/orgs            crée un organisme {slug, code, name, hosts[], kind?, adminName?, adminEmail?}
 //  PATCH platform/orgs/{slug}    modifie {name, code, hosts[], status}
 
 const ORG_MAIN_PREFIX = 'ways_';
@@ -67,7 +67,8 @@ function portal_settings() {
 
 function org_registry_table() {
     static $done = false; if ($done) return; $done = true;
-    db()->exec('CREATE TABLE IF NOT EXISTS st_orgs (slug VARCHAR(40) NOT NULL PRIMARY KEY, code VARCHAR(3) NULL, name VARCHAR(191) NOT NULL, prefix VARCHAR(32) NOT NULL, hosts TEXT NOT NULL, status VARCHAR(16) NOT NULL, created_at BIGINT NOT NULL)');
+    db()->exec('CREATE TABLE IF NOT EXISTS st_orgs (slug VARCHAR(40) NOT NULL PRIMARY KEY, code VARCHAR(3) NULL, name VARCHAR(191) NOT NULL, prefix VARCHAR(32) NOT NULL, hosts TEXT NOT NULL, status VARCHAR(16) NOT NULL, created_at BIGINT NOT NULL, kind VARCHAR(16) NOT NULL DEFAULT \'client\')');
+    try { db()->query('SELECT kind FROM st_orgs LIMIT 1'); } catch (Throwable $e) { db()->exec("ALTER TABLE st_orgs ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'client'"); }
     $m = cfg('main_org');
     if ($m === false) return;
     $st = db()->prepare('SELECT 1 FROM st_orgs WHERE prefix = ?'); $st->execute([ORG_MAIN_PREFIX]);
@@ -76,7 +77,7 @@ function org_registry_table() {
 }
 function org_row($r) {
     return ['slug' => $r['slug'], 'code' => $r['code'] ?? null, 'name' => $r['name'], 'prefix' => $r['prefix'], 'hosts' => json_decode($r['hosts'], true) ?: [],
-            'status' => $r['status'], 'createdAt' => (int) $r['created_at'], 'main' => $r['prefix'] === ORG_MAIN_PREFIX];
+            'status' => $r['status'], 'createdAt' => (int) $r['created_at'], 'main' => $r['prefix'] === ORG_MAIN_PREFIX, 'kind' => ($r['kind'] ?? '') === 'platform' ? 'platform' : 'client'];
 }
 function org_main() {
     if (cfg('main_org') === false) return null;
@@ -163,6 +164,7 @@ function org_host_taken($hosts, $except) {
 
 function org_url($o) {
     $ps = portal_settings();
+    if (($o['kind'] ?? '') === 'platform' && $o['hosts']) return 'https://' . $o['hosts'][0] . '/';   // console : sa propre adresse (.pro)
     if ($ps['orgDomain'] !== '') return 'https://' . $o['slug'] . '.' . $ps['orgDomain'] . '/';
     return $o['hosts'] ? 'https://' . $o['hosts'][0] . '/' : null;
 }
@@ -174,14 +176,30 @@ function portal_public_routes($route, $parts, $method) {
     if (($parts[1] ?? '') !== 'lookup' || $method !== 'POST') fail(404, 'Route inconnue');
     $code = strtoupper(trim((string) (body_json()['code'] ?? '')));
     if (!preg_match('/^[A-Z0-9]{3}$/', $code)) fail(400, 'Enter your 3-letter organisation code');
-    foreach (org_list() as $o) if ($o['code'] === $code && $o['status'] === 'active' && ($url = org_url($o))) out(['ok' => true, 'code' => $code, 'name' => $o['name'], 'url' => $url]);
+    foreach (org_list() as $o) if ($o['code'] === $code && $o['status'] === 'active' && $o['kind'] === 'client' && ($url = org_url($o))) out(['ok' => true, 'code' => $code, 'name' => $o['name'], 'url' => $url]);
     usleep(300000);   // ralentit qui essaierait tous les codes
     fail(404, 'Unknown organisation code');
 }
 
+/* accès à la console : clé d'accès de config.php, ou membre de l'équipe de la plateforme (organisme de type
+   « platform », ex. WAYS sur my-145-station.pro) avec la double authentification activée */
+function platform_allowed($who) {
+    if (($who['kind'] ?? '') === 'key') return true;
+    if (($who['kind'] ?? '') !== 'session' || (org_current()['kind'] ?? '') !== 'platform') return false;
+    $u = $who['user'] ?? [];
+    return (int) ($u['active'] ?? 0) === 1 && function_exists('tfa_on') && tfa_on($u['id']);
+}
+/* exécute $fn dans les tables d'un autre organisme, puis revient */
+function org_with($o, $fn) {
+    $pdo = db(); $keepP = $pdo->tprefix; $keepO = $GLOBALS['ORG'] ?? null;
+    $pdo->tprefix = $o['prefix']; $GLOBALS['ORG'] = $o;
+    try { return $fn(); } finally { $pdo->tprefix = $keepP; $GLOBALS['ORG'] = $keepO; }
+}
+const ORG_SMTP_KEYS = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from_name'];
+
 function platform_routes($route, $parts, $method, $who) {
     if ($route !== 'platform') return;
-    if (($who['kind'] ?? '') !== 'key') fail(403, 'Platform access only');
+    if (!platform_allowed($who)) fail(403, 'Platform access only');
     if (($parts[1] ?? '') === 'settings') {
         if ($method === 'GET') out(portal_settings());
         if ($method !== 'PATCH') fail(405, 'Méthode non permise');
@@ -204,17 +222,34 @@ function platform_routes($route, $parts, $method, $who) {
         if (!preg_match('/^[a-z][a-z0-9]{1,19}$/', $slug)) fail(400, 'Slug: 2 to 20 lowercase letters or digits, starting with a letter');
         foreach (org_list() as $o) if ($o['slug'] === $slug) fail(409, 'Slug already used');
         $name = trim((string) ($b['name'] ?? '')); if ($name === '') fail(400, 'Name required');
-        $code = org_code_in($b['code'] ?? null, '');
+        $kind = ($b['kind'] ?? 'client') === 'platform' ? 'platform' : 'client';
+        if ($kind === 'platform') foreach (org_list() as $o) if ($o['kind'] === 'platform') fail(409, "Platform team already exists: {$o['slug']}");
+        $code = $kind === 'platform' ? null : org_code_in($b['code'] ?? null, '');
+        $adm = null;
+        if (!empty($b['adminName']) || !empty($b['adminEmail'])) {
+            $an = trim(preg_replace('/\s+/u', ' ', (string) ($b['adminName'] ?? ''))); $ae = trim((string) ($b['adminEmail'] ?? ''));
+            if ($an === '' || !filter_var($ae, FILTER_VALIDATE_EMAIL)) fail(400, 'First administrator: name and valid e-mail required');
+            $adm = ['name' => mb_substr($an, 0, 191), 'email' => mb_substr($ae, 0, 191)];
+        }
         $hosts = org_hosts_in($b['hosts'] ?? []);
         if ($t = org_host_taken($hosts, '')) fail(409, "Host already used by $t");
         $prefix = 'o_' . $slug . '_';
         org_provision($prefix);
-        db()->prepare('INSERT INTO st_orgs (slug, code, name, prefix, hosts, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$slug, $code, mb_substr($name, 0, 191), $prefix, json_encode($hosts), 'active', now_ms()]);
+        db()->prepare('INSERT INTO st_orgs (slug, code, name, prefix, hosts, status, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$slug, $code, mb_substr($name, 0, 191), $prefix, json_encode($hosts), 'active', now_ms(), $kind]);
+        // mise en route : même boîte d'envoi des codes que l'organisme d'où l'on crée, premier administrateur
+        $smtp = []; foreach (ORG_SMTP_KEYS as $k) { $v = kv_get($k); if ($v !== null && $v !== '') $smtp[$k] = $v; }
+        $new = ['slug' => $slug, 'code' => $code, 'name' => $name, 'prefix' => $prefix, 'hosts' => $hosts, 'status' => 'active', 'kind' => $kind, 'main' => false];
+        org_with($new, function () use ($smtp, $adm) {
+            auth_tables();
+            foreach ($smtp as $k => $v) kv_set($k, $v);
+            if ($adm) db()->prepare('INSERT INTO ways_users (id, name, email, role, active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+                ->execute(['u' . bin2hex(random_bytes(6)), $adm['name'], $adm['email'], 'admin', now_ms()]);
+        });
         $dir = rtrim((string) cfg('upload_dir'), '/') . '-' . $slug;
         if (!is_dir($dir)) @mkdir($dir, 0750, true);
         if (is_dir($dir)) @file_put_contents($dir . '/.htaccess', "Require all denied\n");
-        out(['ok' => true, 'org' => org_row(['slug' => $slug, 'code' => $code, 'name' => $name, 'prefix' => $prefix, 'hosts' => json_encode($hosts), 'status' => 'active', 'created_at' => now_ms()])]);
+        out(['ok' => true, 'org' => org_row(['slug' => $slug, 'code' => $code, 'name' => $name, 'prefix' => $prefix, 'hosts' => json_encode($hosts), 'status' => 'active', 'created_at' => now_ms(), 'kind' => $kind]), 'url' => org_url($new), 'admin' => (bool) $adm, 'mail' => (bool) $smtp]);
     }
     if ($method === 'PATCH' && $slug !== null) {
         $cur = null; foreach (org_list() as $o) if ($o['slug'] === $slug) $cur = $o;
@@ -222,9 +257,10 @@ function platform_routes($route, $parts, $method, $who) {
         $name = array_key_exists('name', $b) ? trim((string) $b['name']) : $cur['name']; if ($name === '') fail(400, 'Name required');
         $hosts = array_key_exists('hosts', $b) ? org_hosts_in($b['hosts']) : $cur['hosts'];
         if ($t = org_host_taken($hosts, $slug)) fail(409, "Host already used by $t");
-        $code = array_key_exists('code', $b) ? org_code_in($b['code'], $slug) : $cur['code'];
+        $code = array_key_exists('code', $b) && $cur['kind'] === 'client' ? org_code_in($b['code'], $slug) : $cur['code'];
         $status = array_key_exists('status', $b) ? (string) $b['status'] : $cur['status'];
         if (!in_array($status, ['active', 'suspended'], true)) fail(400, 'Status: active or suspended');
+        if ($status === 'suspended' && (org_current()['slug'] ?? '') === $slug && ($who['kind'] ?? '') !== 'key') fail(409, 'You cannot suspend the organisation you are signed in to');
         db()->prepare('UPDATE st_orgs SET name = ?, code = ?, hosts = ?, status = ? WHERE slug = ?')->execute([mb_substr($name, 0, 191), $code, json_encode($hosts), $status, $slug]);
         out(['ok' => true]);
     }

@@ -847,6 +847,26 @@ ok "organisme suspendu absent du portail" "$(curl -s -X POST -d '{"code":"BTA"}'
 curl -s -H "$K" -X PATCH -d '{"status":"active"}' $U/platform/orgs/beta >/dev/null
 ok "extinction du portail" "$(curl -s -H "$K" -X PATCH -d '{"portalEnabled":false}' $U/platform/settings)" '"portalEnabled":false'
 ok "portail éteint : sous-domaine ignoré" "$(curl -s -H 'Host: beta.orgs.test' $U/health)" '"org":"challenge"'
+echo "> équipe de la plateforme (console my-145-station.pro)"
+OP="Host: pro.test"
+ok "création de l'équipe plateforme avec premier admin" "$(curl -s -H "$K" -X POST -d '{"slug":"ways","name":"WAYS team","kind":"platform","code":"WAY","hosts":["pro.test"],"adminName":"Wanda Ways","adminEmail":"wanda@example.test"}' $U/platform/orgs)" '"kind":"platform"},"url":"https://pro.test/","admin":true,"mail":true'
+ok "une seule équipe plateforme" "$(curl -s -H "$K" -X POST -d '{"slug":"ways2","name":"X","kind":"platform"}' $U/platform/orgs)" 'Platform team already exists'
+ok "équipe plateforme : pas de code portail" "$(curl -s -H "$K" $U/platform/orgs)" '"slug":"ways","code":null'
+ok "premier admin mal saisi" "$(curl -s -H "$K" -X POST -d '{"slug":"delta","name":"D","adminName":"X","adminEmail":"bad"}' $U/platform/orgs)" 'First administrator'
+ok "boîte d'envoi reprise, connexion prête" "$(curl -s -H "$OP" $U/auth/status)" '"configured":true'
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO o_ways_kv VALUES (?,?)")->execute(["master_hash",password_hash("87654321",PASSWORD_DEFAULT)]);' $T/t.db
+R=$(curl -s -H "$OP" -X POST -d '{"name":"Wanda Ways","code":"87654321"}' $U/auth/verify); WS=$(echo "$R" | jget secret); WT=$(echo "$R" | jget ticket)
+ok "admin plateforme : 2FA à activer" "$R" '"tfa":"enroll"'
+WTOK=$(curl -s -H "$OP" -X POST -d "{\"ticket\":\"$WT\",\"code\":\"$(php $D/totp.php $WS)\"}" $U/auth/2fa | jget token); W="Authorization: Bearer $WTOK"
+ok "équipe plateforme : accès à la console" "$(curl -s -H "$OP" -H "$W" $U/auth/me)" '"platform":true'
+ok "console : liste des organismes" "$(curl -s -H "$OP" -H "$W" $U/platform/orgs)" '"slug":"beta"'
+ok "admin client : pas de console" "$(curl -s -H "$A" $U/auth/me)" '"platform":false'
+ok "session plateforme refusée chez un client" "$(curl -s -H "$OB" -H "$W" $U/platform/orgs)" 'Non autorisé'
+ok "console : création d'un client avec premier admin" "$(curl -s -H "$OP" -H "$W" -X POST -d '{"slug":"delta","code":"DLT","name":"Delta Tech","hosts":["delta.test"],"adminName":"Dan Delta","adminEmail":"dan@example.test"}' $U/platform/orgs)" '"admin":true'
+ok "le client voit son premier admin" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT name || \"/\" || role FROM o_delta_users")->fetchColumn();' $T/t.db)" '^Dan Delta/admin$'
+no "le premier admin n'est pas chez Challenge" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT GROUP_CONCAT(name) FROM ways_users")->fetchColumn();' $T/t.db)" 'Dan Delta'
+ok "console : pas de suspension de sa propre équipe" "$(curl -s -H "$OP" -H "$W" -X PATCH -d '{"status":"suspended"}' $U/platform/orgs/ways)" 'cannot suspend'
+ok "console : réglages du portail" "$(curl -s -H "$OP" -H "$W" $U/platform/settings)" '"portalEnabled":false'
 # garde-fou : toute requête SQL passe par db() (TenantPDO) → aucune connexion PDO ouverte ailleurs
 no "aucune connexion SQL hors db()" "$(grep -ln 'new PDO(' $D/../api/*.php | grep -v install.php)" 'php'
 echo "> sécurité de la connexion"
