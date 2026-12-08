@@ -349,6 +349,45 @@ function fr24Times(v) {
   if (!fl && !arr && !dep) return `<div class="fr-t fr-none" title="Flightradar24: no recent flight for this registration">FR24: no flight</div>${fidsTimes(v)}`;
   return `<div class="fr-t" title="${esc(tr("Heures Flightradar24 (réelles, ou estimée en vol)"))}">FR24 ${fl ? esc(fl) : `<span class="fr-nf">${esc(tr("vol ?"))}</span>`} · ${arr ? esc(arr) : nf} / ${dep ? esc(dep) : dnf}</div>${fidsTimes(v)}`;
 }
+/* Live times. A real or estimated time (ATA / ATD, Flightradar24 landing, take-off or ETA in flight) replaces the planned
+   ARR / DEP typed by hand when they differ by 10 min or more: the planned time is then "outdated" and shown struck through.
+   A live time more than 24 h away from the planned one is another rotation and is ignored. */
+const LIVE_MIN = 10 * 60000;
+function visitLive(v) {
+  const t = visitTimes(v), r = visitNonAc(v) ? null : fr24Rot(v), base = shiftWindow(v.ho)[0];
+  const near = (hm, ref) => { if (!hmOk(hm)) return null; const b = ref ?? base, d0 = new Date(b).toISOString().slice(0, 10);
+    return [addDays(d0, -1), d0, addDays(d0, 1)].map(d => atUtc(d, hm)).sort((x, y) => Math.abs(x - b) - Math.abs(y - b))[0]; };
+  const one = (man, act, fr) => {
+    let at = null, src = "";
+    if (!visitNonAc(v) && hmOk(act)) { at = near(act, man ?? (fr && fr.ms)); src = "act"; }
+    else if (fr && fr.ms != null) { at = fr.ms; src = fr.eta ? "eta" : "act"; }
+    if (at == null || (man != null && Math.abs(at - man) > 24 * 3600000)) return { at: man, man, live: false, stale: false, delta: 0, src: "" };
+    const delta = man != null ? at - man : 0, stale = man != null && Math.abs(delta) >= LIVE_MIN;
+    return { at, man, live: man == null || stale, stale, delta, src };
+  };
+  const arr = one(t.arr, v.ata, r && r.arr), dep = one(t.dep, v.atd, r && r.dep);
+  /* a live arrival after the planned departure pushes the departure: it is unknown until a new one is entered */
+  if (arr.live && dep.at != null && !dep.live && arr.at >= dep.at) dep.pushed = true;
+  return { arr, dep };
+}
+/* +5h45 / −0h20 : gap between the live time and the planned time */
+const liveDelta = ms => { const m = Math.round(Math.abs(ms) / 60000); return (ms < 0 ? "−" : "+") + Math.floor(m / 60) + "h" + pad(m % 60); };
+const liveSrc = x => ({ eta: "Flightradar24 estimate (aircraft in flight)", act: "actual time (Flightradar24 or entered by hand)" })[x.src] || "";
+/* "ARR ~~03:40Z~~ 09:25Z +5h45" : planned time struck through when a live time replaces it */
+function liveHM(x, planned, day, noEta) {
+  const d = ms => day ? ` <span class="lv-day">${esc(new Date(ms).toISOString().slice(8, 10) + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][new Date(ms).getUTCMonth()])}</span>` : "";
+  if (!x.live) return `<b>${esc(zHM(planned))}</b>${x.at != null ? d(x.at) : ""}`;
+  const hm = utcHM(new Date(x.at).toISOString()) + "Z";
+  return `${x.stale ? `<s class="lv-old" title="Planned time, outdated">${esc(zHM(planned))}</s> ` : ""}<b class="lv-new" title="${esc(liveSrc(x))}">${x.src === "eta" && !noEta ? "ETA " : ""}${esc(hm)}</b>${d(x.at)}${x.stale ? ` <span class="lv-d ${x.delta > 0 ? "late" : "early"}">${esc(liveDelta(x.delta))}</span>` : ""}`;
+}
+ACTIONS["live-ok"] = async el => {
+  const v = S.shiftItems.find(x => x.id === el.dataset.id); if (!v) return;
+  const L = visitLive(v), up = {};
+  for (const k of ["arr", "dep"]) if (L[k].stale && (!el.dataset.k || el.dataset.k === k)) { const iso = new Date(L[k].at).toISOString(); up[k] = utcHM(iso); up[k + "Date"] = iso.slice(0, 10); }
+  if (!Object.keys(up).length) return;
+  await patch("shiftItems", v.id, up); await visitSync(Object.assign({}, v, up));
+  toast(`${v.reg}: ${Object.entries(up).filter(([k]) => !/Date/.test(k)).map(([k, x]) => (k === "arr" ? "ARR " : "DEP ") + x + "Z").join(", ")} saved`); render(true);
+};
 /* ---- FIDS de Ben Gourion (TLV) : lu au clic sur Flightradar24, d'après les n° de vol (FR24 et champ « N° de vol ») ----
    v.fids = { at, arr: { fl, sched, est, status, other }, dep: {…} } ; heures locales (LT) telles que publiées par l'aéroport */
 const fidsHM = s => String(s || "").slice(11, 16);
@@ -469,7 +508,7 @@ function shiftVisits(id) {
     (rows.length ? `<div class="tablewrap"><table class="visits"><thead><tr><th>Avion</th><th>ARR / DEP (UTC)</th><th>CRS</th><th>Mécanos</th><th>Tech Log : défaut / tâche → action</th><th>MHRS</th><th title="${esc(tr("LogBook n° d'arrivée"))}">LogBook</th></tr></thead>${rows.map(v => { const ck = visitCheck(v), c = clientOfReg(v.reg);
       const other = visitGroup(v).filter(x => x.id !== v.id && hasWork(x)).sort((x, y) => shKey(x.ho).localeCompare(shKey(y.ho)));
       const prev = other.filter(x => shKey(x.ho) < shKey(id)), next = other.filter(x => shKey(x.ho) > shKey(id));
-      const span = visitShifts(v), t = visitTimes(v);
+      const span = visitShifts(v), t = visitTimes(v), L = visitLive(v);
       const stay = span.length > 1 ? `<div class="muted small">${esc(tr("Escale"))} : ${t.arr != null ? esc(fmtDate(new Date(t.arr).toISOString().slice(0, 10))) + " " + esc(utcHM(new Date(t.arr).toISOString())) : "?"} → ${t.dep != null ? esc(fmtDate(new Date(t.dep).toISOString().slice(0, 10))) + " " + esc(utcHM(new Date(t.dep).toISOString())) : "?"} UTC · ${esc(plural(span.length, "shift"))}</div>` : "";
       const ghost = (x, i, kind) => `<tr class="vo-other ${i % 2 ? "vo-g2" : "vo-g1"}"><td colspan="2"><div class="vo-lbl"><b class="mono">${esc(v.reg || "")}</b> · ${esc(tr(kind === "prev" ? "Données de shift précédent" : "Données de shift suivant"))}<br>${esc(shiftLabel(x.ho))}</div></td>
         <td class="small">${crsHtml(x, "<br>") || "—"}</td><td class="small">${(x.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
@@ -479,7 +518,7 @@ function shiftVisits(id) {
       const tog = other.length ? `<button type="button" class="vo-tog ${open ? "on" : ""}" data-a="vo-toggle" data-g="${esc(gid)}" title="${esc(tr(open ? "Masquer les données des autres shifts" : "Afficher les données des autres shifts"))}">${open ? "▾" : "▸"} ${esc(tr(plural(other.length, "autre shift", "autres shifts")))} <span class="vo-n">(${[prev.length ? "↑" + prev.length : "", next.length ? "↓" + next.length : ""].filter(Boolean).join(" ")})</span></button>` : "";
       if (!open) { prev.length = 0; next.length = 0; }
       return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${visitNonAc(v) ? `<b class="vt-reg nonac-lbl ${esc(v.target)}">${v.target === "station" ? "🏢" : "🧰"} ${esc(NONAC[v.target]).toUpperCase()}</b>` : `${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>`}${attCount(v) ? `<div><span class="chip sm att-chip" title="Attachments on this line and its tasks">📎 ${attCount(v)}</span></div>` : ""}${typeof pmForVisit === "function" ? pmForVisit(v).map(pm => `<div>${pmBadge(pm)}</div>`).join("") : ""}${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
-        <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">${visitNonAc(v) ? "START" : "ETA"}</span> <b>${esc(zHM(v.arr))}</b>${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">${visitNonAc(v) ? "END" : "ETD"}</span> <b>${esc(zHM(v.dep))}</b>${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>
+        <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">${visitNonAc(v) ? "START" : "ETA"}</span> ${L.arr.stale ? liveHM(L.arr, v.arr, false, true) : `<b>${esc(zHM(v.arr))}</b>`}${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">${visitNonAc(v) ? "END" : "ETD"}</span> ${L.dep.stale ? liveHM(L.dep, v.dep) : `<b>${esc(zHM(v.dep))}</b>`}${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>${L.arr.stale || L.dep.stale || L.dep.pushed ? `<div class="lv-warn">⚠ ${L.arr.stale || L.dep.stale ? "Planned time outdated" : ""}${L.dep.pushed ? `${L.arr.stale || L.dep.stale ? " · " : ""}arrives after the planned DEP` : ""}${ed && (L.arr.stale || L.dep.stale) ? ` <button type="button" class="btn sm lv-ok" data-a="live-ok" data-id="${v.id}" title="Replace the planned time by the live time">Use live time</button>` : ""}</div>` : ""}
           ${visitNonAc(v) ? "" : `<div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${fr24Line(v)}</div>`}${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
         <td class="small">${techLogHtml(v)}${v.notes ? `<div class="muted">${esc(v.notes)}</div>` : ""}</td><td class="mono small">${fmtH(visitH(v))}</td><td class="mono small">${esc(v.atl || "")}</td></tr>` + next.map((x, i) => ghost(x, i, "next")).join("") + `</tbody>`; }).join("")}</table></div>`
       : `<div class="pad muted">Aucun avion pour ce shift.</div>`));
