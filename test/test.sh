@@ -598,6 +598,8 @@ R=$(curl -s -H "$B" -X POST -d '{"text":"Joins fichier note='$NAX' file='$FID'"}
 curl -s -H "$A" -X PUT -d '{"ho":"2026-12-09-day","kind":"visit","reg":"9H-CAZ","flight":"5C770","notes":"DEP 5C773 to HAJ"}' $U/docs/shiftItems/vcaz >/dev/null
 curl -s -H "$A" -X PUT -d '{"dir":"out","kind":"station","status":"prep","pn":"PN-1","flight":"5C773","fltDate":"2026-12-09","files":[]}' $U/docs/partMoves/pmx >/dev/null
 R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID'"}' $U/assistant/say)
+curl -s -H "$B" -X POST -d '{"text":"Liste mes véhicules"}' $U/assistant/say >/dev/null
+R=$(curl -s -H "$B" -X POST -d '{"text":"Et en anglais ?"}' $U/assistant/say); ok "Huginn garde les résultats de la question précédente" "$R" 'SEEN previous result'
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 
 ok "vol Flying Spanner : GENDEC joint" "$R" '"files":.."id":"'$FID'"'
@@ -618,7 +620,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":32'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":34'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
