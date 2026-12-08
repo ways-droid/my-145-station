@@ -8,7 +8,7 @@
 const RCODE_DEF = [
   ["D", "Day", "day", "green"], ["N", "Night", "night", "blue"], ["E", "Evening", "evening", "amber"], ["D/N", "Jour ou nuit (à affecter)", "pending", "purple"],
   ["C", "Horaire libre", "custom", "teal"], ["T", "Jour de voyage (aller ou retour)", "travel", "orange"], ["TLV", "À la station, sans shift précis", "station", "grey"],
-  ["OJT", "Formation sur le terrain (OJT)", "training", "yellow"], ["TRNG", "Formation", "training", "yellow"], ["OFF", "Repos / congé", "off", "white"]];
+  ["OJT", "Formation sur le terrain (OJT)", "training", "yellow"], ["TRNG", "Formation", "training", "yellow"], ["OFF", "Repos / congé", "off", "white"], ["UFC", "Unforeseen circumstances: does not come", "off", "ufc"]];
 const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", evening: "Evening shift", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / Flying Spanner)" };
 /* type de contrat : chaque type a ses horaires standards (Roster → Codes), en heure locale de la station */
 const CONTRACT_DEF = { contractor: [["D", "08:00", "20:00"], ["N", "20:00", "08:00"]], employee: [["E", "16:00", "00:30"], ["N", "00:00", "08:30"], ["D", "08:00", "16:30"]] };
@@ -36,7 +36,12 @@ const ymAdd = (ym, n) => addMonths(ym + "-01", n).slice(0, 7);
 const ymDays = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
 const rosterId = (sid, ym) => `${sid}_${ym}`;
 const rosterDoc = (sid, ym) => S.roster.find(r => r.id === rosterId(sid, ym));
-const rcell = (sid, date) => (rosterDoc(sid, ymOf(date))?.days || {})[String(+date.slice(8))] || null;
+/* une case C dont l'horaire est exactement un shift standard du contrat de la personne (ex. C 16:00-00:30 d'un employé = E) se lit comme ce shift :
+   C ne reste que pour de vrais horaires libres ou plusieurs shifts le même jour */
+const rcStd = (sid, x) => { if (!x || x.c !== "C" || !x.start || !x.end || typeof staff !== "function") return x; const p = staff(sid); if (!p) return x;
+  const s = contractShifts(contractOf(p)).find(k => k.start === x.start && k.end === x.end); if (!s) return x;
+  const o = Object.assign({}, x, { c: s.c }); delete o.start; delete o.end; if (/^E \(evening/.test(o.note || "")) delete o.note; return o; };
+const rcell = (sid, date) => rcStd(sid, (rosterDoc(sid, ymOf(date))?.days || {})[String(+date.slice(8))] || null);
 const hh = s => { const m = /^(\d{1,2}):?(\d{2})?$/.exec(s || ""); return m ? +m[1] + (+m[2] || 0) / 60 : null; };
 /* shifts du découpage couverts par une case : code d'un shift (D, E, N…) → ce shift ; horaire (C, ou D/N/E absent du découpage)
    → les shifts qu'il recouvre d'au moins 4 h (ou de la moitié d'un shift court) ; une case qui commence la nuit compte pour la nuit de la veille */
