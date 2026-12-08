@@ -1015,8 +1015,12 @@ async function loadFr24() {
     <h4 class="np" style="margin-top:10px">ADS-B Exchange (RapidAPI)</h4>
     <div class="small">Live position of the shift aircraft (airborne or on the ground, altitude, speed, distance from the station), used when Flightradar24 does not see the aircraft live, or alone without FR24. No flight history: arrival and departure times still come from FR24 or are typed in. Key: on <b>rapidapi.com</b>, subscribe to <b>ADSBexchange</b> (adsbexchange-com1), then copy your <span class="mono">X-RapidAPI-Key</span>.</div>
     <div class="row-g wrap">${s && s.adsbx ? `<span class="chip good">Key saved</span><button class="btn sm" data-a="adsbx-test">Test</button><button class="btn sm" data-a="adsbx-off">Remove the key</button>` : `<span class="chip">Not configured</span>`}
-    <input type="password" id="adsbx-key" placeholder="X-RapidAPI-Key" autocomplete="off" style="min-width:260px"><button class="btn sm primary" data-a="adsbx-save">Save the key</button></div>`;
+    <input type="password" id="adsbx-key" placeholder="X-RapidAPI-Key" autocomplete="off" style="min-width:260px"><button class="btn sm primary" data-a="adsbx-save">Save the key</button></div>
+    <h4 class="np" style="margin-top:10px">Flight schedules (AeroDataBox, RapidAPI)</h4>
+    <div class="small">Scheduled, estimated and actual times, terminal, gate and status by flight number, for Huginn's flight checks (FR24 has no schedules). It uses the same RapidAPI key as ADS-B Exchange: on <b>rapidapi.com</b>, also subscribe to <b>AeroDataBox</b> (the free Basic plan is enough to start).</div>
+    ${s && s.adsbx ? `<div class="row-g wrap"><button class="btn sm" data-a="adb-test">Test schedules</button></div>` : ""}`;
 }
+ACTIONS["adb-test"] = async () => { try { const r = await API.call("POST", "fr24/schedule-test", { flight: "LH2283" }); toast(r.found ? "AeroDataBox OK: schedules available" : "AeroDataBox answers, but no LH2283 today"); } catch (e) { toast(tr(e.message)); } };
 ACTIONS["adsbx-save"] = async () => { const k = val("adsbx-key"); if (!k) return; try { await API.call("POST", "adsbx/config", { key: k }); toast("ADS-B Exchange key saved"); } catch (e) { toast(tr(e.message)); } loadFr24(); };
 ACTIONS["adsbx-off"] = () => confirmBox("Remove the ADS-B Exchange key?", async () => { await API.call("POST", "adsbx/config", { key: "" }); loadFr24(); }, "Remove");
 ACTIONS["adsbx-test"] = async () => { try { const r = await API.call("POST", "adsbx/test", {}); toast("ADS-B Exchange connection OK"); } catch (e) { toast(tr(e.message)); } };
