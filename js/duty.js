@@ -189,7 +189,7 @@ function missionSteps(m) {
     for (const h of x.hotels || []) add({ date: h.checkIn || x.from, t: "23:59", ic: "🏨", what: h.name || "Hotel", sub: [h.city, h.checkOut && `until ${fmtDate(h.checkOut)}`, h.checkIn && h.checkOut && `${daysBetween(h.checkIn, h.checkOut)} night(s)`, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "), cost: h.cost ? `${h.cost} ${c}` : "", files: h.files || [], a: "duty-open", id: x.id });
   }
   for (const f of m.flights) trLegs(f).forEach((l, i) => add({ date: l.date || f.date, t: l.dep || "", ic: LEG_T[legT(l)][0], what: `${l.from || "?"} → ${l.to || "?"}`,
-    sub: [isAir(l) ? fl(l) : LEG_T[legT(l)][1] + (l.airline ? " " + l.airline : ""), l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""}`, i === 0 && f.pnr && "PNR " + f.pnr, i === 0 && isFS(f) && `${chCode(client(f.clientId)) || "?"} ${f.reg || ""}`.trim()].filter(Boolean).join(" · "),
+    sub: [isAir(l) ? fl(l) : LEG_T[legT(l)][1] + (l.airline ? " " + l.airline : ""), isAir(l) && l.reg, l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""}`, i === 0 && f.pnr && "PNR " + f.pnr, i === 0 && isFS(f) && `${chCode(client(f.clientId)) || "?"} ${f.reg || ""}`.trim()].filter(Boolean).join(" · "),
     chip: i === 0 ? trRoleChip(f) : "", cost: i === 0 ? costTxt(trFlightCosts(f).reduce((a, k) => costAdd(a, k.amount, k.currency), {})).replace("—", "") : "",
     files: i === 0 ? [...(f.files || []), ...(f.costs || []).flatMap(k => k.files || [])] : [], a: "tr-form", id: f.id }));
   for (const h of m.stays) add({ date: h.checkIn, t: "23:59", ic: "🏨", what: hotelName(h.hotelId) || "Hotel", sub: [h.checkOut && `until ${fmtDate(h.checkOut)}`, `${nightsOf(h)} night(s)`, h.room && "room " + h.room, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "),
