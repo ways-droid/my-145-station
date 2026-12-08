@@ -23,7 +23,7 @@ VIEWS.mur = {
       (typeof wxBanner === "function" ? wxBanner() : "") +
       `<div class="wall-grid"><div class="wall-acs">${visits.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t)), c = visitCheck(v);   // une tâche reste au Mur tant que son cadre n'est pas vert
         return `<div class="wall-ac ${visitOff(v) ? "v-off" : c.ok ? "" : "warn"}"><div class="wall-reg"><b class="${regState(v)}">${esc(v.reg || "")}</b><span>${esc(v.acType || "")}</span></div>
-          ${wallTimes(v)}${fr24Times(v)}
+          ${wallTimes(v)}${fr24Times(v)}${schedTimes(v)}
           <div class="wall-who"><span class="lbl">CRS</span> ${crsHtml(v, ", ") || `<span class="txt-bad">${esc(tr("à affecter"))}</span>`}</div>
           ${(v.mech || []).length ? `<div class="wall-who"><span class="lbl">${esc(tr("Mécanos"))}</span> ${(v.mech || []).map(sName).map(esc).join(", ")}</div>` : ""}
           ${open.length ? `<ul class="wall-tasks">${open.slice(0, 5).map(t => `<li class="${t.from ? "carry" : ""}${t.sp ? " sp" : ""}">${t.sp ? "★ " : ""}${esc(t.text)}</li>`).join("")}${open.length > 5 ? `<li>… +${open.length - 5}</li>` : ""}</ul>` : visitTasks(v).length ? `<div class="wall-done">✓ ${esc(tr("Tout fait"))}</div>` : ""}</div>`; }).join("")}${others.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t, true)), all = visitTasks(v);

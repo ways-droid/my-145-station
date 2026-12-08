@@ -365,20 +365,41 @@ function visitLive(v) {
     const delta = man != null ? at - man : 0, stale = man != null && Math.abs(delta) >= LIVE_MIN;
     return { at, man, live: man == null || stale, stale, delta, src };
   };
-  const arr = one(t.arr, v.ata, r && r.arr), dep = one(t.dep, v.atd, r && r.dep);
+  /* no FR24 arrival: the official schedule's actual or estimated arrival (AeroDataBox) */
+  const c = !visitNonAc(v) && v.sched && !v.sched.none ? v.sched : null, cms = c && Date.parse(c.ata || c.eta || "");
+  const arrFr = r && r.arr && r.arr.ms != null ? r.arr : c && !isNaN(cms) && (c.ata || c.eta && c.eta !== c.sta) ? { ms: cms, eta: !c.ata, sched: true } : null;
+  const arr = one(t.arr, v.ata, arrFr), dep = one(t.dep, v.atd, r && r.dep);
+  if (arrFr && arrFr.sched && arr.src && !hmOk(v.ata)) arr.src = c.ata ? "sact" : "seta";
   /* a live arrival after the planned departure pushes the departure: it is unknown until a new one is entered */
   if (arr.live && dep.at != null && !dep.live && arr.at >= dep.at) dep.pushed = true;
   return { arr, dep };
 }
 /* +5h45 / −0h20 : gap between the live time and the planned time */
 const liveDelta = ms => { const m = Math.round(Math.abs(ms) / 60000); return (ms < 0 ? "−" : "+") + Math.floor(m / 60) + "h" + pad(m % 60); };
-const liveSrc = x => ({ eta: "Flightradar24 estimate (aircraft in flight)", act: "actual time (Flightradar24 or entered by hand)" })[x.src] || "";
+/* official schedule of the arrival flight (AeroDataBox via RapidAPI): v.sched = { fl, date, status, sta, eta, ata, term, gate, at } (UTC ISO) */
+async function schedRun(id, vs) {
+  const cur = vs.map(v => S.shiftItems.find(x => x.id === v.id) || v).filter(v => v.flight && !visitNonAc(v));
+  const q = cur.map(v => { const t = visitTimes(v); return { v, flight: String(v.flight).replace(/\s+/g, "").toUpperCase(), date: v.arrDate || (t.arr != null ? new Date(t.arr).toISOString().slice(0, 10) : id.slice(0, 10)) }; });
+  if (!q.length) return;
+  const r = await API.call("POST", "fr24/schedules", { items: q.map(x => ({ flight: x.flight, date: x.date })) }); if (r.off) return;
+  for (const x of q) { const k = `${fidsNorm(x.flight) || x.flight}|${x.date}`, a = (r.items || {})[k] ?? (r.items || {})[`${x.flight}|${x.date}`]; if (a === undefined) continue;
+    const A = a && a.arrival || {}, sc = a ? { fl: x.flight, date: x.date, status: a.status || "", sta: A.scheduled_utc || "", eta: A.estimated_utc || A.predicted_utc || "", ata: A.actual_runway_utc || A.actual_utc || "", term: A.terminal || "", gate: A.gate || "", at: new Date().toISOString() } : { fl: x.flight, date: x.date, none: true, at: new Date().toISOString() };
+    const old = x.v.sched || {}; if (["status", "sta", "eta", "ata", "gate", "none"].some(k2 => (old[k2] || "") !== (sc[k2] || "")) || old.fl !== sc.fl) await patch("shiftItems", x.v.id, { sched: sc }); }
+  if ((r.errors || []).length) FR24ERR = [FR24ERR, ...r.errors].filter(Boolean).join(" · ");
+}
+/* "SCHED 5C770 · STA 09:10Z · ETA 09:57Z +0h47 · Delayed · gate B4" */
+function schedTimes(v) {
+  const c = v.sched; if (!c || c.none || !c.sta && !c.eta && !c.ata) return "";
+  const hm = iso => iso ? utcHM(iso) + "Z" : "", d = c.sta && (c.ata || c.eta) ? Date.parse(c.ata || c.eta) - Date.parse(c.sta) : 0;
+  return `<div class="sc-t" title="Official schedule (AeroDataBox), updated ${esc(fmtDT(c.at))}">SCHED ${esc(c.fl)}${c.sta ? ` · STA ${esc(hm(c.sta))}` : ""}${c.ata ? ` · ATA <b>${esc(hm(c.ata))}</b>` : c.eta ? ` · ETA <b>${esc(hm(c.eta))}</b>` : ""}${Math.abs(d) >= LIVE_MIN ? ` <span class="lv-d ${d > 0 ? "late" : "early"}">${esc(liveDelta(d))}</span>` : ""}${c.status ? ` · ${esc(c.status)}` : ""}${c.gate ? ` · gate ${esc(c.gate)}` : ""}</div>`;
+}
+const liveSrc = x => ({ eta: "Flightradar24 estimate (aircraft in flight)", act: "actual time (Flightradar24 or entered by hand)", seta: "airline estimate (official schedule, AeroDataBox)", sact: "actual time (official schedule, AeroDataBox)" })[x.src] || "";
 /* "ARR ~~03:40Z~~ 09:25Z +5h45" : planned time struck through when a live time replaces it */
 function liveHM(x, planned, day, noEta) {
   const d = ms => day ? ` <span class="lv-day">${esc(new Date(ms).toISOString().slice(8, 10) + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][new Date(ms).getUTCMonth()])}</span>` : "";
   if (!x.live) return `<b>${esc(zHM(planned))}</b>${x.at != null ? d(x.at) : ""}`;
   const hm = utcHM(new Date(x.at).toISOString()) + "Z";
-  return `${x.stale ? `<s class="lv-old" title="Planned time, outdated">${esc(zHM(planned))}</s> ` : ""}<b class="lv-new" title="${esc(liveSrc(x))}">${x.src === "eta" && !noEta ? "ETA " : ""}${esc(hm)}</b>${d(x.at)}${x.stale ? ` <span class="lv-d ${x.delta > 0 ? "late" : "early"}">${esc(liveDelta(x.delta))}</span>` : ""}`;
+  return `${x.stale ? `<s class="lv-old" title="Planned time, outdated">${esc(zHM(planned))}</s> ` : ""}<b class="lv-new" title="${esc(liveSrc(x))}">${(x.src === "eta" || x.src === "seta") && !noEta ? "ETA " : ""}${esc(hm)}</b>${d(x.at)}${x.stale ? ` <span class="lv-d ${x.delta > 0 ? "late" : "early"}">${esc(liveDelta(x.delta))}</span>` : ""}`;
 }
 ACTIONS["live-ok"] = async el => {
   const v = S.shiftItems.find(x => x.id === el.dataset.id); if (!v) return;
@@ -519,7 +540,7 @@ function shiftVisits(id) {
       if (!open) { prev.length = 0; next.length = 0; }
       return `<tbody class="vgrp${open ? " multi" : ""}${visitOff(v) ? " v-off" : ""}" ${visitOff(v) ? `title="Not covered by CHT: covered by ${esc(v.chtBy)}"` : ""}>` + prev.map((x, i) => ghost(x, prev.length - 1 - i, "prev")).join("") + `<tr class="vo-main ${ed ? "click" : ""}" ${ed ? `data-a="visit-form" data-ho="${id}" data-id="${v.id}"` : ""}><td>${visitNonAc(v) ? `<b class="vt-reg nonac-lbl ${esc(v.target)}">${v.target === "station" ? "🏢" : "🧰"} ${esc(NONAC[v.target]).toUpperCase()}</b>` : `${groundTag(v)}<b class="mono reg vt-reg ${regState(v)}">${esc(v.reg || "")}</b>`}${attCount(v) ? `<div><span class="chip sm att-chip" title="Attachments on this line and its tasks">📎 ${attCount(v)}</span></div>` : ""}${typeof pmForVisit === "function" ? pmForVisit(v).map(pm => `<div>${pmBadge(pm)}</div>`).join("") : ""}${visitOff(v) ? `<div class="small v-off-l">Not covered by CHT · covered by ${esc(v.chtBy)}</div>` : ""}${tog ? " " + tog : ""} <span class="muted small">${esc(v.acType || "")}</span><div class="muted small">${esc(c ? c.code || c.name : "")}${(v.scans || []).length ? ` · <span title="${esc(tr("Scans dans OneDrive"))}">📎 ${v.scans.length}</span>` : ""}</div>${ck.ok ? "" : `<span class="chip sm ${ck.lvl || "bad"}">${esc(ck.msg)}</span>`}${v.open ? ` <span class="chip sm warn">Non terminé</span>` : ""}</td>
         <td class="mono small vt-td"><div class="vt-man"><span class="vt-k">${visitNonAc(v) ? "START" : "ETA"}</span> ${L.arr.stale ? liveHM(L.arr, v.arr, false, true) : `<b>${esc(zHM(v.arr))}</b>`}${v.arrDate && v.arrDate !== v.ho.slice(0, 10) ? ` <span class="muted">(${esc(fmtDate(v.arrDate))})</span>` : ""} · <span class="vt-k">${visitNonAc(v) ? "END" : "ETD"}</span> ${L.dep.stale ? liveHM(L.dep, v.dep) : `<b>${esc(zHM(v.dep))}</b>`}${v.depDate && span.length > 1 ? ` <span class="muted">(${esc(fmtDate(v.depDate))})</span>` : ""}</div>${L.arr.stale || L.dep.stale || L.dep.pushed ? `<div class="lv-warn">⚠ ${L.arr.stale || L.dep.stale ? "Planned time outdated" : ""}${L.dep.pushed ? `${L.arr.stale || L.dep.stale ? " · " : ""}arrives after the planned DEP` : ""}${ed && (L.arr.stale || L.dep.stale) ? ` <button type="button" class="btn sm lv-ok" data-a="live-ok" data-id="${v.id}" title="Replace the planned time by the live time">Use live time</button>` : ""}</div>` : ""}
-          ${visitNonAc(v) ? "" : `<div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${fr24Line(v)}</div>`}${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
+          ${visitNonAc(v) ? "" : `<div class="vt-act" title="Actual times: Flightradar24 flight history, or entered by hand"><span class="vt-k">ATA</span> <b>${esc(zHM(v.ata))}</b> · <span class="vt-k">ATD</span> <b>${esc(zHM(v.atd))}</b></div><div class="vt-src">${fr24Times(v)}${schedTimes(v)}${fr24Line(v)}</div>`}${stay}</td><td class="small">${crsHtml(v, "<br>") || "—"}</td><td class="small">${(v.mech || []).map(s => esc(sName(s))).join("<br>") || "—"}</td>
         <td class="small">${techLogHtml(v)}${v.notes ? `<div class="muted">${esc(v.notes)}</div>` : ""}</td><td class="mono small">${fmtH(visitH(v))}</td><td class="mono small">${esc(v.atl || "")}</td></tr>` + next.map((x, i) => ghost(x, i, "next")).join("") + `</tbody>`; }).join("")}</table></div>`
       : `<div class="pad muted">Aucun avion pour ce shift.</div>`));
 }
@@ -979,6 +1000,7 @@ async function fr24Run(id, quiet, create = !quiet) {
     if (rot && rot.arr && rot.arr.fl && !cur.flight) { act.flight = rot.arr.fl; act.flightAuto = true; }
     await patch("shiftItems", v.id, Object.assign({ fr24 }, act)); }
   FR24ERR = (r.errors || []).join(" · ");
+  try { await schedRun(id, vs); } catch (e) { }   // schedules never block Flightradar24
   let fidsN = "";
   try { fidsN = await fidsRun(id, vs); } catch (e) { fidsN = e.message; }   // le FIDS ne bloque jamais Flightradar24
   if (!quiet) toast(FR24ERR ? tr(FR24ERR) : `Flightradar24: ${found} of ${vs.length} aircraft with a recent flight${filled ? `, times known for ${filled}` : ""}.` + (added.length ? " Added to the shift, flying to the station: " + added.join(", ") + "." : fleet.length ? ` Tracked aircraft checked: ${fleet.length}, none inbound or on the ground at the station.` : "") + (typeof fidsN === "number" ? ` FIDS ${stationIata() || "TLV"}: ${fidsN} ${fidsN === 1 ? "flight" : "flights"} found.` : fidsN ? ` FIDS ${stationIata() || "TLV"}: ${tr(fidsN)}.` : ""));

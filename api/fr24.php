@@ -233,20 +233,34 @@ function adb_side($x) {
     foreach (['terminal', 'gate', 'checkInDesk', 'baggageBelt'] as $k) if (!empty($x[$k])) $o[$k] = (string) $x[$k];
     return $o;
 }
+/* AeroDataBox quota (Basic plan is small): one answer per flight and date is kept 60 min (15 min when the flight is within 3 h),
+   and at most settings "adb_daily" calls a day (default 40); past the cap, the last answer kept is used. */
+function adb_raw($no, $date) {
+    $ck = 'adb:' . $no . ':' . $date; $c = json_decode((string) (kv_get($ck) ?? ''), true);
+    $soon = false; foreach ((array) ($c['d'] ?? []) as $f) { $t = adb_time((array) ($f['departure'] ?? []), 'scheduled'); if ($t && $t['utc'] && abs($t['utc'] - time()) < 3 * 3600) $soon = true; }
+    if ($c && time() - (int) $c['at'] < ($soon ? 900 : 3600)) return $c['d'];
+    $day = 'adb_n:' . gmdate('Y-m-d'); $n = (int) (kv_get($day) ?? 0); $cap = (int) (kv_get('adb_daily') ?? 0) ?: 40;
+    if ($n >= $cap) { if ($c) return $c['d']; throw new RuntimeException("Schedules: daily limit of $cap AeroDataBox calls reached (RapidAPI quota)"); }
+    kv_set($day, (string) ($n + 1));
+    $d = adb_http('flights/number/' . rawurlencode($no) . '/' . $date . '?withAircraftImage=false&withLocation=false');
+    kv_set($ck, json_encode(['at' => time(), 'd' => $d]));
+    return $d;
+}
 /* schedule of a flight on a date (local date at departure); the entry closest to $ref when there are several */
 function adb_flight($no, $date, $ref = null) {
     if (adsbx_key() === '') return null;
-    $d = adb_http('flights/number/' . rawurlencode($no) . '/' . $date . '?withAircraftImage=false&withLocation=false');
+    $d = adb_raw($no, $date);
     $best = null; $bd = PHP_INT_MAX;
     foreach ((array) $d as $f) { if (!is_array($f)) continue; $dep = adb_side($f['departure'] ?? []); $t = $dep['_scheduled'] ?? null; $dd = $ref && $t ? abs($t - $ref) : 0; if ($dd < $bd) { $bd = $dd; $best = $f; } }
     if (!$best) return null;
     $dep = adb_side($best['departure'] ?? []); $arr = adb_side($best['arrival'] ?? []);
-    $o = ['status' => (string) ($best['status'] ?? ''), 'reg' => (string) (($best['aircraft'] ?? [])['reg'] ?? ''), 'departure' => $dep, 'arrival' => $arr];
+    $o = ['flight' => $no, 'status' => (string) ($best['status'] ?? ''), 'reg' => (string) (($best['aircraft'] ?? [])['reg'] ?? ''), 'departure' => $dep, 'arrival' => $arr];
     foreach (['departure' => $dep, 'arrival' => $arr] as $k => $s) {
         $exp = $s['_actual_runway'] ?? $s['_actual'] ?? $s['_estimated'] ?? $s['_predicted'] ?? null;
         if (!empty($s['_scheduled']) && $exp) $o[$k . '_delay'] = delay_txt($exp - $s['_scheduled']);
     }
-    foreach (['departure', 'arrival'] as $k) foreach (array_keys($o[$k]) as $kk) if ($kk[0] === '_') unset($o[$k][$kk]);
+    /* UTC instants (ISO) for the screens; the local strings stay for Huginn */
+    foreach (['departure', 'arrival'] as $k) foreach (array_keys($o[$k]) as $kk) if ($kk[0] === '_') { if ($o[$k][$kk]) $o[$k][substr($kk, 1) . '_utc'] = gmdate('Y-m-d\TH:i:s\Z', $o[$k][$kk]); unset($o[$k][$kk]); }
     return $o;
 }
 
@@ -344,6 +358,14 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
         $items = array_fill_keys($regs, []); foreach (adsbx_live($regs, (string) ($b['station'] ?? $set['stationCode'] ?? '')) as $r => $x) $items[$r]['live'] = $x;
         out(['items' => $items, 'errors' => $GLOBALS['ADSBX_ERRORS'] ?? [], 'at' => gmdate('c')]);
+    }
+    if ($route === 'fr24' && $act === 'schedules' && $method === 'POST') {   // screens: schedules of up to 12 flights {flight, date}
+        if (adsbx_key() === '') out(['items' => [], 'errors' => [], 'off' => true]);
+        $items = []; $errs = [];
+        foreach (array_slice((array) ($b['items'] ?? []), 0, 12) as $q) { $q = (array) $q; $no = fr24_norm_flight($q['flight'] ?? ''); $dt = (string) ($q['date'] ?? '');
+            if ($no === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $dt) || abs(strtotime($dt) - time()) > 3 * 86400) continue;
+            try { $items["$no|$dt"] = adb_flight($no, $dt, isset($q['ref']) ? (int) $q['ref'] : null); } catch (RuntimeException $e) { $errs[] = $e->getMessage(); if (preg_match('/subscribed|quota|limit/', $e->getMessage())) break; } }
+        out(['items' => $items, 'errors' => array_values(array_unique($errs)), 'at' => gmdate('c')]);
     }
     if ($route === 'fr24' && $act === 'schedule-test' && $method === 'POST') {
         if ($role !== 'admin') fail(403, 'Réservé aux administrateurs');

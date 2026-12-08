@@ -609,6 +609,8 @@ ok "Huginn : vol atterri, retard mesuré sur le leg Travel" "$R" 'LH2001.*landed
 ok "Huginn : vol en vol avec ETA" "$R" 'LH1234.*airborne.*eta_utc.*2026-12-08 10:05Z'
 ok "Huginn : vol pas vu" "$R" 'LH9.*not_departed_or_not_seen'
 ok "Huginn : horaire officiel et heure estimée (AeroDataBox)" "$R" 'schedule.*Delayed.*scheduled_local.*2026-12-08 07:00.*estimated_local.*2026-12-08 07:47.*gate.*A41.*departure_delay.*+0h47'
+R=$(curl -s -H "$HT" -X POST -d '{"items":[{"flight":"LH 2001","date":"2026-12-08"}]}' $U/fr24/schedules)
+ok "écrans : horaire officiel en UTC (AeroDataBox)" "$R" '"LH2001.2026-12-08":.*"scheduled_utc":"2026-12-08T06:00:00Z".*"estimated_utc":"2026-12-08T06:47:00Z"'
 pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 

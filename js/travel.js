@@ -120,6 +120,15 @@ const trTrips = () => [...trFlights(), ...(typeof dutyDocs === "function" ? duty
   .sort((a, b) => sName(a.staffId).localeCompare(sName(b.staffId)));
 const trNowHM = () => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: (typeof stationTz === "function" && stationTz()) || undefined, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); } catch { return new Date().toTimeString().slice(0, 5); } };
 const hhmm = iso => iso ? String(iso).slice(11, 16) + " UTC" : "";
+/* "sched 09:10 → est 09:57 LT (+0h47) · gate A41" for a flight leg, from the official schedule (AeroDataBox) */
+function trSched(l) {
+  const a = l && isAir(l) && TRK && TRK.sched ? TRK.sched[trNo(l.flightNo) + "|" + l.date] : null; if (!a) return "";
+  const D = a.departure || {}, A = a.arrival || {}, hm = x => String(x || "").slice(11, 16);
+  if (A.actual_runway_local || A.actual_local) return `landed ${hm(A.actual_runway_local || A.actual_local)} LT${a.arrival_delay ? " (" + a.arrival_delay + ")" : ""}`;
+  if (D.actual_runway_local || D.actual_local) return `took off ${hm(D.actual_runway_local || D.actual_local)} LT${a.departure_delay ? " (" + a.departure_delay + ")" : ""}${A.estimated_local ? " · est. arr. " + hm(A.estimated_local) + " LT" : ""}`;
+  const est = D.estimated_local || D.predicted_local;
+  return [D.scheduled_local ? `sched ${hm(D.scheduled_local)}${est && est !== D.scheduled_local ? " → est " + hm(est) : ""} LT${a.departure_delay && a.departure_delay !== "+0h00" ? " (" + a.departure_delay + ")" : ""}` : "", a.status || "", D.gate ? "gate " + D.gate : ""].filter(Boolean).join(" · ");
+}
 function trWhere(f) {
   /* un vol FR24 ne compte que s'il correspond à la date et à l'heure du leg : décollage à moins de 14 h de l'heure prévue (heure locale inconnue, fuseaux ±14 h),
      sinon c'est le même numéro de vol un autre jour (ex. LH1348 d'hier) ; une position en direct ne compte que dans la même fenêtre autour de maintenant */
@@ -133,19 +142,19 @@ function trWhere(f) {
   const okLast = (l, t) => t.last && t.last.landed;
   const li = st.findIndex(t => t.live && !t.live.ground);
   if (li >= 0) { const l = L[li], v = st[li].live;
-    return { ic: "✈", cls: "c-blue", txt: `In the air on ${l.flightNo} ${l.from || v.from || "?"} → ${l.to || v.to || "?"}`, sub: [v.alt ? `FL${Math.round(v.alt / 100)}` : "", v.gspeed ? v.gspeed + " kt" : "", v.eta ? "ETA " + hhmm(v.eta) : "", `leg ${li + 1}/${L.length}`, v.src].filter(Boolean).join(" · ") }; }
+    return { ic: "✈", cls: "c-blue", txt: `In the air on ${l.flightNo} ${l.from || v.from || "?"} → ${l.to || v.to || "?"}`, sub: [v.alt ? `FL${Math.round(v.alt / 100)}` : "", v.gspeed ? v.gspeed + " kt" : "", v.eta ? "ETA " + hhmm(v.eta) : "", trSched(l), `leg ${li + 1}/${L.length}`, v.src].filter(Boolean).join(" · ") }; }
   let k = -1; st.forEach((t, i) => { if (okLast(L[i], t) || (t.live && t.live.ground)) k = i; });
   if (k >= 0) { const l = L[k], t = st[k], nx = L[k + 1];
     return { ic: nx ? "⇄" : "✓", cls: nx ? "c-orange" : "c-teal", txt: nx ? `At ${l.to || "?"}, then ${isAir(nx) ? nx.flightNo || "the next flight" : LEG_T[legT(nx)][0] + " " + LEG_T[legT(nx)][1]} → ${nx.to || "?"}` : `Arrived at ${l.to || "?"}${hoTxt}`,
-      sub: [t.last && t.last.landed ? `${l.flightNo} landed ${hhmm(t.last.landed)}` : `${l.flightNo} on the ground`, nx && nx.dep ? `next dep. ${nx.dep} local` : "", `leg ${k + 1}/${L.length}`].filter(Boolean).join(" · ") }; }
+      sub: [t.last && t.last.landed ? `${l.flightNo} landed ${hhmm(t.last.landed)}` : `${l.flightNo} on the ground`, nx && nx.dep ? `next dep. ${nx.dep} local` : "", nx ? trSched(nx) : "", `leg ${k + 1}/${L.length}`].filter(Boolean).join(" · ") }; }
   /* rien vu : position théorique d'après les dates et heures du trajet (heures locales, comparées à l'heure de la station : approximatif) */
   const d = today(), now = trNowHM(), stp = x => isAir(x) ? (x.flightNo || "flight") : LEG_T[legT(x)][0] + " " + LEG_T[legT(x)][1] + (x.airline ? " " + x.airline : "");
   const done = x => x.date && (x.date < d || (x.date === d && x.arr && hmOk(x.arr) && hmNorm(x.arr) <= now && (!x.dep || hmNorm(x.dep) <= hmNorm(x.arr))));
   const past = L.filter(done).length;
   if (past >= L.length) return { ic: "✓", cls: "c-teal", txt: `Should be at ${L[L.length - 1].to || "?"}${hoTxt}`, sub: "theoretical: every step of the trip is over" };
   const l = L[past];
-  if (l.date === d && l.dep && hmOk(l.dep) && hmNorm(l.dep) <= now) return { ic: isAir(l) ? "✈" : LEG_T[legT(l)][0], cls: "c-blue", txt: `On the way: ${stp(l)} ${l.from || "?"} → ${l.to || "?"}`, sub: `dep. ${l.dep}${l.arr ? ", arr. " + l.arr : ""} local · step ${past + 1}/${L.length} · theoretical` };
-  return { ic: "○", cls: "", txt: past ? `Should be at ${L[past - 1].to || "?"}` : `At ${l.from || "?"}, before departure`, sub: `next: ${stp(l)} ${l.from || "?"} → ${l.to || "?"} on ${fmtDate(l.date)}${l.dep ? " at " + l.dep + " local" : ""} · theoretical` };
+  if (l.date === d && l.dep && hmOk(l.dep) && hmNorm(l.dep) <= now) return { ic: isAir(l) ? "✈" : LEG_T[legT(l)][0], cls: "c-blue", txt: `On the way: ${stp(l)} ${l.from || "?"} → ${l.to || "?"}`, sub: `dep. ${l.dep}${l.arr ? ", arr. " + l.arr : ""} local · step ${past + 1}/${L.length} · ${trSched(l) || "theoretical"}` };
+  return { ic: "○", cls: "", txt: past ? `Should be at ${L[past - 1].to || "?"}` : `At ${l.from || "?"}, before departure`, sub: `next: ${stp(l)} ${l.from || "?"} → ${l.to || "?"} on ${fmtDate(l.date)}${l.dep ? " at " + l.dep + " local" : ""}${trSched(l) ? " · " + trSched(l) : " · theoretical"}` };
 }
 function trTrackPanel() {
   const ts = trTrips(); if (!ts.length) return "";
@@ -158,8 +167,11 @@ function trTrackPanel() {
 }
 async function trTrackRun(quiet) {
   const nos = [...new Set(trTrips().flatMap(f => trLegs(f).filter(isAir).map(l => trNo(l.flightNo))).filter(Boolean))]; if (!nos.length || !SERVER || !API) return;
-  try { const r = await API.call("POST", "fr24/flights", { flights: nos }); TRK = { at: r.at || new Date().toISOString(), items: r.items || {}, errors: r.errors || [] }; if (!quiet) toast("Positions updated"); }
+  try { const r = await API.call("POST", "fr24/flights", { flights: nos }); TRK = { at: r.at || new Date().toISOString(), items: r.items || {}, errors: r.errors || [], sched: (TRK && TRK.sched) || {} }; if (!quiet) toast("Positions updated"); }
   catch (e) { if (!quiet) toast(e.message || "Tracking unavailable for now."); return; }
+  /* official schedules (AeroDataBox) of the flight legs of today and tomorrow: scheduled / estimated times, gate */
+  try { const q = [...new Map(trTrips().flatMap(f => trLegs(f).filter(l => isAir(l) && trNo(l.flightNo) && l.date && l.date >= addDays(today(), -1) && l.date <= addDays(today(), 1)).map(l => [trNo(l.flightNo) + "|" + l.date, { flight: trNo(l.flightNo), date: l.date }]))).values()];
+    if (q.length) { const r = await API.call("POST", "fr24/schedules", { items: q }); if (!r.off) { TRK.sched = Object.assign(TRK.sched || {}, r.items || {}); if ((r.errors || []).length) TRK.errors = [...TRK.errors, ...r.errors]; } } } catch (e) { }
   if (route() === "voyages") render(true);
 }
 ACTIONS["tr-track"] = () => trTrackRun(false);
