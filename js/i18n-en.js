@@ -761,7 +761,7 @@ Object.assign(EN, {
   "Cliquez ou glissez sur les cases pour appliquer. Cliquez à nouveau sur le code pour arrêter.": "Click or drag over the cells to apply. Click the code again to stop.",
   "Jour (08-20)": "Day (08-20)", "Nuit (20-08)": "Night (20-08)", "Jour ou nuit (à affecter)": "Day or night (to assign)", "Jour de voyage (aller ou retour)": "Travel day (to or from the station)",
   "À la station, sans shift précis": "At the station, no set shift", "Formation sur le terrain (OJT)": "On-the-job training (OJT)", "Formation": "Training", "Repos / congé": "Off / leave",
-  "Autre station (détaché / flight mech)": "Other station (detached / flight mech)", "Équipe de jour": "Day shift", "Équipe de nuit": "Night shift", "Présent, équipe à affecter": "Present, shift to assign",
+  "Autre station (détaché / Flying Spanner)": "Other station (detached / Flying Spanner)", "Équipe de jour": "Day shift", "Équipe de nuit": "Night shift", "Présent, équipe à affecter": "Present, shift to assign",
   "Présent, sans équipe": "Present, no shift", "Voyage": "Travel", "Repos": "Off", "Compte comme": "Counts as", "Libellé": "Label", "Enregistrer les libellés": "Save labels",
   "Code de 3 lettres d'une autre station": "3-letter code of another station", "Équipe de jour (08-20)": "Day shift (08-20)", "Équipe de nuit (20-08)": "Night shift (20-08)",
   "Personne de prévu.": "No one scheduled.", "Hors équipe aujourd'hui": "Not on shift today", "Jour": "Day", "Nuit": "Night", "Début": "Start", "Fin": "End",

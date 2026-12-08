@@ -56,7 +56,7 @@ function rx_clean_name($v) {
     while (preg_match('/^(.*\S)\s+([A-Z0-9\/+]{2,}|Only)$/u', $s, $m) && str_contains($m[1], ' ')) $s = $m[1];   // FAA, DL, FAA Only…
     return $s;
 }
-/* cadres épais du roster : noir = flight mech, bleu = détaché en outstation ; index de style → 'fm' | 'out' */
+/* cadres épais du roster : noir = Flying Spanner, bleu = détaché en outstation ; index de style → 'fm' | 'out' */
 function rx_duty_styles(ZipArchive $z) {
     $x = $z->getFromName('xl/styles.xml'); if ($x === false) return [];
     $d = @simplexml_load_string($x); if (!$d) return [];
@@ -177,7 +177,7 @@ function rx_plan($parsed, $from, $to) {
 /* « 1-10 D/N · 11 T · 12 TLV » */
 function rx_runs($days) {
     $out = []; $cur = null; $a = $b = 0;
-    foreach ($days as $k => $c) { $code = $c['c'] . (($c['c'] === 'C' && !empty($c['start'])) ? " {$c['start']}-{$c['end']}" : '') . (!empty($c['duty']) ? ($c['duty'] === 'fm' ? ' [flight mech]' : ' [outstation]') : '');
+    foreach ($days as $k => $c) { $code = $c['c'] . (($c['c'] === 'C' && !empty($c['start'])) ? " {$c['start']}-{$c['end']}" : '') . (!empty($c['duty']) ? ($c['duty'] === 'fm' ? ' [Flying Spanner]' : ' [outstation]') : '');
         if ($cur === $code && (int) $k === $b + 1) { $b = (int) $k; continue; }
         if ($cur !== null) $out[] = ($a === $b ? $a : "$a-$b") . " $cur"; $cur = $code; $a = $b = (int) $k; }
     if ($cur !== null) $out[] = ($a === $b ? $a : "$a-$b") . " $cur";
@@ -218,7 +218,7 @@ function rx_propose_import($who, $role, $in) {
     $plan = rx_plan($p, $from, $to);
     if (!$plan['months']) return ['error' => "Aucun mois du fichier entre $from et $to. Mois du fichier : " . $p['months'][0] . ' à ' . end($p['months'])];
     $base = ['sheet' => $p['sheet'], 'months' => $plan['months'][0] . ' → ' . end($plan['months']), 'people' => $plan['people'], 'notInStaff' => $plan['unmatched'], 'unknownCodesNotImported' => $plan['unknownCodes'],
-        'codes' => 'thick black frame → flight mech duty, thick blue frame → outstation duty · D/N!!, D/N? → D/N (remark kept) · E → C 16:00-00:30 · T+D / D+T → D (remark) · FLT → T · 3-letter airport → detached at that station · empty cell → day cleared'];
+        'codes' => 'thick black frame → Flying Spanner duty, thick blue frame → outstation duty · D/N!!, D/N? → D/N (remark kept) · E → C 16:00-00:30 · T+D / D+T → D (remark) · FLT → T · 3-letter airport → detached at that station · empty cell → day cleared'];
     if (!$plan['docs']) return ['ok' => true, 'noChange' => true] + $base + ['todo' => "Le roster de l'outil est déjà identique au fichier pour ces mois : dis-le simplement."];
     $tok = rx_pending_add($who, ['kind' => 'roster', 'coll' => 'roster', 'id' => '', 'fileId' => $f[0], 'sheet' => $p['sheet'], 'from' => $from, 'to' => $to, 'sig' => $plan['sig'],
         'label' => 'Roster ' . $plan['months'][0] . ' → ' . end($plan['months'])]);
