@@ -14,6 +14,7 @@
 //  GET    auth/me · POST auth/logout · auth/users (admin) · POST auth/test-mail (admin)
 //  POST   import                        import en masse { "coll": { "id": {...}, ... }, ... }
 //  GET    export                        export complet (sauvegarde)
+//  GET|POST|PATCH platform/orgs        organismes (voir api/tenant.php)
 //  POST   files                         envoi d'un fichier (multipart, champ "file")
 //  GET    files/{id}                    lecture d'un fichier
 //  DELETE files/{id}                    suppression d'un fichier
@@ -42,7 +43,7 @@ $route = $parts[0] ?? '';
 
 try {
     if ($route === 'health') {
-        out(['ok' => true, 'rev' => current_rev(), 'time' => now_ms()]);
+        out(['ok' => true, 'rev' => current_rev(), 'time' => now_ms(), 'org' => org_current()['slug'] ?? null]);
     }
 
     auth_public_routes($route, $parts, $method);    // auth/status, auth/request, auth/verify
@@ -57,6 +58,7 @@ try {
     sbx_guard($route, $parts, $method);   // hors transaction (MySQL valide implicitement toute transaction sur un CREATE)
     $role = role_of($who);
     $pdo  = db();
+    platform_routes($route, $parts, $method, $who);   // organismes (clé d'accès de la plateforme seulement)
     auth_private_routes($route, $parts, $method, $who);
     assistant_routes($route, $parts, $method, $who, $role);
     log_routes($route, $parts, $method, $who, $role);
@@ -196,7 +198,7 @@ try {
 
     // ---------- Fichiers ----------
     if ($route === 'files') {
-        $dir = cfg('upload_dir');
+        $dir = upload_dir();
         if (!is_dir($dir)) mkdir($dir, 0750, true);
         $fid = $parts[1] ?? null;
 

@@ -45,5 +45,8 @@ Environnement de test chez ONE.COM (`test.my-145-station.com`) : workflow « Dé
 - **Historique** (`ways_log`) : chaque écriture est notée (qui, quoi, quand, champs changés), conservé 2 ans.
 - Les clés et secrets (Dropbox, WhatsApp, Anthropic) restent dans `ways_kv` et ne sont jamais renvoyés au navigateur.
 
+## Organismes (multi-clients)
+Chaque organisme a ses propres tables (préfixe, ex. `o_beta_docs`) et son propre dossier de fichiers (`upload_dir-<slug>`) ; l'organisme d'une requête vient de l'adresse appelée. Challenge Technic (slug `challenge`, code `CHT`) garde les tables `ways_*` d'origine. Toute requête SQL passe par `db()` (`TenantPDO`, `api/tenant.php`). Registre : `platform/orgs` (clé d'accès de la plateforme).
+
 ## Rôles (provisoires)
 Administrateur, Bureau, Terrain. Les rôles de la station (Station Lead, Admin paramétrable, Shift Foreman, Engineer, Mechanic, Store Keeper, Helper) arrivent avec le module Personnel.

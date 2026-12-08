@@ -108,7 +108,7 @@ function wa_send_file_to_me($who, $in) {
     $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? '')); $path = trim((string) ($in['dropboxPath'] ?? ''));
     if ($fid !== '') {
         $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$fid]); $meta = $st->fetch(PDO::FETCH_ASSOC);
-        $f = rtrim(cfg('upload_dir'), '/') . "/$fid";
+        $f = rtrim(upload_dir(), '/') . "/$fid";
         if (!$meta || !is_file($f)) return ['error' => "Fichier introuvable dans l'outil ($fid)."];
         if ((int) $meta['size'] > 95 * 1048576) return ['error' => 'Fichier trop volumineux pour WhatsApp (100 Mo maximum).'];
         $bytes = file_get_contents($f); $name = (string) $meta['name']; $mime = (string) $meta['mime'] ?: 'application/octet-stream';
@@ -325,7 +325,7 @@ function wa_media($med, $type) {
     if ((int) ($info['file_size'] ?? 0) > 15 * 1048576) throw new RuntimeException('fichier de plus de 15 Mo');
     [$bytes, $ct] = wa_http('GET', $info['url'] ?? '', null, true, 60);
     $mime = (string) ($info['mime_type'] ?? $ct ?: 'application/octet-stream');
-    $dir = rtrim(cfg('upload_dir'), '/'); if (!is_dir($dir)) mkdir($dir, 0750, true);
+    $dir = rtrim(upload_dir(), '/'); if (!is_dir($dir)) mkdir($dir, 0750, true);
     $id = bin2hex(random_bytes(16)); file_put_contents("$dir/$id", $bytes);
     $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'][$mime] ?? 'bin';
     $name = mb_substr((string) ($med['filename'] ?? ($type === 'image' ? 'photo-whatsapp-' . date('Ymd-His') . ".$ext" : "document.$ext")), 0, 200);

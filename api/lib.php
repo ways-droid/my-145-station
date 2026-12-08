@@ -1,5 +1,6 @@
 <?php
 // Fonctions communes de l'API my-145-station
+require_once __DIR__ . '/tenant.php';
 
 function cfg($key = null) {
     static $c = null;
@@ -14,10 +15,11 @@ function cfg($key = null) {
 function db() {
     static $pdo = null;
     if ($pdo === null) {
-        $pdo = new PDO(cfg('dsn'), cfg('db_user'), cfg('db_pass'), [
+        $pdo = new TenantPDO(cfg('dsn'), cfg('db_user'), cfg('db_pass'), [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+        org_bind($pdo);   // organisme de la requête : ses tables (api/tenant.php)
     }
     return $pdo;
 }

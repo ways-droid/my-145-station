@@ -440,7 +440,7 @@ function ai_image_tiles($path, $name) {
 
 /* fichier joint → bloc document (PDF) ou image pour Claude ; seulement pour la question en cours */
 function ai_file_blocks($files, $expand) {
-    $blocks = []; $dir = cfg('upload_dir');
+    $blocks = []; $dir = upload_dir();
     foreach (array_slice((array) $files, 0, 5) as $f) {
         $id = preg_replace('/[^a-f0-9]/', '', (string) ($f['id'] ?? '')); if ($id === '') continue;
         $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$id]); $meta = $st->fetch();

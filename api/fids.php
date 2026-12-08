@@ -14,7 +14,7 @@ function fids_base() { $b = (string) (kv_get('fids_base') ?? ''); return $b !== 
 function fids_norm($f) { $f = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $f)); return preg_match('/^([A-Z0-9]{2}[A-Z]?)0*(\d{1,4}[A-Z]?)$/', $f, $m) ? $m[1] . $m[2] : $f; }
 function fids_rows() {
     // cache dans un fichier (le tableau complet dépasse la colonne kv) ; un échec d'écriture ne bloque jamais les données
-    $cf = rtrim((string) cfg('upload_dir'), '/') . '/.fids-cache.json';
+    $cf = rtrim((string) upload_dir(), '/') . '/.fids-cache.json';
     $c = is_file($cf) ? json_decode((string) @file_get_contents($cf), true) : null;
     if (is_array($c) && ($c['t'] ?? 0) > time() - 300) return $c['rows'];
     $ch = curl_init(fids_base() . '?' . http_build_query(['resource_id' => FIDS_RESOURCE, 'limit' => 1500]));

@@ -203,7 +203,7 @@ function dbx_import_file($path) {
     if (($m['.tag'] ?? '') !== 'file') throw new RuntimeException("Ce n'est pas un fichier.");
     if ((int) ($m['size'] ?? 0) > 20 * 1048576) throw new RuntimeException('Fichier trop volumineux (20 Mo maximum).');
     [$bytes] = dbx_download($p);
-    $dir = rtrim(cfg('upload_dir'), '/'); if (!is_dir($dir)) mkdir($dir, 0750, true);
+    $dir = rtrim(upload_dir(), '/'); if (!is_dir($dir)) mkdir($dir, 0750, true);
     $id = bin2hex(random_bytes(16)); file_put_contents("$dir/$id", $bytes);
     $mime = (new finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: 'application/octet-stream';
     $name = mb_substr(basename($p), 0, 255);
@@ -283,7 +283,7 @@ function dbx_tick($budget = 20) {
                 if ($folder === '') { $d['dbxErr'] = "Pas de dossier Dropbox : renseignez « Dossier Dropbox » dans la fiche ou le dossier des véhicules dans Paramètres."; }
                 elseif (!dbx_in_scope($folder)) { $d['dbxErr'] = "Le dossier Dropbox de ce véhicule ($folder) n'est pas dans les dossiers autorisés."; }
                 elseif (empty($d['dbx'])) {
-                    $file = rtrim(cfg('upload_dir'), '/') . '/' . preg_replace('/[^a-f0-9]/', '', (string) $d['file']);
+                    $file = rtrim(upload_dir(), '/') . '/' . preg_replace('/[^a-f0-9]/', '', (string) $d['file']);
                     if (!is_file($file)) { $d['dbxErr'] = 'Fichier introuvable sur le serveur'; }
                     else {
                         $dir = $isOld ? $folder . '/' . DBX_OLD_DIR : $folder;
