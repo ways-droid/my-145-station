@@ -240,6 +240,8 @@ document.addEventListener("click", e => {
   const sync = () => { const c = val("rc-code"); m.querySelector("#rc-st").closest("label").style.display = c === "?" ? "" : "none";
     const cu = c && c !== "?" && rcode(c).k === "custom"; m.querySelector("#rc-start").closest("label").style.display = m.querySelector("#rc-end").closest("label").style.display = cu ? "" : "none"; };
   m.querySelector("#rc-code").onchange = sync; sync();
+  /* choisir une date de fin coche « Appliquer jusqu'au » (sinon seul le jour cliqué changeait) */
+  const rcTo = m.querySelector("#rc-to"); if (rcTo) rcTo.onchange = rcTo.oninput = () => { m.querySelector("#rc-until").checked = rcTo.value > d; };
   if (!ed) m.querySelectorAll(".body input,.body select,.body textarea").forEach(i => i.disabled = true);
   m.querySelector("form").onsubmit = async ev => {
     ev.preventDefault();
