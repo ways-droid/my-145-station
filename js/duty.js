@@ -143,7 +143,8 @@ function travelRosterNote(f) {
    Une mission = une fiche duty (cadre noir / bleu), ou un cadre du roster sans fiche, ou un voyage (vols proches d'une même personne, sans cadre).
    Elle rassemble, dans l'ordre : vols (positioning et Flying Spanner), taxis, train, hôtels et frais, avec leurs pièces jointes.
    Tout est calculé à partir des fiches voyage et du roster : rien n'est copié. */
-const M_TYPE = { fm: ["✈", "Flying Spanner"], out: ["🏢", "Outstation"], trip: ["🧳", "Trip"] };
+const M_TYPE = { fm: ["✈", "Flying Spanner"], out: ["🏢", "Outstation"], trip: ["🧳", "Duty Positioning"] };
+const M_FILT = [["all", "All"], ["fm", "Flying Spanner"], ["trip", "Duty Positioning"], ["out", "Outstation"]];
 const mNear = (m, d) => d && addDays(m.from, -1) <= d && d <= addDays(m.to, 1);
 const mOver = (m, h) => h.checkIn && h.checkIn <= addDays(m.to, 1) && (h.checkOut || h.checkIn) >= m.from;
 const fEnd = f => { const L = trLegs(f); return [f.arrDate, ...L.map(l => l.date), f.date].filter(Boolean).sort().pop(); };
@@ -202,26 +203,37 @@ function missionCost(m) {
   for (const h of m.stays) costAdd(st, h.cost, h.currency);
   return { st, fs };
 }
-const mChip = m => `<span class="dchip d-${m.k}">${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "")}</span>${mFs(m).length && m.k !== "fm" ? ` <span class="chip sm fs-chip">Flying Spanner</span>` : ""}`;
+const mDir = m => { const ds = [...new Set(m.flights.filter(f => !isFS(f)).map(trDir).filter(Boolean))]; return ds.length === 1 ? ds[0] : ""; };
+const mChip = m => `<span class="dchip d-${m.k}">${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "")}</span>${mFs(m).length && m.k !== "fm" ? ` <span class="chip sm fs-chip">Flying Spanner</span>` : ""}${m.k === "trip" && mDir(m) ? ` <span class="chip sm tr-dir-${mDir(m)}" title="${esc(TR_DIR[mDir(m)][1])}">${TR_DIR[mDir(m)][0]}</span>` : ""}`;
+/* équivalent EUR approximatif (taux BCE du jour) des frais en autre devise ; les taux arrivent en arrière-plan puis la page se redessine */
+const FXV = {};
+function eurEq(map) {
+  const cs = Object.keys(map || {}).filter(c => map[c] && c !== "EUR"); if (!cs.length) return "";
+  const miss = cs.filter(c => !(c in FXV)); if (miss.length) { miss.forEach(c => { FXV[c] = undefined; fxRate(c).then(v => { FXV[c] = v ? v.rate : null; if (route() === "voyages") render(true); }); }); return ""; }
+  if (cs.some(c => FXV[c] == null)) return "";
+  return `≈ ${Math.round(Object.entries(map).reduce((a, [c, v]) => a + (c === "EUR" ? v : v * FXV[c]), 0))} EUR`;
+}
 const mIcons = m => { const n = {}; missionSteps(m).forEach(s => n[s.ic] = (n[s.ic] || 0) + 1); return Object.entries(n).map(([i, k]) => `${i}${k > 1 ? "×" + k : ""}`).join(" "); };
 function trMissionList() {
-  const past = trPast(), q = UI.q.toLowerCase();
-  const rows = missions().filter(m => (past ? m.to < today() : m.to >= today()) && (!q || [sName(m.staffId), m.station, ...(m.x?.legs || []).map(l => l.reg), ...m.flights.map(f => [f.reg, f.flightNo, trRoute(f)].join(" "))].join(" ").toLowerCase().includes(q)));
+  const past = trPast(), q = UI.q.toLowerCase(), mf = UI.mFilt || "all";
+  const rows = missions().filter(m => (mf === "all" || m.k === mf) && (past ? m.to < today() : m.to >= today()) && (!q || [sName(m.staffId), m.station, ...(m.x?.legs || []).map(l => l.reg), ...m.flights.map(f => [f.reg, f.flightNo, trRoute(f)].join(" "))].join(" ").toLowerCase().includes(q)));
   if (past) rows.reverse();
   return `<div class="panel">${searchBar("Name, station, aircraft, flight…", [["tous", "Current and upcoming"], ["passe", "Past"]])}
+    <div class="pad row-g wrap"><div class="seg" role="group" aria-label="Mission type">${M_FILT.map(([k, l]) => `<button type="button" data-a="m-filt" data-k="${k}" class="${mf === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div></div>
     <div class="pad small muted">One line per trip, door to door: flights, taxis, hotels and costs, gathered from the travel sheets, the duty sheets and the roster frames.</div>
     <div class="tablewrap"><table><thead><tr><th>Mission</th><th>Person</th><th>Station</th><th>Period</th><th>Steps</th><th class="r">Costs</th></tr></thead><tbody>${rows.map(m => { const c = missionCost(m), nf = missionSteps(m).reduce((a, s) => a + s.files.length, 0);
       return `<tr class="click" data-a="mission-open" data-key="${esc(m.key)}"><td>${mChip(m)}${m.frame ? ` <span class="chip sm c-orange" title="Roster frame without a duty sheet">No sheet yet</span>` : ""}</td><td><b>${esc(sName(m.staffId))}</b></td>
       <td class="mono">${esc(m.station || "—")}</td><td class="num small">${fmtDate(m.from)}${m.to !== m.from ? " → " + fmtDate(m.to) : ""}</td><td class="small">${mIcons(m) || "—"}${nf ? ` · 📎 ${nf}` : ""}</td>
-      <td class="r num small">${esc(costTxt(c.st))}${Object.keys(c.fs).length ? `<div class="muted">FS rebilled: ${esc(costTxt(c.fs))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table>
+      <td class="r num small">${esc(costTxt(c.st))}${eurEq(c.st) ? `<div class="muted">${esc(eurEq(c.st))}</div>` : ""}${Object.keys(c.fs).length ? `<div class="muted">FS rebilled: ${esc(costTxt(c.fs))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table>
       ${rows.length ? "" : `<div class="empty">No mission. Missions come from the flights of the Travel module and from the black (Flying Spanner) or blue (outstation) frames of the roster.</div>`}</div></div>`;
 }
+ACTIONS["m-filt"] = el => { UI.mFilt = el.dataset.k; render(true); };
 ACTIONS["mission-open"] = el => {
   const m = missions().find(k => k.key === el.dataset.key); if (!m) { toast("This mission no longer exists."); return; }
   const steps = missionSteps(m), c = missionCost(m), ed = isOffice() && !readOnly, d0 = m.from;
   modal(`${mHead(`${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "Mission")} · ${esc(sName(m.staffId))}`)}<div class="body">
     <div class="row-g wrap">${mChip(m)}<span class="mono"><b>${esc(m.station || "—")}</b></span><span class="num">${fmtDate(m.from)}${m.to !== m.from ? " → " + fmtDate(m.to) : ""}</span>
-      <span class="small muted">Station costs: <b>${esc(costTxt(c.st))}</b>${Object.keys(c.fs).length ? ` · rebilled to the customer (Flying Spanner): <b>${esc(costTxt(c.fs))}</b>` : ""}</span></div>
+      <span class="small muted">Station costs: <b>${esc(costTxt(c.st))}</b>${eurEq(c.st) ? ` (${esc(eurEq(c.st))})` : ""}${Object.keys(c.fs).length ? ` · rebilled to the customer (Flying Spanner): <b>${esc(costTxt(c.fs))}</b>` : ""}</span></div>
     ${m.frame ? `<div class="hint">Roster frame without a duty sheet: create it to add the sectors flown, taxis and hotels, and to get the report.</div>` : ""}
     <div class="tablewrap"><table class="m-steps"><thead><tr><th>Date</th><th></th><th>Step</th><th>Details</th><th class="r">Cost</th><th></th></tr></thead><tbody>${steps.map(s => `<tr class="click" data-a="${s.a}" data-id="${esc(s.id)}">
       <td class="num small">${fmtDate(s.date)}${s.t && s.t !== "23:59" ? `<div class="mono muted">${esc(s.t)}</div>` : ""}</td><td class="m-ic">${s.ic}</td><td><b class="mono">${esc(s.what)}</b>${s.chip ? `<div>${s.chip}</div>` : ""}</td>

@@ -29,7 +29,7 @@ function chRotation(date, reg, clientId, taken) {
 const numQty = s => { const m = /(\d+(?:[.,]\d+)?)/.exec(String(s || "")); return m ? +m[1].replace(",", ".") : 0; };
 /* propositions de lignes pour les shifts du mois qui n'ont pas encore de lignes */
 function chProposals(ym) {
-  const done = new Set(S.chargeLines.map(l => l.src && l.src.item + "|" + l.src.part).filter(Boolean)), out = [], taken = [], rotOf = {}, seenG = new Map();
+  const done = new Set(S.chargeLines.map(l => l.src && l.src.item + "|" + l.src.part).filter(Boolean)), out = [], taken = [], rotOf = {}, seenG = new Map(), fsDaySeen = new Set(S.chargeLines.filter(l => l.src && String(l.src.part || "").startsWith("fsd:")).map(l => (S.travel.find(t => t.id === l.src.item) || {}).staffId + l.src.part.slice(4)));
   const visits = S.shiftItems.filter(x => x.kind === "visit" && (x.ho || "").startsWith(ym) && x.reg && !x.target).sort((a, b) => (a.ho + (a.arr || "")).localeCompare(b.ho + (b.arr || "")));
   for (const v of visits) {
     /* un avion posé sur deux shifts (jour + nuit) : une seule rotation ; la copie sans travail ne crée pas de ligne */
@@ -64,7 +64,7 @@ function chProposals(ym) {
       description: [e.item, e.note].filter(Boolean).join(" · "), qty: +e.qty || 1, unit: e.unit || p?.unit || "EA", price: p ? +p.price || 0 : 0, currency: p?.currency || "EUR", reviewed: false, invoiced: false, src: { ho: e.ho, item: e.id, part: "eq" }, warn: p ? "" : "Article sans tarif" });
   }
   /* Flying Spanner (module Travel) : la prestation + chaque frais refacturé, avec sa pièce jointe ; rattaché à la rotation de l'avion si elle existe */
-  for (const f of (typeof trFlights === "function" ? trFlights() : []).filter(f => isFS(f) && trActive(f) && f.clientId && (f.date || "").startsWith(ym))) {
+  for (const f of (typeof trFlights === "function" ? trFlights() : []).filter(f => isFS(f) && trActive(f) && f.clientId && ((f.date || "").startsWith(ym) || fsDays(f).some(k => k.date.startsWith(ym))))) {
     const c = client(f.clientId); if (!c) continue;
     const vis = visits.find(v => v.reg && f.reg && digits(v.reg) === digits(f.reg) && Math.abs(daysBetween(v.ho.slice(0, 10), f.date)) <= 1);
     const known = S.chargeLines.find(l => l.src && l.src.item === f.id && l.rotation);
@@ -72,10 +72,13 @@ function chProposals(ym) {
     if (rot) taken.push(rot);
     const L = trLegs(f), mode = FS_MODE[f.fsMode || "operated"][0], who = sName(f.staffId);
     const base = { date: f.date, clientId: c.id, company: chCode(c), reg: f.reg || "", rotation: rot, currency: f.currency || "EUR", reviewed: false, invoiced: false };
+    /* un Flying Spanner Day par jour (FS T compris), au prix du Standard job ; une ancienne ligne « par vol » (part fs) remplace les jours */
     if (!done.has(f.id + "|fs")) { const j = fsJobFor(f.reg, c.id), pr = j ? jobPrice(j, c.id, (typeof aircraftOf === "function" && aircraftOf(f.reg)?.acType) || "") : null;
-      out.push(Object.assign({}, base, { type: "Flying Spanner", workType: j ? j.name : "Flying Spanner", productId: "", description: `FLYING SPANNER ${mode.toUpperCase()} · ${L[0].flightNo || ""} ${L[0].from || "?"}-${L[0].to || "?"} · ${who}`.slice(0, 300),
-        qty: 1, unit: "EA", price: pr ? pr.price : 0, currency: j ? j.currency || "EUR" : base.currency, src: { item: f.id, part: "fs", travel: 1 }, warn: pr && pr.price ? "" : "No Flying Spanner price: add one in Standard jobs" })); }
-    for (const k of trFlightCosts(f)) { const part = "fsc:" + k.id; if (done.has(f.id + "|" + part)) continue;
+      for (const k of fsDays(f)) { const part = "fsd:" + k.date; if (!k.bill || !k.date.startsWith(ym) || done.has(f.id + "|" + part) || fsDaySeen.has(f.staffId + k.date)) continue; fsDaySeen.add(f.staffId + k.date);
+        const lg = L.filter(l => l.date === k.date);
+        out.push(Object.assign({}, base, { date: k.date, type: "Flying Spanner", workType: j ? j.name : "Flying Spanner Day", productId: "", description: `FLYING SPANNER DAY${k.t ? (k.date < f.date ? " (FS T, travel to the flight)" : " (FS T, return travel)") : ""} · ${mode.toUpperCase()} · ${(lg.length ? lg : [k.date < f.date ? L[0] : L[L.length - 1]]).map(l => `${l.flightNo || ""} ${l.from || "?"}-${l.to || "?"}`.trim()).join(" / ")} · ${who}`.slice(0, 300),
+          qty: 1, unit: "DAY", price: pr ? pr.price : 0, currency: j ? j.currency || "EUR" : base.currency, src: { item: f.id, part, travel: 1 }, warn: pr && pr.price ? "" : "No Flying Spanner Day price: add one in Standard jobs" })); } }
+    if ((f.date || "").startsWith(ym)) for (const k of trFlightCosts(f)) { const part = "fsc:" + k.id; if (done.has(f.id + "|" + part)) continue;
       out.push(Object.assign({}, base, { type: "Expenses", workType: k.what, productId: "", description: [k.what, k.note, k.orig ? k.orig + " converted at the ECB rate" : "", who].filter(Boolean).join(" · ").slice(0, 300), qty: 1, unit: "EA", price: k.amount, currency: k.currency || base.currency,
         files: (k.files || []).slice(), src: { item: f.id, part, travel: 1 } })); }
   }

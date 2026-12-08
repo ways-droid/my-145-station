@@ -37,7 +37,7 @@ ACTIONS["job-form"] = el => {
   const j = dup || all.find(x => x.id === el.dataset.id) || { name: "", hours: "", incl: "", price: "", currency: (all[0] || {}).currency || "EUR", prices: [] };
   const cls = S.clients.slice().sort(byName);
   const m = modal(`${mHead(j.id ? "Standard job" : "New standard job")}<form><div class="body"><div class="fields">
-    ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}${field("jb-kind", "Kind", j.kind || "", { type: "select", options: [["", "Tech Log task (Daily, Transit…)"], ["fs", "Flying Spanner (Travel, same price Operated / Covered)"]] })}
+    ${field("jb-name", "Name (button in the shift)", j.name, { autofocus: true, ph: "e.g. Daily Inspection" })}${field("jb-kind", "Kind", j.kind || "", { type: "select", options: [["", "Tech Log task (Daily, Transit…)"], ["fs", "Flying Spanner Day (price per full day, same for Operated / Covered, FS T days included)"]] })}
     ${field("jb-hours", "Theoretical labour hours (information)", j.hours, { cls: "mono", ph: "e.g. 1.5" })}${field("jb-incl", "Defect rectification hours included", j.incl, { cls: "mono", ph: "e.g. 1" })}
     ${field("jb-client", "Customer (empty = all)", j.clientId || "", { type: "select", options: [["", "All customers"], ...cls.map(c => [c.id, chCode(c) ? chCode(c) + " · " + c.name : c.name])] })}
     ${field("jb-actype", "Aircraft type (empty = all)", j.acType || "", { ph: "e.g. B747" })}${field("jb-regs", "Registrations only (empty = all)", j.regs || "", { cls: "mono", ph: "e.g. OO-ACE, OO-ACF" })}
