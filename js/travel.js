@@ -83,6 +83,7 @@ function travelToBook(days = 60) {
     if (!x || x.c !== "T") continue;
     const date = `${r.month}-${String(d).padStart(2, "0")}`; if (date < today() || date > end) continue;
     const p = staff(r.staffId); if (!p || p.active === false) continue;
+    if ([1, -1].some(n => rcell(r.staffId, addDays(date, n))?.c === "UFC")) continue;   // T à côté d'un UFC : la personne ne vient pas, pas de vol à réserver
     const du = typeof dutyFor === "function" ? dutyFor(r.staffId, date) : null;   // T d'un déplacement Flying Spanner / outstation : vol dans la fiche duty
     const ok = du ? [du.out, du.back].some(f => f && (f.flightNo || f.pnr) && Math.abs(daysBetween(f.date || date, date)) <= 1)
       : trFlights().some(f => trActive(f) && f.staffId === r.staffId && trLegs(f).some(l => (l.date || f.date) && Math.abs(daysBetween(l.date || f.date, date)) <= 1));

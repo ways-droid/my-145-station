@@ -127,8 +127,8 @@ function rx_code($v) {
     $u = strtoupper(trim(preg_replace('/\s+/', ' ', $v)));
     if ($u === '') return null;
     if (preg_match('#^D\s*/\s*N\b#', $u)) return ['c' => 'D/N'] + ($u !== 'D/N' ? ['note' => $v] : []);
-    if (in_array($u, ['D', 'N', 'T', 'TLV', 'OJT', 'TRNG', 'OFF'], true)) return ['c' => $u];
-    if ($u === 'E') return ['c' => 'C', 'start' => '16:00', 'end' => '00:30', 'note' => 'E (evening 16:00-00:30)'];
+    if (in_array($u, ['D', 'N', 'T', 'TLV', 'OJT', 'TRNG', 'OFF', 'UFC'], true)) return ['c' => $u];
+    if ($u === 'E') return ['c' => 'E'];
     if (preg_match('/^(?:T|FLT)\s*\+\s*([DN])$/', $u, $m) || preg_match('/^([DN])\s*\+\s*(?:T|FLT)$/', $u, $m)) return ['c' => $m[1], 'note' => $v];
     if ($u === 'FLT') return ['c' => 'T', 'note' => 'FLT'];
     if (preg_match('/COURSE|TRAINING|\bTRNG\b/', $u)) return ['c' => 'TRNG', 'note' => $v];
@@ -218,7 +218,7 @@ function rx_propose_import($who, $role, $in) {
     $plan = rx_plan($p, $from, $to);
     if (!$plan['months']) return ['error' => "Aucun mois du fichier entre $from et $to. Mois du fichier : " . $p['months'][0] . ' à ' . end($p['months'])];
     $base = ['sheet' => $p['sheet'], 'months' => $plan['months'][0] . ' → ' . end($plan['months']), 'people' => $plan['people'], 'notInStaff' => $plan['unmatched'], 'unknownCodesNotImported' => $plan['unknownCodes'],
-        'codes' => 'thick black frame → Flying Spanner duty, thick blue frame → outstation duty · D/N!!, D/N? → D/N (remark kept) · E → C 16:00-00:30 · T+D / D+T → D (remark) · FLT → T · 3-letter airport → detached at that station · empty cell → day cleared'];
+        'codes' => 'thick black frame → Flying Spanner duty, thick blue frame → outstation duty · UFC = unforeseen circumstances (absent, keep UFC) · D/N!!, D/N? → D/N (remark kept) · E = evening shift (keep E) · T+D / D+T → D (remark) · FLT → T · 3-letter airport → detached at that station · empty cell → day cleared'];
     if (!$plan['docs']) return ['ok' => true, 'noChange' => true] + $base + ['todo' => "Le roster de l'outil est déjà identique au fichier pour ces mois : dis-le simplement."];
     $tok = rx_pending_add($who, ['kind' => 'roster', 'coll' => 'roster', 'id' => '', 'fileId' => $f[0], 'sheet' => $p['sheet'], 'from' => $from, 'to' => $to, 'sig' => $plan['sig'],
         'label' => 'Roster ' . $plan['months'][0] . ' → ' . end($plan['months'])]);
@@ -233,7 +233,7 @@ function rx_propose_changes($who, $role, $in) {
         if (!isset($staff[$sid])) { $err[] = "staffId inconnu : $sid"; continue; }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) || $to < $d) { $err[] = "date invalide : $d"; continue; }
         $c = strtoupper(trim((string) ($x['code'] ?? '')));
-        if ($c !== '' && !in_array($c, ['D', 'N', 'D/N', 'C', 'T', 'TLV', 'OJT', 'TRNG', 'OFF'], true) && !preg_match('/^[A-Z]{3}$/', $c)) { $err[] = "code inconnu : $c"; continue; }
+        if ($c !== '' && !in_array($c, ['D', 'N', 'E', 'D/N', 'C', 'T', 'TLV', 'OJT', 'TRNG', 'OFF', 'UFC'], true) && !preg_match('/^[A-Z]{3}$/', $c)) { $err[] = "code inconnu : $c"; continue; }
         $cell = $c === '' ? null : ['c' => $c] + ($c === 'C' ? ['start' => (string) ($x['start'] ?? '06:00'), 'end' => (string) ($x['end'] ?? '18:00')] : []) + (trim((string) ($x['note'] ?? '')) !== '' ? ['note' => mb_substr(trim((string) $x['note']), 0, 300)] : []);
         if ($cell && in_array((string) ($x['duty'] ?? ''), ['fm', 'out'], true)) $cell['duty'] = (string) $x['duty'];
         for ($t = $d, $i = 0; $t <= $to && $i < 92; $t = gmdate('Y-m-d', strtotime("$t +1 day")), $i++) $ch[] = [$sid, $t, $cell];
