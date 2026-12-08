@@ -122,13 +122,20 @@ function rx_parse_file($path, $want = '') {
     if ($best) $best['sheets'] = $names;
     return $best;
 }
+/* codes du roster : par défaut + ceux ajoutés par un admin (settings.company.rosterCodes) */
+function rx_codes(): array {
+    static $k = null; if ($k !== null) return $k;
+    $k = ['D', 'N', 'E', 'D/N', 'C', 'T', 'TLV', 'OJT', 'TRNG', 'OFF', 'UFC'];
+    $r = get_doc('settings', 'company'); $set = $r && empty($r['deleted']) ? (json_decode($r['data'], true) ?: []) : [];
+    foreach ((array) ($set['rosterCodes'] ?? []) as $x) if (is_array($x) && !empty($x['c'])) $k[] = strtoupper((string) $x['c']);
+    return $k = array_values(array_unique($k));
+}
 /* code de l'Excel → case du roster de l'outil ; null = vide ; false = inconnu (signalé, pas importé) */
 function rx_code($v) {
     $u = strtoupper(trim(preg_replace('/\s+/', ' ', $v)));
     if ($u === '') return null;
     if (preg_match('#^D\s*/\s*N\b#', $u)) return ['c' => 'D/N'] + ($u !== 'D/N' ? ['note' => $v] : []);
-    if (in_array($u, ['D', 'N', 'T', 'TLV', 'OJT', 'TRNG', 'OFF', 'UFC'], true)) return ['c' => $u];
-    if ($u === 'E') return ['c' => 'E'];
+    if ($u !== 'C' && $u !== 'D/N' && in_array($u, rx_codes(), true)) return ['c' => $u];
     if (preg_match('/^(?:T|FLT)\s*\+\s*([DN])$/', $u, $m) || preg_match('/^([DN])\s*\+\s*(?:T|FLT)$/', $u, $m)) return ['c' => $m[1], 'note' => $v];
     if ($u === 'FLT') return ['c' => 'T', 'note' => 'FLT'];
     if (preg_match('/COURSE|TRAINING|\bTRNG\b/', $u)) return ['c' => 'TRNG', 'note' => $v];
@@ -233,7 +240,7 @@ function rx_propose_changes($who, $role, $in) {
         if (!isset($staff[$sid])) { $err[] = "staffId inconnu : $sid"; continue; }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) || $to < $d) { $err[] = "date invalide : $d"; continue; }
         $c = strtoupper(trim((string) ($x['code'] ?? '')));
-        if ($c !== '' && !in_array($c, ['D', 'N', 'E', 'D/N', 'C', 'T', 'TLV', 'OJT', 'TRNG', 'OFF', 'UFC'], true) && !preg_match('/^[A-Z]{3}$/', $c)) { $err[] = "code inconnu : $c"; continue; }
+        if ($c !== '' && !in_array($c, rx_codes(), true) && !preg_match('/^[A-Z]{3}$/', $c)) { $err[] = "code inconnu : $c"; continue; }
         $cell = $c === '' ? null : ['c' => $c] + ($c === 'C' ? ['start' => (string) ($x['start'] ?? '06:00'), 'end' => (string) ($x['end'] ?? '18:00')] : []) + (trim((string) ($x['note'] ?? '')) !== '' ? ['note' => mb_substr(trim((string) $x['note']), 0, 300)] : []);
         if ($cell && in_array((string) ($x['duty'] ?? ''), ['fm', 'out'], true)) $cell['duty'] = (string) $x['duty'];
         for ($t = $d, $i = 0; $t <= $to && $i < 92; $t = gmdate('Y-m-d', strtotime("$t +1 day")), $i++) $ch[] = [$sid, $t, $cell];

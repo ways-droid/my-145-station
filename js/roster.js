@@ -6,10 +6,13 @@
    Couverture : pour chaque jour et chaque équipe (jour 08-20, nuit 20-08), nombre de personnes présentes qualifiées
    par type d'avion, et nombre avec I (approbation israélienne, requise pour signer les avions 4X-). */
 const RCODE_DEF = [
-  ["D", "Day", "day", "green"], ["N", "Night", "night", "blue"], ["E", "Evening", "evening", "amber"], ["D/N", "Jour ou nuit (à affecter)", "pending", "purple"],
-  ["C", "Horaire libre", "custom", "teal"], ["T", "Jour de voyage (aller ou retour)", "travel", "orange"], ["TLV", "À la station, sans shift précis", "station", "grey"],
-  ["OJT", "Formation sur le terrain (OJT)", "training", "yellow"], ["TRNG", "Formation", "training", "yellow"], ["OFF", "Repos / congé", "off", "white"], ["UFC", "Unforeseen circumstances: does not come", "off", "ufc"]];
-const RKIND_LBL = { day: "Équipe de jour", night: "Équipe de nuit", evening: "Evening shift", pending: "Présent, équipe à affecter", station: "Présent, sans équipe", custom: "Horaire libre", travel: "Voyage", other: "Autre", training: "Formation", off: "Repos", away: "Autre station (détaché / Flying Spanner)" };
+  ["D", "Day", "day", "green"], ["N", "Night", "night", "blue"], ["E", "Evening", "evening", "amber"], ["D/N", "Day or night (shift to assign)", "pending", "purple"],
+  ["C", "Custom hours", "custom", "teal"], ["T", "Travel day (outbound or return)", "travel", "orange"], ["TLV", "At the station, no specific shift", "station", "grey"],
+  ["OJT", "On-the-job training (OJT)", "training", "yellow"], ["TRNG", "Training", "training", "yellow"], ["OFF", "Rest / leave", "off", "white"], ["UFC", "Unforeseen circumstances: does not come", "off", "ufc"]];
+/* codes que la logique utilise : modifiables (libellé, couleur) mais pas supprimables */
+const RCODE_CORE = ["D", "N", "E", "D/N", "C", "T", "OFF"];
+const RCOLS = ["green", "blue", "amber", "purple", "teal", "orange", "grey", "yellow", "white", "red", "ufc"];
+const RKIND_LBL = { day: "Day shift (manpower)", night: "Night shift (manpower)", evening: "Evening shift (manpower)", pending: "Present, shift to assign", station: "Present, no shift", custom: "Custom hours (manpower)", travel: "Travel", other: "Other", training: "Training", off: "Absent / rest", away: "Other station (detached / Flying Spanner)" };
 /* type de contrat : chaque type a ses horaires standards (Roster → Codes), en heure locale de la station */
 const CONTRACT_DEF = { contractor: [["D", "08:00", "20:00"], ["N", "20:00", "08:00"]], employee: [["E", "16:00", "00:30"], ["N", "00:00", "08:30"], ["D", "08:00", "16:30"]] };
 const CONTRACT_LBL = { contractor: "Contractor", employee: "Employee" };
@@ -17,8 +20,12 @@ const contractOf = p => p && p.contract === "employee" ? "employee" : "contracto
 const contractShifts = k => { const s = (settings().contractShifts || {})[k]; return Array.isArray(s) && s.length ? s : CONTRACT_DEF[k].map(([c, start, end]) => ({ c, start, end })); };
 const stdHours = (p, c) => contractShifts(contractOf(p)).find(x => x.c === c) || (c === "D" || c === "N" ? contractShifts("contractor").find(x => x.c === c) : null);
 const ltTxt = (a, b) => `${a} - ${b} LT`;
-const rcodes = () => { const lbl = settings().rosterLabels || {}; return RCODE_DEF.map(([c, l, k, col]) => ({ c, l: lbl[c] || l, k, col })); };
-const rcode = c => rcodes().find(x => x.c === c) || (/^[A-Z]{3}$/.test(c || "") ? { c, l: "Détaché · " + c, k: "away", col: "red" } : { c, l: c, k: "other", col: "grey" });
+/* liste des codes : settings.rosterCodes (éditée par un admin dans Roster → Codes) ; sinon les codes par défaut (+ anciens libellés personnalisés) */
+const rcodes = () => { const st = settings(), own = st.rosterCodes;
+  if (Array.isArray(own) && own.length) { const l = own.filter(x => x && x.c).map(x => ({ c: String(x.c), l: x.l || x.c, k: RKIND_LBL[x.k] ? x.k : "other", col: RCOLS.includes(x.col) ? x.col : "grey" }));
+    return [...l, ...RCODE_DEF.filter(([c]) => RCODE_CORE.includes(c) && !l.some(x => x.c === c)).map(([c, lb, k, col]) => ({ c, l: lb, k, col }))]; }
+  const lbl = st.rosterLabels || {}; return RCODE_DEF.map(([c, l, k, col]) => ({ c, l: lbl[c] || l, k, col })); };
+const rcode = c => rcodes().find(x => x.c === c) || (/^[A-Z]{3}$/.test(c || "") ? { c, l: "Detached · " + c, k: "away", col: "red" } : { c, l: c, k: "other", col: "grey" });
 /* mode édition : le roster ne se modifie qu'après l'avoir activé (bouton), avec un cadre très visible jusqu'à ce qu'on le désactive */
 const rosterEd = () => isOffice() && !readOnly && !!UI.redit;
 window.addEventListener("hashchange", () => { if (UI.redit && !location.hash.startsWith("#roster")) UI.redit = false; });
@@ -137,11 +144,17 @@ function rosterToday() {
   return `${pend.length ? `<div class="banner warn">${plural(pend.length, "personne")} en D/N aujourd'hui, équipe à affecter : ${pend.map(p => esc(p.name)).join(", ")}</div>` : ""}<div class="grid2 grid-even">${shiftKeys().map(list).join("")}</div>${away.length ? `<div class="panel pad stack" style="margin-top:16px"><h3>Hors équipe aujourd'hui</h3>${away.map(([p, x]) => `<div class="list-row"><span>${esc(p.name)}</span><span class="rcode rc-${rcode(x.c).col}">${esc(x.c)}</span><span class="muted small">${esc(tr(rcode(x.c).l))}</span></div>`).join("")}</div>` : ""}`;
 }
 function rosterCodes() {
-  const ed = isAdmin() && !readOnly;
-  return `<form class="panel" id="f-rcodes"><div class="tablewrap"><table><thead><tr><th>Code</th><th>Libellé</th><th>Compte comme</th></tr></thead><tbody>
-    ${rcodes().map(c => `<tr><td><span class="rcode rc-${c.col}">${esc(c.c)}</span></td><td>${ed ? `<input class="rc-lbl" data-c="${esc(c.c)}" value="${esc(c.l)}">` : esc(c.l)}</td><td class="muted">${esc(RKIND_LBL[c.k])}</td></tr>`).join("")}
-    <tr><td><span class="rcode rc-red">LGG</span></td><td class="muted">Code de 3 lettres d'une autre station</td><td class="muted">${RKIND_LBL.away}</td></tr>
-    </tbody></table></div>${ed ? `<div class="pad"><button class="btn primary">Enregistrer les libellés</button></div>` : ""}</form>
+  const ed = isAdmin() && !readOnly, kinds = Object.entries(RKIND_LBL).filter(([k]) => k !== "away");
+  const row = c => `<tr class="rc-row"><td><span class="rcode rc-${esc(c.col)}">${esc(c.c || "?")}</span></td>
+    <td>${ed && !RCODE_CORE.includes(c.c) ? `<input class="mono rc-c" value="${esc(c.c)}" maxlength="6" style="width:80px;text-transform:uppercase" required>` : `<input type="hidden" class="rc-c" value="${esc(c.c)}"><b class="mono">${esc(c.c)}</b>`}</td>
+    <td>${ed ? `<input class="rc-l" value="${esc(c.l)}">` : esc(c.l)}</td>
+    <td>${ed ? `<select class="rc-k" ${RCODE_CORE.includes(c.c) ? "disabled" : ""}>${kinds.map(([k, l]) => `<option value="${k}" ${c.k === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : `<span class="muted">${esc(RKIND_LBL[c.k] || "")}</span>`}</td>
+    <td>${ed ? `<select class="rc-col">${RCOLS.map(k => `<option value="${k}" ${c.col === k ? "selected" : ""}>${k}</option>`).join("")}</select>` : ""}</td>
+    <td>${ed && !RCODE_CORE.includes(c.c) ? `<button type="button" class="x" data-a="rc-del" aria-label="Delete">×</button>` : RCODE_CORE.includes(c.c) ? `<span class="small muted" title="Used by the roster logic: label and colour can change, the code cannot be deleted">built-in</span>` : ""}</td></tr>`;
+  return `<form class="panel" id="f-rcodes"><div class="pad"><h3 class="np">Roster codes</h3><div class="small muted">The kind decides how the code counts: shifts count as manpower, "Absent / rest" and "Travel" do not. A 3-letter code that is not in this list is another station.</div></div>
+    <div class="tablewrap"><table><thead><tr><th></th><th>Code</th><th>Label</th><th>Counts as</th><th>${ed ? "Colour" : ""}</th><th></th></tr></thead><tbody id="rc-body">
+    ${rcodes().map(row).join("")}</tbody><tbody><tr><td><span class="rcode rc-red">LGG</span></td><td></td><td class="muted">3-letter code of another station</td><td class="muted">${esc(RKIND_LBL.away)}</td><td></td><td></td></tr>
+    </tbody></table></div>${ed ? `<div class="pad row-g"><button type="button" class="btn" data-a="rc-add">+ Add a code</button><button class="btn primary">Save the codes</button></div>` : ""}</form>
   <form class="panel" id="f-cshifts" style="margin-top:14px"><div class="pad"><h3>Standard shifts per contract</h3><div class="muted small">Station local time. A contractor or an employee follows these hours in the roster (D, N, E).</div></div><div class="tablewrap"><table><thead><tr><th>Contract</th><th>Code</th><th>Start</th><th>End</th></tr></thead><tbody>
     ${Object.keys(CONTRACT_DEF).flatMap(k => contractShifts(k).map(x => `<tr><td>${esc(CONTRACT_LBL[k])}</td><td><span class="rcode rc-${rcode(x.c).col}${k === "employee" ? " remp" : ""}">${esc(x.c)}</span></td>
       <td><input type="time" class="cs-t" data-k="${k}" data-c="${esc(x.c)}" data-f="start" value="${esc(x.start)}" ${ed ? "" : "disabled"}></td><td><input type="time" class="cs-t" data-k="${k}" data-c="${esc(x.c)}" data-f="end" value="${esc(x.end)}" ${ed ? "" : "disabled"}></td></tr>`)).join("")}
@@ -153,10 +166,23 @@ document.addEventListener("submit", async e => {
   e.target.querySelectorAll(".cs-t").forEach(i => { const r = out[i.dataset.k].find(x => x.c === i.dataset.c); if (r && /^\d{2}:\d{2}$/.test(i.value)) r[i.dataset.f] = i.value; });
   await saveSettings({ contractShifts: out }); toast("Hours saved");
 });
+ACTIONS["rc-add"] = () => { const tb = document.getElementById("rc-body"); if (!tb) return;
+  tb.insertAdjacentHTML("beforeend", `<tr class="rc-row"><td><span class="rcode rc-grey">?</span></td><td><input class="mono rc-c" maxlength="6" style="width:80px;text-transform:uppercase" required placeholder="SICK"></td><td><input class="rc-l" placeholder="Label"></td>
+    <td><select class="rc-k">${Object.entries(RKIND_LBL).filter(([k]) => k !== "away").map(([k, l]) => `<option value="${k}" ${k === "off" ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></td>
+    <td><select class="rc-col">${RCOLS.map(k => `<option value="${k}" ${k === "grey" ? "selected" : ""}>${k}</option>`).join("")}</select></td><td><button type="button" class="x" data-a="rc-del" aria-label="Delete">×</button></td></tr>`);
+  tb.querySelector("tr:last-child .rc-c").focus(); };
+ACTIONS["rc-del"] = el => { const tr0 = el.closest("tr"), c = (tr0.querySelector(".rc-c")?.value || "").trim().toUpperCase();
+  const used = c && S.roster.some(r => Object.values(r.days || {}).some(x => x && x.c === c));
+  if (used) confirmBox(`The code ${esc(c)} is used in the roster. Delete it anyway? Existing days keep the code, shown as "other".`, () => tr0.remove(), "Delete"); else tr0.remove(); };
+document.addEventListener("change", e => { const s = e.target.closest && e.target.closest("#f-rcodes .rc-col"); if (s) { const b = s.closest("tr").querySelector(".rcode"); b.className = "rcode rc-" + s.value; } });
 document.addEventListener("submit", async e => {
   if (e.target.id !== "f-rcodes") return; e.preventDefault();
-  const lbl = {}; e.target.querySelectorAll(".rc-lbl").forEach(i => { const def = RCODE_DEF.find(x => x[0] === i.dataset.c); if (i.value.trim() && i.value.trim() !== def[1]) lbl[i.dataset.c] = i.value.trim(); });
-  await saveSettings({ rosterLabels: lbl }); toast("Libellés enregistrés");
+  const out = [], seen = new Set();
+  for (const r of e.target.querySelectorAll(".rc-row")) { const c = r.querySelector(".rc-c").value.trim().toUpperCase(); if (!c) continue;
+    if (seen.has(c)) { toast(`The code ${c} is in the list twice.`); return; } seen.add(c);
+    const def = rcodes().find(x => x.c === c);
+    out.push({ c, l: r.querySelector(".rc-l").value.trim() || c, k: RCODE_CORE.includes(c) ? def.k : r.querySelector(".rc-k").value, col: r.querySelector(".rc-col").value }); }
+  await saveSettings({ rosterCodes: out }); toast("Codes saved");
 });
 
 /* ---- saisie ---- */
