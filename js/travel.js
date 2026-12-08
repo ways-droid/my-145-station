@@ -45,10 +45,13 @@ const trFlightCosts = f => [...(+f.cost ? [inEur({ id: "ticket", what: "Flight t
   ...(f.costs || []).filter(c => +c.amount).map(c => inEur(Object.assign({}, c), c.amount, c.currency || f.currency || "EUR", c.eur))];
 /* Flying Spanner d'une date (pour le shift et le roster) ; le shift est celui de l'heure de départ du premier vol, sinon tous les shifts du jour */
 const fsOn = date => trFlights().filter(f => trActive(f) && isFS(f) && f.date === date);
+/* jours couverts par un Flying Spanner (du premier au dernier vol) : cadre noir du roster */
+const fsLast = f => [f.date, f.arrDate, ...trLegs(f).map(l => l.date)].filter(Boolean).sort().pop();
+const fsCover = (sid, date) => trFlights().filter(f => trActive(f) && isFS(f) && f.staffId === sid && f.date && f.date <= date && date <= fsLast(f));
 const fsShiftOf = f => { const l = trLegs(f)[0], st = String(settings().stationCode || "TLV").toUpperCase();
   return l.dep && hmOk(l.dep) && (!l.from || l.from.toUpperCase() === st) && typeof stationUtcM === "function" ? shiftOfUtc(stationUtcM(f.date, hmMin(hmNorm(l.dep)))) : ""; };
 const fsSummary = f => { const L = trLegs(f), m = FS_MODE[f.fsMode || "operated"];
-  return `Flying Spanner ${m[0]} · ${chCode(client(f.clientId)) || "?"} ${f.reg || ""} · ${L.map(l => [l.flightNo, `${l.from || "?"}-${l.to || "?"}`, l.dep].filter(Boolean).join(" ")).join(" / ")}${f.fsMode === "covered" ? " · stays on the ground" : ""}`; };
+  return `Flying Spanner ${m[0]} · ${client(f.clientId)?.name || chCode(client(f.clientId)) || "?"} ${f.reg || ""} · ${L.map(l => [l.flightNo, `${l.from || "?"}-${l.to || "?"}`, l.dep && "dep " + l.dep].filter(Boolean).join(" ")).join(" / ")}${f.fsMode === "covered" ? " · stays on the ground" : ""}`; };
 function shiftFs(id, date, sh) {
   const fs = fsOn(date).filter(f => { const k = fsShiftOf(f); return !k || k === id; }); if (!fs.length) return "";
   return `<details class="panel fs-sec" ${UI.fsOpen ? "open" : ""}><summary class="pad small"><span class="chip sm fs-chip">Flying Spanner</span> ${fs.length} · ${esc(fs.map(f => sName(f.staffId) + " (" + (f.reg || "?") + ")").join(", "))}</summary>
@@ -69,7 +72,7 @@ function travelToBook(days = 60) {
     if (!x || x.c !== "T") continue;
     const date = `${r.month}-${String(d).padStart(2, "0")}`; if (date < today() || date > end) continue;
     const p = staff(r.staffId); if (!p || p.active === false) continue;
-    const du = typeof dutyFor === "function" ? dutyFor(r.staffId, date) : null;   // T d'un déplacement flight mech / outstation : vol dans la fiche duty
+    const du = typeof dutyFor === "function" ? dutyFor(r.staffId, date) : null;   // T d'un déplacement Flying Spanner / outstation : vol dans la fiche duty
     const ok = du ? [du.out, du.back].some(f => f && (f.flightNo || f.pnr) && Math.abs(daysBetween(f.date || date, date)) <= 1)
       : trFlights().some(f => trActive(f) && f.staffId === r.staffId && f.date && Math.abs(daysBetween(f.date, date)) <= 1);
     if (!ok) out.push({ staffId: r.staffId, date });

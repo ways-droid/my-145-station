@@ -1,15 +1,15 @@
 "use strict";
-/* ======================= DUTIES : FLIGHT MECH (cadre noir) / OUTSTATION (cadre bleu) =======================
+/* ======================= DUTIES : FLYING SPANNER (cadre noir, ex « flight mech ») / OUTSTATION (cadre bleu) =======================
    Case du roster : { c, duty: "fm" | "out" } (c = code de la station du jour, ou D/N…).
    travel/<id> kind "duty" = { duty, staffId, from, to, station, currency, notes,
      out:  { date, from, to, airline, flightNo, dep, arr, pnr, cost }   vol aller (jour T juste avant le cadre)
      back: { … }                                                         vol retour (jour T juste après)
-     legs:   [{ date, flightNo, from, to, reg, acType, dep, arr, notes }]  secteurs volés (flight mech) avec l'avion
+     legs:   [{ date, flightNo, from, to, reg, acType, dep, arr, notes }]  secteurs volés (Flying Spanner) avec l'avion
      hotels: [{ name, city, checkIn, checkOut, conf, cost }]
      taxis:  [{ date, dep, arr, from, to, cost, notes, files }]   files = reçus (aussi sur hotels) }
    Une fiche couvre les jours encadrés, plus le jour T qui les précède ou les suit (aller et retour dans la même fiche).
    Le roster et le module Voyages ouvrent la même fiche. */
-const DUTY = { fm: { l: "Flight mech", col: "black", ic: "✈" }, out: { l: "Outstation", col: "blue", ic: "🏢" } };
+const DUTY = { fm: { l: "Flying Spanner", col: "black", ic: "✈" }, out: { l: "Outstation", col: "blue", ic: "🏢" } };
 const dutyDocs = () => S.travel.filter(x => x.kind === "duty");
 const dutyFor = (sid, d) => dutyDocs().find(x => x.staffId === sid && x.from <= d && d <= x.to && trActive(x));
 /* jours encadrés contigus autour d'une date, plus le T avant / après */
@@ -68,7 +68,7 @@ function dutyForm(x) {
     ${dFlight("back", "Return flight (travel day after)", x.back, ro)}
     ${field("du-notes", "Notes", x.notes, { type: "textarea", wide: true })}<div class="err" id="du-err"></div></div>
     <footer><div class="left">${x.id && !ro ? `<button type="button" class="btn danger" data-a="duty-del" data-id="${x.id}">${esc(tr("Delete"))}</button>` : ""}
-      ${x.id ? `<button type="button" class="btn" data-a="duty-report" data-id="${x.id}">📄 ${esc(tr(x.duty === "fm" ? "Flight mech report" : "Duty report"))}</button>` : ""}
+      ${x.id ? `<button type="button" class="btn" data-a="duty-report" data-id="${x.id}">📄 ${esc(tr(x.duty === "fm" ? "Flying Spanner report" : "Duty report"))}</button>` : ""}
       <button type="button" class="btn" data-a="duty-roster" data-staff="${esc(x.staffId)}" data-date="${esc(x.from)}">${esc(tr("Show in roster"))}</button></div>
       <button type="button" class="btn" data-close>${esc(tr(ro ? "Close" : "Cancel"))}</button>${ro ? "" : `<button class="btn primary">${esc(tr("Save"))}</button>`}</footer></form>`, "xl");
   if (ro) { m.querySelectorAll("input,select,textarea").forEach(i => i.disabled = true); return; }
@@ -86,14 +86,14 @@ ACTIONS["duty-del"] = el => confirmBox(tr("Delete this duty sheet? The roster fr
 ACTIONS["duty-roster"] = el => { closeModal(); UI.rmonth = el.dataset.date.slice(0, 7); location.hash = "#roster"; render(true); };
 const dutyCost = x => { const c = x.currency || "EUR", m = {}; costAdd(m, x.out?.cost, c); costAdd(m, x.back?.cost, c); (x.hotels || []).forEach(h => costAdd(m, h.cost, c)); (x.taxis || []).forEach(t => costAdd(m, t.cost, c)); return m; };
 
-/* ---- flight mech report (Excel) ---- */
+/* ---- Flying Spanner report (Excel) ---- */
 ACTIONS["duty-report"] = async el => {
   const x = S.travel.find(t => t.id === el.dataset.id); if (!x) return;
   try { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"); } catch { toast(tr("Excel export unavailable for now.")); return; }
   const p = staff(x.staffId), c = x.currency || "EUR", st = settings();
   const fl = f => f ? [f.date || "", [f.airline, f.flightNo].filter(Boolean).join(" "), f.from || "", f.to || "", f.dep || "", f.arr || "", f.pnr || "", f.cost ? `${f.cost} ${c}` : ""] : ["—"];
   const regs = [...new Set((x.legs || []).map(l => [l.reg, l.acType].filter(Boolean).join(" ")).filter(Boolean))];
-  const rows = [[(x.duty === "fm" ? "FLIGHT MECH REPORT" : "OUTSTATION DUTY REPORT") + (st.stationCode ? ` · ${st.stationCode}` : "")], [],
+  const rows = [[(x.duty === "fm" ? "FLYING SPANNER REPORT" : "OUTSTATION DUTY REPORT") + (st.stationCode ? ` · ${st.stationCode}` : "")], [],
     ["Name", p?.name || ""], ["Function", STAFF_FN[p?.function] || ""], ["Duty", DUTY[x.duty]?.l || ""], ["Station / base", x.station || ""], ["Period", `${x.from} → ${x.to}`], ["Days", daysBetween(x.from, x.to) + 1], ["Aircraft", regs.join(", ")], [],
     ["OUTBOUND", "Flight", "From", "To", "Dep LT", "Arr LT", "PNR", "Cost"], fl(x.out), [],
     ["SECTORS (LEGS)"], ["Date", "Flight", "From", "To", "Aircraft reg", "Type", "Dep UTC", "Arr UTC", "Notes"], ...(x.legs || []).map(l => [l.date || "", l.flightNo || "", l.from || "", l.to || "", l.reg || "", l.acType || "", l.dep || "", l.arr || "", l.notes || ""]), ["Total legs", (x.legs || []).length], [],
@@ -104,7 +104,7 @@ ACTIONS["duty-report"] = async el => {
     ["TOTAL COSTS (duty sheet)", costTxt(dutyCost(x))], [], ["Notes", x.notes || ""]];
   const ws = window.XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [{ wch: 18 }, { wch: 16 }, { wch: 10 }, { wch: 10 }, { wch: 13 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 30 }];
   const wb = window.XLSX.utils.book_new(); window.XLSX.utils.book_append_sheet(wb, ws, "Report");
-  await offerFile(`${x.duty === "fm" ? "flight-mech" : "outstation"}-report-${(p?.name || "staff").replace(/\W+/g, "-").toLowerCase()}-${x.from}.xlsx`, new Blob([window.XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  await offerFile(`${x.duty === "fm" ? "flying-spanner" : "outstation"}-report-${(p?.name || "staff").replace(/\W+/g, "-").toLowerCase()}-${x.from}.xlsx`, new Blob([window.XLSX.write(wb, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
 };
 
 /* vols et hôtels des fiches voyage rattachés à la mission de cette fiche (positioning, Flying Spanner, hôtels réservés dans Travel) */
@@ -121,6 +121,10 @@ function rosterCellLinks(sid, d, x) {
   const nb = !x.duty && !du && x.c === "T" ? [addDays(d, 1), addDays(d, -1)].find(n => rcell(sid, n)?.duty) : null;   // T juste avant / après un cadre : même déplacement
   if (nb) out.push(`<button type="button" class="btn sm" data-a="duty-open" data-staff="${sid}" data-date="${nb}">${DUTY[rcell(sid, nb).duty].ic} ${esc(tr("Create the duty sheet (outbound / return flight included)"))}</button>`);
   else if (x.duty || du) out.push(`<button type="button" class="btn sm" data-a="duty-open" data-staff="${sid}" data-date="${d}" ${du ? `data-id="${du.id}"` : ""} data-duty="${esc(x.duty || "")}">${DUTY[(du || x).duty]?.ic || "✈"} ${esc(tr(du ? "Open the duty sheet" : "Create the duty sheet"))}</button>`);
+  /* cadre noir = Flying Spanner : propose la fiche de vol FS si la personne n'en a pas sur ce déplacement */
+  if ((x.duty || du?.duty) === "fm" && isOffice() && !readOnly && typeof fsCover === "function") { const [a, b] = dutyRun(sid, d);
+    if (!trFlights().some(f => trActive(f) && isFS(f) && f.staffId === sid && f.date && a <= fsLast(f) && f.date <= b)) out.push(`<button type="button" class="btn sm" data-a="tr-form" data-kind="flight" data-role="fs" data-staff="${sid}" data-date="${x.c === "T" ? addDays(d, 1) : d}">✈ ${esc(tr("Add the Flying Spanner flight"))}</button>`); }
+  else if (!x.duty && !du && fsCover(sid, d).length) fsCover(sid, d).forEach(f => out.push(`<button type="button" class="btn sm" data-a="tr-form" data-id="${f.id}">✈ ${esc(fsSummary(f))}</button>`));
   if (x.c === "T" && !du && !nb) {
     const fl = trFlights().filter(f => f.staffId === sid && f.date && Math.abs(daysBetween(f.date, d)) <= 1);
     fl.forEach(f => out.push(`<button type="button" class="btn sm" data-a="tr-form" data-id="${f.id}">🛫 ${esc([fmtDate(f.date), `${f.from || "?"} → ${f.to || "?"}`, f.flightNo].filter(Boolean).join(" · "))}</button>`));
@@ -139,7 +143,7 @@ function travelRosterNote(f) {
    Une mission = une fiche duty (cadre noir / bleu), ou un cadre du roster sans fiche, ou un voyage (vols proches d'une même personne, sans cadre).
    Elle rassemble, dans l'ordre : vols (positioning et Flying Spanner), taxis, train, hôtels et frais, avec leurs pièces jointes.
    Tout est calculé à partir des fiches voyage et du roster : rien n'est copié. */
-const M_TYPE = { fm: ["✈", "Flight mech"], out: ["🏢", "Outstation"], trip: ["🧳", "Trip"] };
+const M_TYPE = { fm: ["✈", "Flying Spanner"], out: ["🏢", "Outstation"], trip: ["🧳", "Trip"] };
 const mNear = (m, d) => d && addDays(m.from, -1) <= d && d <= addDays(m.to, 1);
 const mOver = (m, h) => h.checkIn && h.checkIn <= addDays(m.to, 1) && (h.checkOut || h.checkIn) >= m.from;
 const fEnd = f => { const L = trLegs(f); return [f.arrDate, ...L.map(l => l.date), f.date].filter(Boolean).sort().pop(); };
@@ -167,6 +171,7 @@ function missions() {
     m.stays = trStays().filter(h => trActive(h) && h.staffId === m.staffId && !used.has(h.id) && mOver(m, h)); m.stays.forEach(h => used.add(h.id));
     const L = m.flights.flatMap(trLegs), st = String(settings().stationCode || "TLV").toUpperCase();
     m.station = (L.find(l => l.to && l.to.toUpperCase() !== st) || {}).to || L[0]?.to || "";
+    if (m.flights.some(isFS)) m.k = "fm";
   }
   return ms.sort((a, b) => a.from.localeCompare(b.from) || sName(a.staffId).localeCompare(sName(b.staffId)));
 }
@@ -197,7 +202,7 @@ function missionCost(m) {
   for (const h of m.stays) costAdd(st, h.cost, h.currency);
   return { st, fs };
 }
-const mChip = m => `<span class="dchip d-${m.k}">${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "")}</span>${mFs(m).length ? ` <span class="chip sm fs-chip">Flying Spanner</span>` : ""}`;
+const mChip = m => `<span class="dchip d-${m.k}">${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "")}</span>${mFs(m).length && m.k !== "fm" ? ` <span class="chip sm fs-chip">Flying Spanner</span>` : ""}`;
 const mIcons = m => { const n = {}; missionSteps(m).forEach(s => n[s.ic] = (n[s.ic] || 0) + 1); return Object.entries(n).map(([i, k]) => `${i}${k > 1 ? "×" + k : ""}`).join(" "); };
 function trMissionList() {
   const past = trPast(), q = UI.q.toLowerCase();
@@ -209,7 +214,7 @@ function trMissionList() {
       return `<tr class="click" data-a="mission-open" data-key="${esc(m.key)}"><td>${mChip(m)}${m.frame ? ` <span class="chip sm c-orange" title="Roster frame without a duty sheet">No sheet yet</span>` : ""}</td><td><b>${esc(sName(m.staffId))}</b></td>
       <td class="mono">${esc(m.station || "—")}</td><td class="num small">${fmtDate(m.from)}${m.to !== m.from ? " → " + fmtDate(m.to) : ""}</td><td class="small">${mIcons(m) || "—"}${nf ? ` · 📎 ${nf}` : ""}</td>
       <td class="r num small">${esc(costTxt(c.st))}${Object.keys(c.fs).length ? `<div class="muted">FS rebilled: ${esc(costTxt(c.fs))}</div>` : ""}</td></tr>`; }).join("")}</tbody></table>
-      ${rows.length ? "" : `<div class="empty">No mission. Missions come from the flights of the Travel module and from the black (flight mech) or blue (outstation) frames of the roster.</div>`}</div></div>`;
+      ${rows.length ? "" : `<div class="empty">No mission. Missions come from the flights of the Travel module and from the black (Flying Spanner) or blue (outstation) frames of the roster.</div>`}</div></div>`;
 }
 ACTIONS["mission-open"] = el => {
   const m = missions().find(k => k.key === el.dataset.key); if (!m) { toast("This mission no longer exists."); return; }
@@ -222,7 +227,7 @@ ACTIONS["mission-open"] = el => {
       <td class="num small">${fmtDate(s.date)}${s.t && s.t !== "23:59" ? `<div class="mono muted">${esc(s.t)}</div>` : ""}</td><td class="m-ic">${s.ic}</td><td><b class="mono">${esc(s.what)}</b>${s.chip ? `<div>${s.chip}</div>` : ""}</td>
       <td class="small">${esc(s.sub)}</td><td class="r num small">${esc(s.cost || "")}</td><td class="small">${s.files.length ? "📎 " + s.files.length : ""}</td></tr>`).join("")}</tbody></table>
       ${steps.length ? "" : `<div class="empty">No step yet: add the flights, or create the duty sheet.</div>`}</div></div>
-    <footer><div class="left">${m.x ? `<button type="button" class="btn" data-a="duty-open" data-id="${m.x.id}">✎ Duty sheet</button><button type="button" class="btn" data-a="duty-report" data-id="${m.x.id}">📄 ${esc(m.k === "fm" ? "Flight mech report" : "Duty report")}</button>`
+    <footer><div class="left">${m.x ? `<button type="button" class="btn" data-a="duty-open" data-id="${m.x.id}">✎ Duty sheet</button><button type="button" class="btn" data-a="duty-report" data-id="${m.x.id}">📄 ${esc(m.k === "fm" ? "Flying Spanner report" : "Duty report")}</button>`
       : m.frame && ed ? `<button type="button" class="btn" data-a="duty-open" data-staff="${esc(m.staffId)}" data-date="${esc(d0)}" data-duty="${esc(m.k)}">✎ Create the duty sheet</button>` : ""}
       ${ed ? `<button type="button" class="btn" data-a="tr-form" data-kind="flight" data-staff="${esc(m.staffId)}" data-date="${esc(d0)}">+ Flight</button><button type="button" class="btn" data-a="tr-form" data-kind="hotel" data-staff="${esc(m.staffId)}" data-date="${esc(d0)}">+ Hotel</button>` : ""}
       <button type="button" class="btn" data-a="duty-roster" data-staff="${esc(m.staffId)}" data-date="${esc(d0)}">Show in roster</button></div><button type="button" class="btn" data-close>Close</button></footer>`, "xl");
