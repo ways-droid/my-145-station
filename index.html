@@ -732,6 +732,8 @@ tr.faded td { opacity: .5; }
 .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border: 0; border-radius: 999px;
   background: var(--nav); color: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.22); }
 .ai-fab:hover { filter: brightness(1.15); }
+/* phone, form open: Huginn shrinks to a small round button above the form's buttons, so it never covers Save */
+@media (max-width: 760px) { body:has(#modal-root .overlay) .ai-fab { bottom: 120px; right: 10px; padding: 0; width: 46px; height: 46px; justify-content: center; opacity: .9; box-shadow: 0 4px 14px rgba(0,0,0,.3); } body:has(#modal-root .overlay) .ai-fab .ai-fab-l, body:has(#modal-root .overlay) .ai-fab .ai-badge { display: none; } }
 .ai-fab span:first-child { color: #f6c445; font-size: 16px; }
 .ai-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); z-index: 70; background: var(--panel); border-left: 1px solid var(--line);
   box-shadow: -10px 0 30px rgba(0,0,0,.14); display: flex; flex-direction: column; }
