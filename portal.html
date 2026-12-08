@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in – my-145-station</title>
+<style>
+:root { --bg: #f3f5f8; --card: #fff; --ink: #1c2330; --muted: #5d6778; --line: #d9dee7; --accent: #2a5bd7; --err: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f131b; --card: #171c27; --ink: #e6e9ef; --muted: #9aa3b2; --line: #283041; --accent: #6f95f0; --err: #f2b8b5; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 20px; }
+.card { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 28px 24px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
+label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+input { width: 100%; padding: 12px; font-size: 22px; letter-spacing: .3em; text-transform: uppercase; text-align: center; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink); }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { width: 100%; margin-top: 16px; padding: 12px; font-size: 16px; font-weight: 600; border: 0; border-radius: 10px; background: var(--accent); color: #fff; cursor: pointer; }
+button[disabled] { opacity: .6; cursor: default; }
+.msg { min-height: 1.4em; margin-top: 12px; font-size: 14px; color: var(--err); }
+.last { margin-top: 14px; font-size: 14px; color: var(--muted); }
+.last a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>my-145-station</h1>
+  <p>Enter your organisation code to go to your station's sign-in page.</p>
+  <form id="f" autocomplete="off">
+    <label for="code">Organisation code</label>
+    <input id="code" name="code" maxlength="3" inputmode="text" autocapitalize="characters" spellcheck="false" required aria-describedby="msg">
+    <button id="go">Continue</button>
+    <div class="msg" id="msg" role="alert"></div>
+  </form>
+  <div class="last" id="last" hidden></div>
+</main>
+<script>
+(function () {
+  var KEY = 'portal.lastOrg';
+  var f = document.getElementById('f'), inp = document.getElementById('code'), btn = document.getElementById('go'), msg = document.getElementById('msg'), last = document.getElementById('last');
+  var saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+  var q = new URLSearchParams(location.search).get('code');
+  inp.value = (q || (saved && saved.code) || '').toUpperCase().slice(0, 3);
+  if (saved && saved.url) {
+    last.hidden = false;
+    last.textContent = 'Last used: ';
+    var a = document.createElement('a'); a.href = saved.url; a.textContent = saved.name + ' (' + saved.code + ')';
+    last.appendChild(a);
+  }
+  inp.focus();
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = inp.value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{3}$/.test(code)) { msg.textContent = 'The code has 3 letters or digits.'; return; }
+    btn.disabled = true; msg.textContent = '';
+    fetch('api/portal/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        if (!x.ok || !x.d.url) { msg.textContent = x.d.error === 'Unknown organisation code' ? 'Unknown organisation code.' : (x.d.error || 'Not available.'); btn.disabled = false; return; }
+        try { localStorage.setItem(KEY, JSON.stringify({ code: x.d.code, name: x.d.name, url: x.d.url })); } catch (e) {}
+        location.href = x.d.url;
+      })
+      .catch(function () { msg.textContent = 'No connection. Try again.'; btn.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

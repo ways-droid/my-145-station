@@ -46,6 +46,7 @@ try {
         out(['ok' => true, 'rev' => current_rev(), 'time' => now_ms(), 'org' => org_current()['slug'] ?? null]);
     }
 
+    portal_public_routes($route, $parts, $method);  // portail commun (code à 3 lettres), éteint par défaut
     auth_public_routes($route, $parts, $method);    // auth/status, auth/request, auth/verify
     dropbox_public_routes($route, $parts, $method); // retour OAuth de Dropbox (vérifié par « state »)
     whatsapp_public_routes($route, $parts, $method); // webhook WhatsApp de Meta (vérifié par signature)

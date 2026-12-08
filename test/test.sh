@@ -826,6 +826,27 @@ ok "suspension d'un organisme" "$(curl -s -H "$K" -X PATCH -d '{"status":"suspen
 ok "organisme suspendu inaccessible" "$(curl -s -H "$OB" $U/health)" 'suspended'
 ok "réactivation" "$(curl -s -H "$K" -X PATCH -d '{"status":"active"}' $U/platform/orgs/beta)" '"ok":true'
 ok "beta de nouveau joignable" "$(curl -s -H "$OB" $U/health)" '"org":"beta"'
+echo "> portail commun (code à 3 lettres), éteint par défaut"
+ok "portail éteint par défaut" "$(curl -s -X POST -d '{"code":"CHT"}' $U/portal/lookup)" 'Portal not enabled'
+ok "réglages du portail : clé de la plateforme seulement" "$(curl -s -H "$A" $U/platform/settings)" 'Platform access only'
+ok "réglages du portail par défaut" "$(curl -s -H "$K" $U/platform/settings)" '"portalEnabled":false'
+ok "sous-domaine ignoré tant que le portail est éteint" "$(curl -s -H 'Host: beta.orgs.test' $U/health)" '"org":"challenge"'
+ok "nom de l'organisme sur la page de connexion" "$(curl -s -H "$OB" $U/auth/status)" '"code":"BTA","name":"Beta Aero"'
+ok "domaine invalide refusé" "$(curl -s -H "$K" -X PATCH -d '{"orgDomain":"bad domain"}' $U/platform/settings)" 'Invalid host'
+ok "allumage du portail" "$(curl -s -H "$K" -X PATCH -d '{"portalEnabled":true,"portalHost":"portal.test","orgDomain":"Orgs.Test"}' $U/platform/settings)" '"portalEnabled":true,"portalHost":"portal.test","orgDomain":"orgs.test"'
+ok "code → adresse de l'organisme" "$(curl -s -X POST -d '{"code":"cht"}' $U/portal/lookup)" '"name":"Challenge Technic Ltd","url":"https://challenge.orgs.test/"'
+ok "code de beta" "$(curl -s -X POST -d '{"code":"BTA"}' $U/portal/lookup)" '"url":"https://beta.orgs.test/"'
+ok "code inconnu" "$(curl -s -X POST -d '{"code":"ZZZ"}' $U/portal/lookup)" 'Unknown organisation code'
+ok "code mal formé" "$(curl -s -X POST -d '{"code":"ZZ"}' $U/portal/lookup)" '3-letter'
+ok "sous-domaine → beta" "$(curl -s -H 'Host: beta.orgs.test' $U/health)" '"org":"beta"'
+ok "sous-domaine → Challenge Technic" "$(curl -s -H 'Host: challenge.orgs.test' $U/health)" '"org":"challenge"'
+ok "sous-domaine inconnu refusé" "$(curl -s -H 'Host: nobody.orgs.test' $U/health)" 'Unknown organisation'
+no "beta par sous-domaine ne voit pas Challenge" "$(curl -s -H 'Host: beta.orgs.test' -H "$K" $U/docs/clients)" 'Liège'
+curl -s -H "$K" -X PATCH -d '{"status":"suspended"}' $U/platform/orgs/beta >/dev/null
+ok "organisme suspendu absent du portail" "$(curl -s -X POST -d '{"code":"BTA"}' $U/portal/lookup)" 'Unknown organisation code'
+curl -s -H "$K" -X PATCH -d '{"status":"active"}' $U/platform/orgs/beta >/dev/null
+ok "extinction du portail" "$(curl -s -H "$K" -X PATCH -d '{"portalEnabled":false}' $U/platform/settings)" '"portalEnabled":false'
+ok "portail éteint : sous-domaine ignoré" "$(curl -s -H 'Host: beta.orgs.test' $U/health)" '"org":"challenge"'
 # garde-fou : toute requête SQL passe par db() (TenantPDO) → aucune connexion PDO ouverte ailleurs
 no "aucune connexion SQL hors db()" "$(grep -ln 'new PDO(' $D/../api/*.php | grep -v install.php)" 'php'
 echo "> sécurité de la connexion"

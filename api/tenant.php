@@ -12,6 +12,12 @@
 // L'organisme d'une requête vient de l'adresse appelée (Host). Adresse inconnue → organisme principal,
 // sauf si config.php met 'main_org' => false (plateforme multi-clients : adresse inconnue refusée).
 //
+// Portail commun (éteint par défaut, réglé par la plateforme) : on tape le code à 3 lettres de son organisme,
+// le portail renvoie vers <slug>.<orgDomain> (ex. challenge.my-145-station.com) où se font la connexion et le 2FA.
+// Tant qu'il est éteint, rien ne change : seules les adresses inscrites (hosts) choisissent un organisme.
+//
+//  POST portal/lookup {code}     public : adresse de l'organisme (404 si le portail est éteint)
+//  GET|PATCH platform/settings   {portalEnabled, portalHost, orgDomain}
 //  GET  platform/orgs            liste des organismes        (clé d'accès de config.php seulement)
 //  POST platform/orgs            crée un organisme {slug, code, name, hosts[]}
 //  PATCH platform/orgs/{slug}    modifie {name, code, hosts[], status}
@@ -38,6 +44,25 @@ class TenantPDO extends PDO {
     public function query($query, $fetchMode = null, ...$args) {
         return $fetchMode === null ? parent::query($this->tq($query)) : parent::query($this->tq($query), $fetchMode, ...$args);
     }
+}
+
+/* réglages de la plateforme (communs à tous les organismes) */
+function plat_table() {
+    static $done = false; if ($done) return; $done = true;
+    db()->exec('CREATE TABLE IF NOT EXISTS st_platform (k VARCHAR(64) NOT NULL PRIMARY KEY, v TEXT NOT NULL)');
+}
+function plat_get($k, $def = null) {
+    plat_table();
+    $st = db()->prepare('SELECT v FROM st_platform WHERE k = ?'); $st->execute([$k]);
+    $r = $st->fetch(); return $r ? $r['v'] : $def;
+}
+function plat_set($k, $v) {
+    plat_table();
+    db()->prepare('DELETE FROM st_platform WHERE k = ?')->execute([$k]);
+    db()->prepare('INSERT INTO st_platform (k, v) VALUES (?, ?)')->execute([$k, (string) $v]);
+}
+function portal_settings() {
+    return ['portalEnabled' => plat_get('portal_enabled', '0') === '1', 'portalHost' => (string) plat_get('portal_host', ''), 'orgDomain' => (string) plat_get('org_domain', '')];
 }
 
 function org_registry_table() {
@@ -72,6 +97,13 @@ function req_host() {
 function org_resolve() {
     $host = req_host();
     if ($host !== '') foreach (org_list() as $o) if (in_array($host, $o['hosts'], true)) return $o;
+    // portail allumé : <slug>.<orgDomain> désigne l'organisme ; un sous-domaine inconnu est refusé
+    $ps = portal_settings();
+    if ($ps['portalEnabled'] && $ps['orgDomain'] !== '' && $host !== '' && str_ends_with($host, '.' . $ps['orgDomain'])) {
+        $sub = substr($host, 0, -strlen('.' . $ps['orgDomain']));
+        foreach (org_list() as $o) if ($o['slug'] === $sub) return $o;
+        if ($sub !== 'www') return null;
+    }
     return org_main();
 }
 function org_current() { return $GLOBALS['ORG'] ?? null; }
@@ -129,9 +161,39 @@ function org_host_taken($hosts, $except) {
     return null;
 }
 
+function org_url($o) {
+    $ps = portal_settings();
+    if ($ps['orgDomain'] !== '') return 'https://' . $o['slug'] . '.' . $ps['orgDomain'] . '/';
+    return $o['hosts'] ? 'https://' . $o['hosts'][0] . '/' : null;
+}
+/* portail commun : code à 3 lettres → adresse de l'organisme (public, avant la connexion) */
+function portal_public_routes($route, $parts, $method) {
+    if ($route !== 'portal') return;
+    $ps = portal_settings();
+    if (!$ps['portalEnabled']) fail(404, 'Portal not enabled');
+    if (($parts[1] ?? '') !== 'lookup' || $method !== 'POST') fail(404, 'Route inconnue');
+    $code = strtoupper(trim((string) (body_json()['code'] ?? '')));
+    if (!preg_match('/^[A-Z0-9]{3}$/', $code)) fail(400, 'Enter your 3-letter organisation code');
+    foreach (org_list() as $o) if ($o['code'] === $code && $o['status'] === 'active' && ($url = org_url($o))) out(['ok' => true, 'code' => $code, 'name' => $o['name'], 'url' => $url]);
+    usleep(300000);   // ralentit qui essaierait tous les codes
+    fail(404, 'Unknown organisation code');
+}
+
 function platform_routes($route, $parts, $method, $who) {
     if ($route !== 'platform') return;
     if (($who['kind'] ?? '') !== 'key') fail(403, 'Platform access only');
+    if (($parts[1] ?? '') === 'settings') {
+        if ($method === 'GET') out(portal_settings());
+        if ($method !== 'PATCH') fail(405, 'Méthode non permise');
+        $b = body_json();
+        if (array_key_exists('portalEnabled', $b)) plat_set('portal_enabled', $b['portalEnabled'] ? '1' : '0');
+        foreach (['portalHost' => 'portal_host', 'orgDomain' => 'org_domain'] as $f => $k) if (array_key_exists($f, $b)) {
+            $v = trim((string) $b[$f]);
+            if ($v !== '') { $v = org_hosts_in([$v])[0]; }
+            plat_set($k, $v);
+        }
+        out(['ok' => true] + portal_settings());
+    }
     if (($parts[1] ?? '') !== 'orgs') fail(404, 'Route inconnue');
     org_registry_table();
     $slug = $parts[2] ?? null;

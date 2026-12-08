@@ -8,7 +8,7 @@ RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 # Fichiers sensibles inaccessibles depuis le web
-<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|lib\.php|auth\.php|perm\.php|webfleet\.php|odoo\.php|falco\.php|ponto\.php|coda\.php|purchases\.php|assistant\.php|log\.php|sandbox\.php|dropbox\.php|whatsapp\.php|security\.php|payments\.php)$">
+<FilesMatch "^(config\.php|config\.sample\.php|schema\.sql|lib\.php|auth\.php|perm\.php|webfleet\.php|odoo\.php|falco\.php|ponto\.php|coda\.php|purchases\.php|assistant\.php|log\.php|sandbox\.php|dropbox\.php|whatsapp\.php|security\.php|payments\.php|tenant\.php)$">
   Require all denied
 </FilesMatch>
 
