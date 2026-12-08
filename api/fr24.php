@@ -181,6 +181,71 @@ function fr24_flights_track(array $nos) {
     return $out;
 }
 
+/* Huginn: live status of flights by number (FR24 position + last 48 h, ADS-B Exchange fallback), matched with the Travel legs of the
+   same number around the date, so a delay is measured against the planned local times. FR24 has no schedules and no gates. */
+const AP_TZ = ['TLV' => 'Asia/Jerusalem', 'ETM' => 'Asia/Jerusalem', 'HFA' => 'Asia/Jerusalem', 'LGG' => 'Europe/Brussels', 'BRU' => 'Europe/Brussels', 'CRL' => 'Europe/Brussels', 'OST' => 'Europe/Brussels', 'ANR' => 'Europe/Brussels',
+    'CGN' => 'Europe/Berlin', 'FRA' => 'Europe/Berlin', 'LEJ' => 'Europe/Berlin', 'MUC' => 'Europe/Berlin', 'DUS' => 'Europe/Berlin', 'BER' => 'Europe/Berlin', 'HAM' => 'Europe/Berlin', 'STR' => 'Europe/Berlin', 'HHN' => 'Europe/Berlin',
+    'MLA' => 'Europe/Malta', 'AMS' => 'Europe/Amsterdam', 'EIN' => 'Europe/Amsterdam', 'MST' => 'Europe/Amsterdam', 'LUX' => 'Europe/Luxembourg', 'CDG' => 'Europe/Paris', 'ORY' => 'Europe/Paris', 'NCE' => 'Europe/Paris', 'LYS' => 'Europe/Paris', 'MRS' => 'Europe/Paris',
+    'LHR' => 'Europe/London', 'LGW' => 'Europe/London', 'STN' => 'Europe/London', 'LTN' => 'Europe/London', 'EMA' => 'Europe/London', 'MAN' => 'Europe/London', 'DUB' => 'Europe/Dublin', 'SNN' => 'Europe/Dublin',
+    'ZRH' => 'Europe/Zurich', 'GVA' => 'Europe/Zurich', 'BSL' => 'Europe/Zurich', 'VIE' => 'Europe/Vienna', 'PRG' => 'Europe/Prague', 'WAW' => 'Europe/Warsaw', 'KRK' => 'Europe/Warsaw', 'BUD' => 'Europe/Budapest', 'OTP' => 'Europe/Bucharest', 'SOF' => 'Europe/Sofia',
+    'ATH' => 'Europe/Athens', 'LCA' => 'Asia/Nicosia', 'PFO' => 'Asia/Nicosia', 'IST' => 'Europe/Istanbul', 'SAW' => 'Europe/Istanbul', 'FCO' => 'Europe/Rome', 'MXP' => 'Europe/Rome', 'BGY' => 'Europe/Rome', 'MAD' => 'Europe/Madrid', 'BCN' => 'Europe/Madrid', 'LIS' => 'Europe/Lisbon',
+    'CPH' => 'Europe/Copenhagen', 'ARN' => 'Europe/Stockholm', 'OSL' => 'Europe/Oslo', 'HEL' => 'Europe/Helsinki', 'RIX' => 'Europe/Riga', 'VNO' => 'Europe/Vilnius', 'TLL' => 'Europe/Tallinn', 'KBP' => 'Europe/Kyiv',
+    'DXB' => 'Asia/Dubai', 'DWC' => 'Asia/Dubai', 'AUH' => 'Asia/Dubai', 'SHJ' => 'Asia/Dubai', 'DOH' => 'Asia/Qatar', 'BAH' => 'Asia/Bahrain', 'AMM' => 'Asia/Amman', 'CAI' => 'Africa/Cairo', 'RUH' => 'Asia/Riyadh', 'JED' => 'Asia/Riyadh',
+    'BOM' => 'Asia/Kolkata', 'DEL' => 'Asia/Kolkata', 'BLR' => 'Asia/Kolkata', 'MAA' => 'Asia/Kolkata', 'HKG' => 'Asia/Hong_Kong', 'NMI' => 'Asia/Kolkata', 'SIN' => 'Asia/Singapore', 'BKK' => 'Asia/Bangkok', 'PVG' => 'Asia/Shanghai', 'ICN' => 'Asia/Seoul', 'NRT' => 'Asia/Tokyo',
+    'JFK' => 'America/New_York', 'EWR' => 'America/New_York', 'ORD' => 'America/Chicago', 'MIA' => 'America/New_York', 'LAX' => 'America/Los_Angeles', 'ANC' => 'America/Anchorage', 'YYZ' => 'America/Toronto', 'NBO' => 'Africa/Nairobi', 'ADD' => 'Africa/Addis_Ababa', 'JNB' => 'Africa/Johannesburg'];
+function ap_tz($iata) { return AP_TZ[strtoupper((string) $iata)] ?? ''; }
+/* "2026-12-08" + "09:35" local at the airport → epoch; null when the airport's time zone is unknown */
+function ap_epoch($date, $hm, $iata) {
+    $tz = ap_tz($iata); if ($tz === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date) || !preg_match('/^(\d{1,2}):?(\d{2})$/', trim((string) $hm), $m)) return null;
+    try { return (new DateTime(sprintf('%s %02d:%02d', $date, $m[1], $m[2]), new DateTimeZone($tz)))->getTimestamp(); } catch (Exception $e) { return null; }
+}
+function ap_local($epoch, $iata) { $tz = ap_tz($iata); if ($tz === '' || !$epoch) return ''; try { return (new DateTime('@' . $epoch))->setTimezone(new DateTimeZone($tz))->format('Y-m-d H:i') . ' LT'; } catch (Exception $e) { return ''; } }
+function delay_txt($s) { $m = (int) round(abs($s) / 60); return ($s < 0 ? '-' : '+') . intdiv($m, 60) . 'h' . str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT); }
+function flight_status(array $nos, $date = '', array $legs = []) {
+    if (fr24_key() === '' && adsbx_key() === '') return ['error' => 'Flight tracking is not configured: a Flightradar24 or ADS-B Exchange key must be added in Settings.'];
+    $nos = array_slice(array_values(array_unique(array_filter(array_map('fr24_norm_flight', $nos)))), 0, 10);
+    if (!$nos) return ['error' => 'No valid flight number (e.g. LH2283).'];
+    $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date) ? $date : gmdate('Y-m-d');
+    $T = fr24_flights_track($nos); $now = time(); $res = [];
+    foreach ($nos as $n) {
+        $t = $T[$n] ?? []; $leg = null;
+        foreach ($legs as $l) if (fr24_norm_flight($l['flightNo'] ?? '') === $n && (!$leg || abs(strtotime($l['date']) - strtotime($day)) < abs(strtotime($leg['date']) - strtotime($day)))) $leg = $l;
+        $pd = $leg ? ap_epoch($leg['date'], $leg['dep'] ?? '', $leg['from'] ?? '') : null;
+        $pa = $leg ? ap_epoch(($leg['arrDate'] ?? '') ?: $leg['date'], $leg['arr'] ?? '', $leg['to'] ?? '') : null;
+        if ($pa && $pd && $pa < $pd) $pa += 86400;
+        $ref = $pd ?? ($leg ? strtotime($leg['date'] . ' 12:00 UTC') : strtotime($day . ' 12:00 UTC'));
+        $x = ['flight' => $n];
+        if ($leg) $x['planned'] = array_filter(['traveller' => $leg['who'] ?? '', 'travelId' => $leg['travelId'] ?? '', 'date' => $leg['date'], 'route' => trim(($leg['from'] ?? '') . '-' . ($leg['to'] ?? ''), '-'), 'dep_local' => $leg['dep'] ?? '', 'arr_local' => $leg['arr'] ?? '']);
+        /* the same number flies every day: keep a flight only if it took off (or is in the air) within 14 h of the planned or asked time */
+        $last = $t['last'] ?? null; $lt = $last ? strtotime($last['takeoff'] ?: $last['landed']) : null;
+        if ($last && $lt && abs($lt - $ref) > ($pd ? 14 : 20) * 3600) { $x['other_day'] = 'FR24 last saw ' . $n . ' on ' . substr($last['takeoff'] ?: $last['landed'], 0, 16) . 'Z: another day, ignored.'; $last = null; }
+        $live = $t['live'] ?? null;
+        if ($live && empty($live['ground'])) {
+            $eta = $live['eta'] ? strtotime($live['eta']) : null;
+            $x['status'] = 'airborne'; $x['from'] = $live['from']; $x['to'] = $live['to']; $x['source'] = $live['src'];
+            if ($last && $last['takeoff'] && !$last['landed']) { $x['took_off_utc'] = $last['takeoff']; $x['took_off_local'] = ap_local(strtotime($last['takeoff']), $live['from'] ?: ($leg['from'] ?? '')); if ($pd) $x['departure_delay'] = delay_txt(strtotime($last['takeoff']) - $pd); }
+            if ($eta) { $x['eta_utc'] = gmdate('Y-m-d H:i', $eta) . 'Z'; $x['eta_local'] = ap_local($eta, $live['to'] ?: ($leg['to'] ?? '')); if ($pa) $x['arrival_delay'] = delay_txt($eta - $pa); }
+            $x['position'] = array_filter(['altitude_ft' => $live['alt'] ?: null, 'speed_kt' => $live['gspeed'] ?: null, 'reg' => $live['reg'] ?? '']);
+        } elseif ($last && $last['landed']) {
+            $x['status'] = 'landed'; $x['from'] = $last['from']; $x['to'] = $last['to'];
+            $x['took_off_utc'] = $last['takeoff']; $x['landed_utc'] = $last['landed']; $x['landed_local'] = ap_local(strtotime($last['landed']), $last['to'] ?: ($leg['to'] ?? ''));
+            if ($pd && $last['takeoff']) $x['departure_delay'] = delay_txt(strtotime($last['takeoff']) - $pd);
+            if ($pa) $x['arrival_delay'] = delay_txt(strtotime($last['landed']) - $pa);
+        } elseif ($last && $last['takeoff']) {
+            $x['status'] = 'departed'; $x['from'] = $last['from']; $x['to'] = $last['to']; $x['took_off_utc'] = $last['takeoff']; $x['took_off_local'] = ap_local(strtotime($last['takeoff']), $last['from'] ?: ($leg['from'] ?? ''));
+            if ($pd) $x['departure_delay'] = delay_txt(strtotime($last['takeoff']) - $pd);
+        } elseif ($live && !empty($live['ground'])) { $x['status'] = 'on_ground'; $x['source'] = $live['src']; $x['note'] = 'Seen on the ground by ADS-B Exchange (not yet departed, or already landed).'; }
+        else {
+            $x['status'] = 'not_departed_or_not_seen';
+            $x['note'] = 'Not in the air and no take-off seen: FR24 gives no schedules, so this means not departed yet (or not tracked).' . ($pd && $now > $pd ? ' Planned departure passed ' . delay_txt($now - $pd) . ' ago: the departure is at least that late.' : '');
+            if ($pd && $now > $pd) $x['departure_delay_at_least'] = delay_txt($now - $pd);
+        }
+        $res[] = $x;
+    }
+    return ['checked_at_utc' => gmdate('Y-m-d H:i') . 'Z', 'flights' => $res, 'errors' => $GLOBALS['FR24_ERRORS'] ?? [],
+        'limits' => 'Live position, take-off and landing times only. No gate, no check-in, no official schedule: for the gate, see the airport screens or the airline app.'];
+}
+
 function fr24_routes($route, $parts, $method, $who, $role) {
     if ($route !== 'fr24' && $route !== 'adsbx') return;
     $act = $parts[1] ?? ''; $b = $method === 'POST' ? body_json() : [];

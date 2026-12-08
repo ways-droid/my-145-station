@@ -600,6 +600,14 @@ curl -s -H "$A" -X PUT -d '{"dir":"out","kind":"station","status":"prep","pn":"P
 R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID'"}' $U/assistant/say)
 curl -s -H "$B" -X POST -d '{"text":"Liste mes véhicules"}' $U/assistant/say >/dev/null
 R=$(curl -s -H "$B" -X POST -d '{"text":"Et en anglais ?"}' $U/assistant/say); ok "Huginn garde les résultats de la question précédente" "$R" 'SEEN previous result'
+# Huginn suit un vol en direct (FR24) et mesure le retard sur les heures locales du leg Travel (LGG 07:00 LT = 06:00Z → MUC 08:00 LT = 07:00Z)
+(php -S 127.0.0.1:8773 "$D/fr24-mock.php" >/dev/null 2>&1 &); sleep 0.5
+curl -s -H "$A" -X PUT -d '{"kind":"flight","role":"pos","staffId":"s1","date":"2026-12-08","from":"LGG","to":"MUC","legs":[{"date":"2026-12-08","from":"LGG","to":"MUC","flightNo":"LH2001","dep":"07:00","arr":"08:00"}]}' $U/docs/travel/flx >/dev/null
+R=$(curl -s -H "$B" -X POST -d '{"text":"Mon vol a du retard ?"}' $U/assistant/say)
+ok "Huginn : vol atterri, retard mesuré sur le leg Travel" "$R" 'LH2001.*landed.*departure_delay.*+0h00.*arrival_delay.*+0h10'
+ok "Huginn : vol en vol avec ETA" "$R" 'LH1234.*airborne.*eta_utc.*2026-12-08 10:05Z'
+ok "Huginn : vol pas vu" "$R" 'LH9.*not_departed_or_not_seen'
+pkill -f "127.0.0.1:8773" || true
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 
 ok "vol Flying Spanner : GENDEC joint" "$R" '"files":.."id":"'$FID'"'
@@ -620,7 +628,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":34'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":35'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
