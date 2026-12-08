@@ -48,6 +48,17 @@ const fsOn = date => trFlights().filter(f => trActive(f) && isFS(f) && f.date ==
 /* jours couverts par un Flying Spanner (du premier au dernier vol) : cadre noir du roster */
 const fsLast = f => [f.date, f.arrDate, ...trLegs(f).map(l => l.date)].filter(Boolean).sort().pop();
 const fsCover = (sid, date) => trFlights().filter(f => trActive(f) && isFS(f) && f.staffId === sid && f.date && f.date <= date && date <= fsLast(f));
+/* « FS T » : jour T du roster juste avant ou juste après des jours Flying Spanner (aller vers le vol et retour au point de départ) ; facturé au client.
+   Le T seul reste le Duty Positioning de la station (non facturé). */
+const fsTOf = (sid, d) => typeof rcell === "function" && rcell(sid, d)?.c === "T" ? (fsCover(sid, addDays(d, 1))[0] || fsCover(sid, addDays(d, -1))[0] || null) : null;
+/* Flying Spanner Days d'un vol FS : un jour complet facturé par jour, quel que soit le nombre de legs ; FS T compris ; f.fsNoBill = dates à ne pas facturer */
+function fsDays(f) {
+  if (!f.date || !isFS(f)) return []; const z = fsLast(f), out = [];
+  if (fsTOf(f.staffId, addDays(f.date, -1)) === f) out.push({ date: addDays(f.date, -1), t: true });
+  for (let d = f.date; d <= z; d = addDays(d, 1)) out.push({ date: d, t: false });
+  if (fsTOf(f.staffId, addDays(z, 1)) === f) out.push({ date: addDays(z, 1), t: true });
+  return out.map(x => Object.assign(x, { bill: !(f.fsNoBill || []).includes(x.date) }));
+}
 const fsShiftOf = f => { const l = trLegs(f)[0], st = String(settings().stationCode || "TLV").toUpperCase();
   return l.dep && hmOk(l.dep) && (!l.from || l.from.toUpperCase() === st) && typeof stationUtcM === "function" ? shiftOfUtc(stationUtcM(f.date, hmMin(hmNorm(l.dep)))) : ""; };
 const fsSummary = f => { const L = trLegs(f), m = FS_MODE[f.fsMode || "operated"];
@@ -74,7 +85,7 @@ function travelToBook(days = 60) {
     const p = staff(r.staffId); if (!p || p.active === false) continue;
     const du = typeof dutyFor === "function" ? dutyFor(r.staffId, date) : null;   // T d'un déplacement Flying Spanner / outstation : vol dans la fiche duty
     const ok = du ? [du.out, du.back].some(f => f && (f.flightNo || f.pnr) && Math.abs(daysBetween(f.date || date, date)) <= 1)
-      : trFlights().some(f => trActive(f) && f.staffId === r.staffId && f.date && Math.abs(daysBetween(f.date, date)) <= 1);
+      : trFlights().some(f => trActive(f) && f.staffId === r.staffId && trLegs(f).some(l => (l.date || f.date) && Math.abs(daysBetween(l.date || f.date, date)) <= 1));
     if (!ok) out.push({ staffId: r.staffId, date });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || sName(a.staffId).localeCompare(sName(b.staffId)));
@@ -204,7 +215,9 @@ ACTIONS["tr-form"] = el => {
         ${field("tr-client", "Customer (operated for)", x.clientId || "", { type: "select", options: [["", "Choose…"], ...cls.map(c => [c.id, chCode(c) ? chCode(c) + " · " + c.name : c.name])] })}${field("tr-reg", "Aircraft registration", x.reg || "", { cls: "mono", ph: "9H-CAZ" })}
         <div class="wide"><div class="seg" role="group" aria-label="Operated or Covered">${Object.entries(FS_MODE).map(([k, [l, d]]) => `<button type="button" data-trmode="${k}" class="${mode === k ? "on" : ""}" title="${esc(d)}">${l}</button>`).join("")}</div>
           <div class="hint" id="tr-mode-h">${esc(FS_MODE[mode][1])}. Always the aircraft's departing flight (not the arrival).</div></div>
-        <label class="chk wide" id="tr-alsopos-l"><input type="checkbox" id="tr-alsopos" ${x.alsoPos ? "checked" : ""}> This flight also serves as duty positioning for the technician</label></div></div>
+        <label class="chk wide" id="tr-alsopos-l"><input type="checkbox" id="tr-alsopos" ${x.alsoPos ? "checked" : ""}> This flight also serves as duty positioning for the technician</label>
+        <div class="wide"><b class="small">Flying Spanner Days billed to the customer</b> <span class="small muted">(one full day per day, whatever the number of legs; FS T = travel day to or from the flight)</span>
+          <div class="row-g wrap" id="tr-fsdays">${x.id && isFS(x) ? fsDays(x).map(k => `<label class="chk"><input type="checkbox" data-fsday="${k.date}" ${k.bill ? "checked" : ""}> ${fmtDate(k.date)}${k.t ? ` <span class="chip sm fs-chip">FS T</span>` : ""}</label>`).join("") || `<span class="small muted">No day yet.</span>` : `<span class="small muted">Listed here once the flight is saved (flight days, plus the FS T days of the roster).</span>`}</div></div></div></div>
       <div class="f wide" style="grid-column:1/-1"><span>Door-to-door trip, one line per step: taxi, flights, train… (e.g. 🚕 home → BRU, ✈ BRU → MUC, ✈ MUC → BOM). Times are local. The hotel is booked in the Hotel tab.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th></th><th>Date</th><th>From</th><th>To</th><th>Airline / company</th><th>Flight No.</th><th>Dep.</th><th>Arr.</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
         ${ro ? "" : `<div><button type="button" class="btn sm" data-trladd>+ Connection (next leg)</button> <button type="button" class="btn sm" data-trladd="taxi">+ 🚕 Taxi</button></div>`}</div>
       ${field("tr-pnr", "PNR / réservation", x.pnr, { cls: "mono" })}${field("tr-dir", "Direction", x.dir || "", { type: "select", options: [["", "Automatic (from the station and the PNR)"], ["in", "Coming to the station (green)"], ["out", "Leaving the station (orange)"], ["none", "Neither"]] })}`
@@ -295,8 +308,8 @@ ACTIONS["tr-form"] = el => {
           return cur === "EUR" || !+d.cost ? { eur: null, rate: null, rateDate: null, eurBy: null, pdate: null } : { eur: val("tr-eur") === "" ? null : num(val("tr-eur")), rate: tk.rate ?? null, rateDate: tk.rateDate ?? null, eurBy: tk.eurBy || null, pdate: val("tr-pdate") || null }; })() : {}),
         costs: costs.filter(c => num(c.amount) || c.files.length).map(c => { const cur = curFind(c.currency) || "EUR", o = Object.assign(c, { amount: num(c.amount), currency: cur });
           if (cur === "EUR") { delete o.eur; delete o.rate; delete o.rateDate; delete o.eurBy; } else o.eur = String(o.eur ?? "").trim() === "" ? null : num(o.eur); return o; }) });
-      if (role === "fs") Object.assign(d, { clientId: val("tr-client"), reg: val("tr-reg").toUpperCase().replace(/\s+/g, ""), fsMode: mode, alsoPos: mode !== "covered" && m.querySelector("#tr-alsopos").checked });
-      else { delete d.clientId; delete d.reg; delete d.fsMode; delete d.alsoPos; } }
+      if (role === "fs") Object.assign(d, { clientId: val("tr-client"), reg: val("tr-reg").toUpperCase().replace(/\s+/g, ""), fsMode: mode, alsoPos: mode !== "covered" && m.querySelector("#tr-alsopos").checked, fsNoBill: [...m.querySelectorAll("[data-fsday]")].filter(i => !i.checked).map(i => i.dataset.fsday) });
+      else { delete d.clientId; delete d.reg; delete d.fsMode; delete d.alsoPos; delete d.fsNoBill; } }
     else { if (val("tr-out") <= val("tr-in")) { m.querySelector("#tr-err").textContent = tr("Le départ doit être après l'arrivée."); return; } Object.assign(d, { hotelId: val("tr-hotel"), checkIn: val("tr-in"), checkOut: val("tr-out"), room: val("tr-room"), conf: val("tr-conf") }); }
     await save("travel", x.id, d); closeModal(); toast(f ? "Vol enregistré" : "Nuits d'hôtel enregistrées");
   };
