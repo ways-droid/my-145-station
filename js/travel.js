@@ -19,11 +19,15 @@ const trLegs = f => f.kind === "duty" ? (dutySteps(f).length ? dutySteps(f) : [{
 /* sens du voyage : "in" = vient à la station pour son shift (vert), "out" = quitte la station après le shift (orange).
    Choisi dans la fiche, sinon déduit de la station : arrivée à la station = in, départ de la station = out ;
    pour une correspondance (LHR → SNN), les autres vols du même PNR de la même personne à ±2 jours décident. */
-const TR_DIR = { in: ["→ To the station", "Coming to the station for the shift"], out: ["← Leaving the station", "Leaving the station after the shift"] };
+const TR_DIR = { in: ["→ To the station", "Coming to the station for the shift"], out: ["← Leaving the station", "Leaving the station after the shift"],
+  oin: ["→ To outstation", "Going to an outstation (blue frame in the roster)"], oout: ["← Leaving outstation", "Leaving an outstation (blue frame in the roster)"] };
+/* outstation : un cadre bleu du roster dont le code est l'aéroport d'arrivée (to) ou de départ (from) du voyage, le jour même ou à ±1 jour */
+const trOutst = (sid, d, ap) => !!(sid && d && ap && typeof rcell === "function" && [-1, 0, 1].some(n => { const x = rcell(sid, addDays(d, n)); return x && x.duty === "out" && x.c === ap; }));
 function trDir(f) {
-  if (f.dir === "in" || f.dir === "out") return f.dir; if (f.dir === "none") return "";
-  const st = String(settings().stationCode || "TLV").toUpperCase(), L = trLegs(f);
-  if ((L[L.length - 1].to || "").toUpperCase() === st) return "in"; if ((L[0].from || "").toUpperCase() === st) return "out";
+  if (TR_DIR[f.dir]) return f.dir; if (f.dir === "none") return "";
+  const st = String(settings().stationCode || "TLV").toUpperCase(), L = trLegs(f), A = (L[0].from || "").toUpperCase(), Z = (L[L.length - 1].to || "").toUpperCase();
+  if (Z === st) return "in"; if (A === st) return "out";
+  if (trOutst(f.staffId, L[L.length - 1].date || f.date, Z)) return "oin"; if (trOutst(f.staffId, L[0].date || f.date, A)) return "oout";
   const pnr = String(f.pnr || "").trim().toUpperCase(); if (!pnr || !f.date) return "";
   const sib = trFlights().filter(g => g.id !== f.id && g.staffId === f.staffId && String(g.pnr || "").trim().toUpperCase() === pnr && g.date && Math.abs(daysBetween(g.date, f.date)) <= 2);
   if (sib.some(g => g.date <= f.date && (trLegs(g)[0].from || "").toUpperCase() === st)) return "out";
@@ -117,9 +121,16 @@ const trTrips = () => [...trFlights(), ...(typeof dutyDocs === "function" ? duty
 const trNowHM = () => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: (typeof stationTz === "function" && stationTz()) || undefined, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()); } catch { return new Date().toTimeString().slice(0, 5); } };
 const hhmm = iso => iso ? String(iso).slice(11, 16) + " UTC" : "";
 function trWhere(f) {
-  const L = trLegs(f), T = (TRK && TRK.items) || {}, st = L.map(l => isAir(l) ? T[trNo(l.flightNo)] || {} : {});
+  /* un vol FR24 ne compte que s'il correspond à la date et à l'heure du leg : décollage à moins de 14 h de l'heure prévue (heure locale inconnue, fuseaux ±14 h),
+     sinon c'est le même numéro de vol un autre jour (ex. LH1348 d'hier) ; une position en direct ne compte que dans la même fenêtre autour de maintenant */
+  const legT0 = l => Date.parse(`${l.date}T${l.dep && hmOk(l.dep) ? hmNorm(l.dep) : "12:00"}:00Z`), WIN = 14 * 3600e3;
+  const near = (l, iso) => l.date && iso && Math.abs(Date.parse(iso) - legT0(l)) <= WIN + (l.dep ? 0 : 12 * 3600e3);
+  const L = trLegs(f), T = (TRK && TRK.items) || {}, st = L.map(l => { if (!isAir(l)) return {}; const t = T[trNo(l.flightNo)] || {}, o = {};
+    if (t.last && near(l, t.last.takeoff || t.last.landed)) o.last = t.last;
+    if (t.live && (!l.date || near(l, t.live.at || new Date().toISOString()))) o.live = t.live;
+    return o; });
   const ho = trStayOf(f.staffId, today()), hoTxt = ho ? ` · hotel ${hotelName(ho.hotelId) || "?"} tonight` : "";
-  const okLast = (l, t) => t.last && t.last.landed && (!l.date || t.last.landed.slice(0, 10) >= addDays(l.date, -1));
+  const okLast = (l, t) => t.last && t.last.landed;
   const li = st.findIndex(t => t.live && !t.live.ground);
   if (li >= 0) { const l = L[li], v = st[li].live;
     return { ic: "✈", cls: "c-blue", txt: `In the air on ${l.flightNo} ${l.from || v.from || "?"} → ${l.to || v.to || "?"}`, sub: [v.alt ? `FL${Math.round(v.alt / 100)}` : "", v.gspeed ? v.gspeed + " kt" : "", v.eta ? "ETA " + hhmm(v.eta) : "", `leg ${li + 1}/${L.length}`, v.src].filter(Boolean).join(" · ") }; }
@@ -221,7 +232,7 @@ ACTIONS["tr-form"] = el => {
           <div class="row-g wrap" id="tr-fsdays">${x.id && isFS(x) ? fsDays(x).map(k => `<label class="chk"><input type="checkbox" data-fsday="${k.date}" ${k.bill ? "checked" : ""}> ${fmtDate(k.date)}${k.t ? ` <span class="chip sm fs-chip">FS T</span>` : ""}</label>`).join("") || `<span class="small muted">No day yet.</span>` : `<span class="small muted">Listed here once the flight is saved (flight days, plus the FS T days of the roster).</span>`}</div></div></div></div>
       <div class="f wide" style="grid-column:1/-1"><span>Door-to-door trip, one line per step: taxi, flights, train… (e.g. 🚕 home → BRU, ✈ BRU → MUC, ✈ MUC → BOM). Times are local. The hotel is booked in the Hotel tab.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th></th><th>Date</th><th>From</th><th>To</th><th>Airline / company</th><th>Flight No.</th><th>Dep.</th><th>Arr.</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
         ${ro ? "" : `<div><button type="button" class="btn sm" data-trladd>+ Connection (next leg)</button> <button type="button" class="btn sm" data-trladd="taxi">+ 🚕 Taxi</button></div>`}</div>
-      ${field("tr-pnr", "PNR / réservation", x.pnr, { cls: "mono" })}${field("tr-dir", "Direction", x.dir || "", { type: "select", options: [["", "Automatic (from the station and the PNR)"], ["in", "Coming to the station (green)"], ["out", "Leaving the station (orange)"], ["none", "Neither"]] })}`
+      ${field("tr-pnr", "PNR / réservation", x.pnr, { cls: "mono" })}${field("tr-dir", "Direction", x.dir || "", { type: "select", options: [["", "Automatic (from the station and the PNR)"], ["in", "Coming to the station (green)"], ["out", "Leaving the station (orange)"], ["oin", "Going to an outstation (blue)"], ["oout", "Leaving an outstation (blue)"], ["none", "Neither"]] })}`
       : `${field("tr-hotel", "Hôtel", x.hotelId, { type: "select", required: true, options: [["", hs.length ? "Choisir…" : "Ajoutez d'abord un hôtel (onglet Hôtels)"], ...hs.map(h => [h.id, h.name])] })}${field("tr-in", "Arrivée (check-in)", x.checkIn, { type: "date", required: true })}${field("tr-out", "Départ (check-out)", x.checkOut, { type: "date", required: true })}
       ${field("tr-room", "Chambre", x.room, { cls: "mono" })}${field("tr-conf", "N° de confirmation", x.conf, { cls: "mono" })}`}
     ${isOffice() ? `${field("tr-cost", f ? "Ticket cost" : "Coût", x.cost, { type: "number", step: "0.01" })}${field("tr-cur", "Devise", x.currency || "EUR", { type: "currency" })}
