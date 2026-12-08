@@ -43,7 +43,8 @@ VIEWS.mur = {
    Les escales des shifts voisins (copiées d'un shift à l'autre) ne sont montrées qu'une fois. */
 const WG_PAD = 6 * 3600000;
 function wallGantt(id) {
-  const [a, b] = shiftWindow(id), w0 = a - WG_PAD, w1 = b + WG_PAD, span = w1 - w0, pct = t => ((Math.min(Math.max(t, w0), w1) - w0) / span * 100).toFixed(3);
+  /* fenêtre glissante : UI.wgOff = décalage (ms) choisi en faisant glisser la ligne du temps ; 0 = shift ± 6 h */
+  const off = UI.wgOff || 0, [a, b] = shiftWindow(id), w0 = a - WG_PAD + off, w1 = b + WG_PAD + off, span = w1 - w0, pct = t => ((Math.min(Math.max(t, w0), w1) - w0) / span * 100).toFixed(3);
   const seen = new Set(), rows = [];
   for (const v of S.shiftItems) {
     if (v.kind !== "visit" || !v.reg) continue;
@@ -60,18 +61,46 @@ function wallGantt(id) {
   const tz = stationTz() || undefined, ticks = [];
   for (let t = Math.ceil(w0 / 3600000) * 3600000; t <= w1; t += 3600000) ticks.push(t);
   const now = Date.now();
-  const grid = ticks.map(t => `<i class="wg-tick${hm(t, tz).endsWith(":00") && (+hm(t, tz).slice(0, 2)) % 3 === 0 ? " maj" : ""}" style="left:${pct(t)}%"></i>`).join("");
-  const closed = wgClosed();
-  return `<section class="wall-gantt${closed ? " wg-closed" : ""}"><div class="row-sb"><h3><button class="wg-tog" data-a="wg-toggle" aria-expanded="${!closed}" title="${esc(tr(closed ? "Show the Gantt" : "Hide the Gantt"))}">${closed ? "▸" : "▾"}</button> ${esc(tr("Ground time"))} <span class="muted small">${esc(tr("shift ± 6 h"))} · ${rows.length} ${esc(tr(rows.length > 1 ? "aircraft" : "aircraft"))}</span></h3>
-      <span class="small muted"><i class="wg-key in"></i> ${esc(tr("this shift"))} <i class="wg-key out"></i> ${esc(tr("before / after"))}</span></div>
-    <div class="wg"><div class="wg-lbl"></div><div class="wg-axis">${ticks.map(t => `<span style="left:${pct(t)}%"><b>${esc(hm(t, tz).slice(0, 2))}</b><em>${esc(hm(t, "UTC").slice(0, 2))}Z</em></span>`).join("")}</div>
-    ${rows.map(r => { const inSh = r.s1 > a && r.s0 < b, cut0 = r.arr == null || r.arr < w0, cut1 = r.dep == null || r.dep > w1, unk = r.arr == null || r.dep == null;
+  const grid = ticks.map(t => `<i class="wg-tick${(+hm(t, tz).slice(0, 2)) % 3 === 0 ? " maj" : ""}" style="left:${pct(t)}%"></i>`).join("");
+  /* une étiquette d'heure par heure ; la largeur décide lesquelles restent (toutes, paires, toutes les 3 h, toutes les 6 h) — container queries */
+  const hcls = t => { const h = +hm(t, tz).slice(0, 2); return ["e1", h % 2 ? "" : "e2", h % 3 ? "" : "e3", h % 6 ? "" : "e6"].filter(Boolean).join(" "); };
+  const closed = wgClosed(), nowIn = now > w0 && now < w1;
+  /* heures ARR / DEP sur une ligne au-dessus de la barre : jamais coupées ; barre courte = une seule étiquette « ARR → DEP » ;
+     escale qui commence avant / finit après la fenêtre = flèche ◂ / ▸ avec l'heure réelle */
+  const times = (r, p0, p1, cut0, cut1) => {
+    const ta = r.arr != null ? hm(r.arr, tz) : "ARR ?", td = r.dep != null ? hm(r.dep, tz) : "DEP ?";
+    const A = `${cut0 && r.arr != null ? "◂ " : ""}${ta}`, D = `${td}${cut1 && r.dep != null ? " ▸" : ""}`;
+    const one = c => p0 > 55 ? `<span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${esc(A)} → ${esc(D)}</span>` : `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${esc(A)} → ${esc(D)}</span>`;
+    const two = c => `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${esc(A)}</span><span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${esc(D)}</span>`;
+    const w = p1 - p0; return w < 16 ? one("") : w < 45 ? two("sp") + one("cb") : two(""); };   // barre moyenne : 2 étiquettes si la place le permet, sinon une (container query)
+  return `<section class="wall-gantt${closed ? " wg-closed" : ""}"><div class="row-sb wrap"><h3><button class="wg-tog" data-a="wg-toggle" aria-expanded="${!closed}" title="${esc(tr(closed ? "Show the Gantt" : "Hide the Gantt"))}">${closed ? "▸" : "▾"}</button> ${esc(tr("Ground time"))} <span class="muted small">${esc(tr("shift ± 6 h"))} · ${rows.length} ${esc(tr(rows.length > 1 ? "aircraft" : "aircraft"))}</span></h3>
+      <span class="row-g wg-nav"><button type="button" class="btn sm" data-a="wg-move" data-h="-3" aria-label="Earlier">◀</button><button type="button" class="btn sm" data-a="wg-now" title="Centre on the current time">Now</button>${off ? `<button type="button" class="btn sm" data-a="wg-move" data-h="0" title="Back to the shift ± 6 h">Shift</button>` : ""}<button type="button" class="btn sm" data-a="wg-move" data-h="3" aria-label="Later">▶</button></span>
+      <span class="small muted wg-legend"><span><i class="wg-key in"></i> ${esc(tr("this shift"))}</span> <span><i class="wg-key out"></i> ${esc(tr("before / after"))}</span>${nowIn ? ` <span><i class="wg-key now"></i> now</span>` : ""}</span></div>
+    <div class="wg"><div class="wg-lbl wg-lt">LT</div><div class="wg-axis">${ticks.filter(t => +pct(t) > 1.5 && +pct(t) < 98.5 && !(nowIn && Math.abs(+pct(t) - +pct(now)) < 2)).map(t => `<span class="${hcls(t)}${nowIn && Math.abs(+pct(t) - +pct(now)) < 10 ? " nn" : ""}" style="left:${pct(t)}%" title="${esc(hm(t, tz))} LT · ${esc(hm(t, "UTC"))} UTC">${esc(hm(t, tz).slice(0, 2))}</span>`).join("")}
+      ${nowIn ? `<b class="wg-nowlbl" style="left:${pct(now)}%">${esc(hm(now, tz))}</b>` : ""}</div>
+    ${rows.map(r => { const inSh = r.s1 > a && r.s0 < b, cut0 = r.arr == null || r.arr < w0, cut1 = r.dep == null || r.dep > w1, unk = r.arr == null || r.dep == null, p0 = +pct(r.s0), p1 = +pct(r.s1);
       return `<div class="wg-lbl"><b>${esc(r.v.reg)}</b><span>${esc(r.v.acType || "")}</span></div><div class="wg-row"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}
-        <div class="wg-bar ${inSh ? "in" : "out"}${cut0 ? " cut0" : ""}${cut1 ? " cut1" : ""}${visitOff(r.v) ? " off" : ""}${unk ? " unk" : ""}" style="left:${pct(r.s0)}%;width:${Math.max(0.6, pct(r.s1) - pct(r.s0)).toFixed(3)}%" title="${esc(`${r.v.reg} · ARR ${r.arr != null ? hm(r.arr, "UTC") + "Z / " + hm(r.arr, tz) + " LT" : "?"} · DEP ${r.dep != null ? hm(r.dep, "UTC") + "Z / " + hm(r.dep, tz) + " LT" : "?"}`)}">
-          <span>${r.arr != null ? esc(hm(r.arr, tz)) : "ARR ?"}</span><span>${r.dep != null ? esc(hm(r.dep, tz)) : "DEP ?"}</span></div>
-        ${now > w0 && now < w1 ? `<i class="wg-now" style="left:${pct(now)}%"></i>` : ""}</div>`; }).join("") || `<div class="wg-lbl"></div><div class="wg-row wg-empty"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}<span>${esc(tr("No aircraft on the ground in this window."))}</span></div>`}
-    </div><div class="small muted wg-note">${esc(tr("Bars = ground time, from arrival to departure (local time, LT; UTC under the axis). Shaded = the shift. Faded bar = arrival or departure time unknown, drawn from the start or to the end of that aircraft's own shift."))}</div></section>`;
+        ${times(r, p0, p1, cut0 && r.arr != null, cut1 && r.dep != null)}
+        <div class="wg-bar ${inSh ? "in" : "out"}${cut0 ? " cut0" : ""}${cut1 ? " cut1" : ""}${visitOff(r.v) ? " off" : ""}${unk ? " unk" : ""}" style="left:${p0.toFixed(3)}%;width:${Math.max(0.8, p1 - p0).toFixed(3)}%" title="${esc(`${r.v.reg} · ARR ${r.arr != null ? hm(r.arr, tz) + " LT / " + hm(r.arr, "UTC") + " UTC" : "?"} · DEP ${r.dep != null ? hm(r.dep, tz) + " LT / " + hm(r.dep, "UTC") + " UTC" : "?"}`)}"></div>
+        ${nowIn ? `<i class="wg-now" style="left:${pct(now)}%"></i>` : ""}</div>`; }).join("") || `<div class="wg-lbl"></div><div class="wg-row wg-empty"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}<span>${esc(tr("No aircraft on the ground in this window."))}</span></div>`}
+    </div><div class="small muted wg-note">${esc(tr("Bars = ground time, from arrival to departure, in local time (LT; UTC on hover). Shaded = the shift. ◂ ▸ = arrival before or departure after the window. Faded bar = arrival or departure time unknown."))}</div></section>`;
 }
+/* glisser la ligne du temps : souris ou doigt sur les barres ; boutons ◀ ▶ (3 h), Now (centre sur maintenant), Shift (retour) ;
+   le mur revient tout seul sur le shift après 2 min sans geste */
+let wgIdle = null;
+const wgSet = v => { UI.wgOff = v; render(true); clearTimeout(wgIdle); if (v) wgIdle = setTimeout(() => { if (route() === "mur" && UI.wgOff) { UI.wgOff = 0; render(true); } }, 120000); };
+ACTIONS["wg-move"] = el => wgSet(+el.dataset.h ? (UI.wgOff || 0) + +el.dataset.h * 3600000 : 0);
+ACTIONS["wg-now"] = () => { const cur = currentShift(), [d, sh] = UI.wallShift || cur, [a, b] = shiftWindow(hoId(d, sh)); wgSet(Math.round((Date.now() - (a + b) / 2) / 900000) * 900000); };
+(() => { let st = null;
+  const rows = () => [...document.querySelectorAll(".wg-row, .wg-axis")];
+  document.addEventListener("pointerdown", e => { const g = e.target.closest && e.target.closest(".wg-row, .wg-axis"); if (!g || e.button > 0) return; const w = g.getBoundingClientRect().width; st = { x: e.clientX, w, moved: false }; });
+  document.addEventListener("pointermove", e => { if (!st) return; const dx = e.clientX - st.x; if (Math.abs(dx) > 6) st.moved = true; if (st.moved) rows().forEach(r => r.style.transform = `translateX(${dx}px)`); });
+  const end = e => { if (!st) return; const s = st; st = null; const dx = (e.clientX ?? s.x) - s.x; rows().forEach(r => r.style.transform = "");
+    if (!s.moved) return; const cur = currentShift(), [d, sh] = UI.wallShift || cur, [a, b] = shiftWindow(hoId(d, sh)), span = b - a + 2 * WG_PAD;
+    wgSet(Math.round(((UI.wgOff || 0) - dx / s.w * span) / 900000) * 900000); };
+  document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
+  document.addEventListener("wheel", e => { const g = e.target.closest && e.target.closest(".wg"); if (!g || Math.abs(e.deltaX) < Math.abs(e.deltaY) || Math.abs(e.deltaX) < 20) return; e.preventDefault(); wgSet((UI.wgOff || 0) + Math.sign(e.deltaX) * 3600000); }, { passive: false });
+})();
 /* Gantt repliable ; l'état est retenu sur ce navigateur */
 const wgClosed = () => { try { return localStorage.getItem("st-wg-closed") === "1"; } catch { return false; } };
 ACTIONS["wg-toggle"] = () => { const c = !wgClosed(); try { localStorage.setItem("st-wg-closed", c ? "1" : "0"); } catch {} render(true); };
