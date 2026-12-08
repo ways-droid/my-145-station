@@ -1,0 +1,170 @@
+<?php
+// Organismes (multi-clients). Chaque organisme a SES tables et SON dossier de fichiers :
+//   - l'organisme principal (Challenge Technic sur my-145-station.com) garde les tables « ways_* » d'origine
+//     et le dossier upload_dir de config.php → aucune migration ;
+//   - un autre organisme a les mêmes tables avec son préfixe (ex. « o_beta_docs ») et le dossier « upload_dir-<slug> ».
+// L'isolation est structurelle : toute requête SQL passe par TenantPDO, qui remplace « ways_<table> » par les tables
+// de l'organisme de la requête. Aucun code métier ne choisit l'organisme lui-même.
+//
+// Registre (table st_orgs, commune) : slug (sous-domaine), code à 3 lettres (saisi sur le portail commun),
+// nom, préfixe, adresses (hosts), statut (active|suspended). L'organisme principal y est inscrit d'office
+// (Challenge Technic, slug 'challenge', code CHT ; slug modifiable par config.php 'main_org'), avec le préfixe ways_.
+// L'organisme d'une requête vient de l'adresse appelée (Host). Adresse inconnue → organisme principal,
+// sauf si config.php met 'main_org' => false (plateforme multi-clients : adresse inconnue refusée).
+//
+//  GET  platform/orgs            liste des organismes        (clé d'accès de config.php seulement)
+//  POST platform/orgs            crée un organisme {slug, code, name, hosts[]}
+//  PATCH platform/orgs/{slug}    modifie {name, code, hosts[], status}
+
+const ORG_MAIN_PREFIX = 'ways_';
+// organisme n°1 de my-145-station.com (modifiable ensuite par platform/orgs)
+const ORG_MAIN_SLUG = 'challenge';
+const ORG_MAIN_CODE = 'CHT';
+const ORG_MAIN_NAME = 'Challenge Technic';
+
+class TenantPDO extends PDO {
+    public $tprefix = ORG_MAIN_PREFIX;
+    public function tq($sql) {
+        if ($this->tprefix === ORG_MAIN_PREFIX) return $sql;
+        $p = $this->tprefix;
+        // tables de l'organisme ; les noms d'index SQLite sont globaux à la base → préfixés aussi
+        return preg_replace(['/\bways_([a-z_]+)\b/', '/\bidx_([a-z_]+)\b/'], [$p . '$1', $p . 'idx_$1'], $sql);
+    }
+    #[\ReturnTypeWillChange]
+    public function prepare($query, $options = []) { return parent::prepare($this->tq($query), $options); }
+    #[\ReturnTypeWillChange]
+    public function exec($statement) { return parent::exec($this->tq($statement)); }
+    #[\ReturnTypeWillChange]
+    public function query($query, $fetchMode = null, ...$args) {
+        return $fetchMode === null ? parent::query($this->tq($query)) : parent::query($this->tq($query), $fetchMode, ...$args);
+    }
+}
+
+function org_registry_table() {
+    static $done = false; if ($done) return; $done = true;
+    db()->exec('CREATE TABLE IF NOT EXISTS st_orgs (slug VARCHAR(40) NOT NULL PRIMARY KEY, code VARCHAR(3) NULL, name VARCHAR(191) NOT NULL, prefix VARCHAR(32) NOT NULL, hosts TEXT NOT NULL, status VARCHAR(16) NOT NULL, created_at BIGINT NOT NULL)');
+    $m = cfg('main_org');
+    if ($m === false) return;
+    $st = db()->prepare('SELECT 1 FROM st_orgs WHERE prefix = ?'); $st->execute([ORG_MAIN_PREFIX]);
+    if (!$st->fetch()) db()->prepare('INSERT INTO st_orgs (slug, code, name, prefix, hosts, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([is_string($m) && preg_match('/^[a-z][a-z0-9]{1,19}$/', $m) ? $m : ORG_MAIN_SLUG, ORG_MAIN_CODE, ORG_MAIN_NAME, ORG_MAIN_PREFIX, '[]', 'active', now_ms()]);
+}
+function org_row($r) {
+    return ['slug' => $r['slug'], 'code' => $r['code'] ?? null, 'name' => $r['name'], 'prefix' => $r['prefix'], 'hosts' => json_decode($r['hosts'], true) ?: [],
+            'status' => $r['status'], 'createdAt' => (int) $r['created_at'], 'main' => $r['prefix'] === ORG_MAIN_PREFIX];
+}
+function org_main() {
+    if (cfg('main_org') === false) return null;
+    foreach (org_list() as $o) if ($o['main']) return $o;
+    return null;
+}
+function org_list() {
+    org_registry_table();
+    $out = [];
+    foreach (db()->query('SELECT * FROM st_orgs ORDER BY created_at, slug') as $r) $out[] = org_row($r);
+    return $out;
+}
+function req_host() {
+    $h = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    return preg_replace('/:\d+$/', '', $h);
+}
+/* organisme de la requête (résolu une fois) */
+function org_resolve() {
+    $host = req_host();
+    if ($host !== '') foreach (org_list() as $o) if (in_array($host, $o['hosts'], true)) return $o;
+    return org_main();
+}
+function org_current() { return $GLOBALS['ORG'] ?? null; }
+function org_bind(TenantPDO $pdo) {
+    $o = org_resolve();
+    if (!$o) fail(404, 'Unknown organisation');
+    if ($o['status'] !== 'active') fail(403, 'This organisation is suspended');
+    if (!preg_match('/^[a-z][a-z0-9_]{0,30}_$/', $o['prefix'])) fail(500, 'Invalid organisation prefix');
+    $pdo->tprefix = $o['prefix'];
+    $GLOBALS['ORG'] = $o;
+}
+
+/* dossier des fichiers de l'organisme */
+function upload_dir() {
+    db();   // organisme résolu
+    $base = rtrim((string) cfg('upload_dir'), '/');
+    $o = org_current();
+    return (!$o || $o['prefix'] === ORG_MAIN_PREFIX) ? $base : $base . '-' . $o['slug'];
+}
+
+/* tables d'un nouvel organisme (les autres se créent d'elles-mêmes au premier usage) */
+function org_provision($prefix) {
+    $pdo = db(); $mysql = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql';
+    $eng = $mysql ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '';
+    $p = $prefix;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS {$p}docs (coll VARCHAR(64) NOT NULL, id VARCHAR(191) NOT NULL, data LONGTEXT NOT NULL, rev BIGINT NOT NULL, updated_at BIGINT NOT NULL, updated_by VARCHAR(191) NULL, deleted TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (coll, id))$eng");
+    try { $pdo->exec("CREATE INDEX {$p}idx_rev ON {$p}docs (rev)"); } catch (Throwable $e) {}
+    try { $pdo->exec("CREATE INDEX {$p}idx_coll_rev ON {$p}docs (coll, rev)"); } catch (Throwable $e) {}
+    $pdo->exec("CREATE TABLE IF NOT EXISTS {$p}meta (k VARCHAR(64) NOT NULL PRIMARY KEY, v BIGINT NOT NULL)$eng");
+    $st = $pdo->prepare("SELECT 1 FROM {$p}meta WHERE k = 'rev'"); $st->execute();
+    if (!$st->fetch()) $pdo->exec("INSERT INTO {$p}meta (k, v) VALUES ('rev', 0)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS {$p}files (id VARCHAR(64) NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL, mime VARCHAR(127) NOT NULL, size BIGINT NOT NULL, created_at BIGINT NOT NULL, created_by VARCHAR(191) NULL)$eng");
+}
+
+function org_hosts_in($v) {
+    $out = [];
+    foreach ((array) $v as $h) {
+        $h = strtolower(trim((string) $h));
+        if ($h === '') continue;
+        if (!preg_match('/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/', $h) || strlen($h) > 191) fail(400, "Invalid host: $h");
+        $out[] = $h;
+    }
+    return array_values(array_unique($out));
+}
+/* code à 3 lettres (portail commun) : unique, majuscules ; vide = aucun */
+function org_code_in($v, $except) {
+    $c = strtoupper(trim((string) $v));
+    if ($c === '') return null;
+    if (!preg_match('/^[A-Z0-9]{3}$/', $c)) fail(400, 'Code: 3 letters or digits');
+    foreach (org_list() as $o) if ($o['slug'] !== $except && $o['code'] === $c) fail(409, "Code already used by {$o['slug']}");
+    return $c;
+}
+function org_host_taken($hosts, $except) {
+    foreach (org_list() as $o) if ($o['slug'] !== $except && array_intersect($hosts, $o['hosts'])) return $o['slug'];
+    return null;
+}
+
+function platform_routes($route, $parts, $method, $who) {
+    if ($route !== 'platform') return;
+    if (($who['kind'] ?? '') !== 'key') fail(403, 'Platform access only');
+    if (($parts[1] ?? '') !== 'orgs') fail(404, 'Route inconnue');
+    org_registry_table();
+    $slug = $parts[2] ?? null;
+    if ($method === 'GET' && $slug === null) out(['orgs' => org_list(), 'current' => org_current()['slug'] ?? null]);
+    $b = body_json();
+    if ($method === 'POST' && $slug === null) {
+        $slug = strtolower(trim((string) ($b['slug'] ?? '')));
+        if (!preg_match('/^[a-z][a-z0-9]{1,19}$/', $slug)) fail(400, 'Slug: 2 to 20 lowercase letters or digits, starting with a letter');
+        foreach (org_list() as $o) if ($o['slug'] === $slug) fail(409, 'Slug already used');
+        $name = trim((string) ($b['name'] ?? '')); if ($name === '') fail(400, 'Name required');
+        $code = org_code_in($b['code'] ?? null, '');
+        $hosts = org_hosts_in($b['hosts'] ?? []);
+        if ($t = org_host_taken($hosts, '')) fail(409, "Host already used by $t");
+        $prefix = 'o_' . $slug . '_';
+        org_provision($prefix);
+        db()->prepare('INSERT INTO st_orgs (slug, code, name, prefix, hosts, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$slug, $code, mb_substr($name, 0, 191), $prefix, json_encode($hosts), 'active', now_ms()]);
+        $dir = rtrim((string) cfg('upload_dir'), '/') . '-' . $slug;
+        if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        if (is_dir($dir)) @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+        out(['ok' => true, 'org' => org_row(['slug' => $slug, 'code' => $code, 'name' => $name, 'prefix' => $prefix, 'hosts' => json_encode($hosts), 'status' => 'active', 'created_at' => now_ms()])]);
+    }
+    if ($method === 'PATCH' && $slug !== null) {
+        $cur = null; foreach (org_list() as $o) if ($o['slug'] === $slug) $cur = $o;
+        if (!$cur) fail(404, 'Unknown organisation');
+        $name = array_key_exists('name', $b) ? trim((string) $b['name']) : $cur['name']; if ($name === '') fail(400, 'Name required');
+        $hosts = array_key_exists('hosts', $b) ? org_hosts_in($b['hosts']) : $cur['hosts'];
+        if ($t = org_host_taken($hosts, $slug)) fail(409, "Host already used by $t");
+        $code = array_key_exists('code', $b) ? org_code_in($b['code'], $slug) : $cur['code'];
+        $status = array_key_exists('status', $b) ? (string) $b['status'] : $cur['status'];
+        if (!in_array($status, ['active', 'suspended'], true)) fail(400, 'Status: active or suspended');
+        db()->prepare('UPDATE st_orgs SET name = ?, code = ?, hosts = ?, status = ? WHERE slug = ?')->execute([mb_substr($name, 0, 191), $code, json_encode($hosts), $status, $slug]);
+        out(['ok' => true]);
+    }
+    fail(405, 'Méthode non permise');
+}

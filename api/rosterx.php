@@ -193,7 +193,7 @@ function rx_runs($days) {
 function rx_file_path($fid) {
     $fid = preg_replace('/[^a-f0-9]/', '', (string) $fid);
     $st = db()->prepare('SELECT name FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
-    $p = cfg('upload_dir') . "/$fid";
+    $p = upload_dir() . "/$fid";
     return $f && is_file($p) ? [$fid, $p, (string) $f['name']] : null;
 }
 /* résumé pour Huginn quand un Excel déposé est un roster (au lieu de tout le texte du classeur) */

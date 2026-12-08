@@ -783,6 +783,49 @@ no "3x8 : retiré, case vide" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"2
 curl -s -H "$A" -X PATCH -d '{"shiftPlan":{"preset":"2x12"}}' $U/docs/settings/company >/dev/null
 echo "> liens"
 ok "lien entre fiches" "$(curl -s -H "$B" -X PUT -d '{"a":{"coll":"vehicles","id":"v1"},"b":{"coll":"clients","id":"c-001"}}' $U/docs/links/lk-1)" '"ok":true'
+echo "> organismes (multi-clients) : isolation"
+OB="Host: beta.test"
+ok "registre : réservé à la clé de la plateforme" "$(curl -s -H "$A" $U/platform/orgs)" 'Platform access only'
+ok "organisme principal par défaut" "$(curl -s $U/health)" '"org":"challenge"'
+ok "adresse inconnue → organisme principal" "$(curl -s -H 'Host: other.test' $U/health)" '"org":"challenge"'
+ok "création d'un organisme" "$(curl -s -H "$K" -X POST -d '{"slug":"beta","code":"bta","name":"Beta Aero","hosts":["beta.test","Beta.Test"]}' $U/platform/orgs)" '"prefix":"o_beta_"'
+ok "slug déjà pris" "$(curl -s -H "$K" -X POST -d '{"slug":"beta","name":"X"}' $U/platform/orgs)" 'already used'
+ok "slug principal réservé" "$(curl -s -H "$K" -X POST -d '{"slug":"challenge","name":"X"}' $U/platform/orgs)" 'already used'
+ok "code CHT réservé à Challenge Technic" "$(curl -s -H "$K" -X POST -d '{"slug":"gamma","code":"cht","name":"X"}' $U/platform/orgs)" 'Code already used by challenge'
+ok "slug invalide" "$(curl -s -H "$K" -X POST -d '{"slug":"o_x","name":"X"}' $U/platform/orgs)" 'Slug'
+ok "adresse déjà prise" "$(curl -s -H "$K" -X POST -d '{"slug":"gamma","name":"G","hosts":["beta.test"]}' $U/platform/orgs)" 'Host already used'
+ok "code à 3 lettres déjà pris" "$(curl -s -H "$K" -X POST -d '{"slug":"gamma","code":"BTA","name":"G"}' $U/platform/orgs)" 'Code already used'
+ok "code invalide" "$(curl -s -H "$K" -X POST -d '{"slug":"gamma","code":"AB","name":"G"}' $U/platform/orgs)" 'Code:'
+ok "organisme principal inscrit au registre" "$(curl -s -H "$K" $U/platform/orgs)" '"slug":"challenge","code":"CHT","name":"Challenge Technic","prefix":"ways_"'
+ok "organisme principal modifiable" "$(curl -s -H "$K" -X PATCH -d '{"name":"Challenge Technic Ltd"}' $U/platform/orgs/challenge)" '"ok":true'
+ok "adresse invalide" "$(curl -s -H "$K" -X POST -d '{"slug":"gamma","name":"G","hosts":["a b"]}' $U/platform/orgs)" 'Invalid host'
+ok "liste des organismes" "$(curl -s -H "$K" $U/platform/orgs)" '"slug":"beta","code":"BTA","name":"Beta Aero","prefix":"o_beta_","hosts":\["beta.test"\]'
+ok "requête vers l'organisme beta" "$(curl -s -H "$OB" $U/health)" '"org":"beta"'
+ok "beta part de zéro" "$(curl -s -H "$OB" -H "$K" $U/docs/clients)" '"rev":0,"docs":\[\]'
+curl -s -H "$OB" -H "$K" -X PUT -d '{"name":"Beta Only Client"}' $U/docs/clients/c-b1 >/dev/null
+ok "beta voit sa fiche" "$(curl -s -H "$OB" -H "$K" $U/docs/clients)" 'Beta Only Client'
+no "beta ne voit pas les fiches du principal" "$(curl -s -H "$OB" -H "$K" $U/docs/clients)" 'Liège'
+no "le principal ne voit pas les fiches de beta" "$(curl -s -H "$A" $U/docs/clients)" 'Beta Only'
+no "export du principal sans beta" "$(curl -s -H "$K" $U/export)" 'Beta Only'
+no "changements du principal sans beta" "$(curl -s -H "$A" "$U/changes?since=0")" 'Beta Only'
+no "changements de beta sans le principal" "$(curl -s -H "$OB" -H "$K" "$U/changes?since=0")" 'Liège'
+ok "session du principal refusée chez beta" "$(curl -s -H "$OB" -H "$A" $U/auth/me)" 'Non autorisé'
+ok "session du principal refusée sur les fiches de beta" "$(curl -s -H "$OB" -H "$A" $U/docs/clients)" 'Non autorisé'
+ok "connexion beta non configurée (utilisateurs à part)" "$(curl -s -H "$OB" $U/auth/status)" '"configured":false'
+echo 'beta file' > $T/beta.txt
+R=$(curl -s -H "$OB" -H "$K" -F "file=@$T/beta.txt" $U/files); BF=$(echo $R | php -r 'echo json_decode(stream_get_contents(STDIN))->id ?? "";')
+ok "fichier envoyé chez beta" "$R" '"ok":true'
+ok "fichier rangé dans le dossier de beta" "$(ls $T/up-beta/)" "$BF"
+no "fichier absent du dossier du principal" "$(ls $T/up/)" "$BF"
+ok "fichier de beta introuvable depuis le principal" "$(curl -s -H "$K" $U/files/$BF)" 'introuvable'
+ok "fichier lisible chez beta" "$(curl -s -H "$OB" -H "$K" $U/files/$BF)" 'beta file'
+ok "tables séparées dans la base" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT COUNT(*) FROM o_beta_docs WHERE id=\"c-b1\"")->fetchColumn(), "/", $p->query("SELECT COUNT(*) FROM ways_docs WHERE id=\"c-b1\"")->fetchColumn();' $T/t.db)" '^1/0$'
+ok "suspension d'un organisme" "$(curl -s -H "$K" -X PATCH -d '{"status":"suspended"}' $U/platform/orgs/beta)" '"ok":true'
+ok "organisme suspendu inaccessible" "$(curl -s -H "$OB" $U/health)" 'suspended'
+ok "réactivation" "$(curl -s -H "$K" -X PATCH -d '{"status":"active"}' $U/platform/orgs/beta)" '"ok":true'
+ok "beta de nouveau joignable" "$(curl -s -H "$OB" $U/health)" '"org":"beta"'
+# garde-fou : toute requête SQL passe par db() (TenantPDO) → aucune connexion PDO ouverte ailleurs
+no "aucune connexion SQL hors db()" "$(grep -ln 'new PDO(' $D/../api/*.php | grep -v install.php)" 'php'
 echo "> sécurité de la connexion"
 ok "état du second facteur" "$(curl -s -H "$A" $U/auth/tfa)" '"on":true'
 ok "terrain : second facteur facultatif" "$(curl -s -H "$HT" $U/auth/tfa)" '"required":false'
