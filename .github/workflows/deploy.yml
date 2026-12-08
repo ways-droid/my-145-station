@@ -126,6 +126,7 @@ jobs:
           lftp --env-password -u "$USER" "sftp://$HOST" -e "
             set sftp:auto-confirm yes;
             set net:max-retries 2;
+            set dns:order inet;
             mkdir -p $DIR;
             mirror --reverse --verbose --exclude-glob config.php site/ $DIR/;
             bye"
