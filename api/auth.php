@@ -134,7 +134,7 @@ function auth_public_routes($route, $parts, $method) {
     if ($route !== 'auth') return;
     auth_tables();
     $what = $parts[1] ?? '';
-    if ($what === 'status' && $method === 'GET') out(['configured' => login_configured()]);
+    if ($what === 'status' && $method === 'GET') out(['configured' => login_configured(), 'org' => ['code' => org_current()['code'] ?? null, 'name' => org_current()['name'] ?? null]]);
 
     if ($what === 'request' && $method === 'POST') {
         if (!login_configured()) fail(409, 'La connexion par code n\'est pas encore configurée.');
