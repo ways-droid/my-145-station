@@ -23,7 +23,7 @@ VIEWS.mur = {
       (typeof wxBanner === "function" ? wxBanner() : "") +
       `<div class="wall-grid"><div class="wall-acs">${visits.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t)), c = visitCheck(v);   // une tâche reste au Mur tant que son cadre n'est pas vert
         return `<div class="wall-ac ${visitOff(v) ? "v-off" : c.ok ? "" : "warn"}"><div class="wall-reg"><b class="${regState(v)}">${esc(v.reg || "")}</b><span>${esc(v.acType || "")}</span></div>
-          <div class="wall-t"><span>ARR <b>${esc(zHM(v.arr))}</b></span><span>DEP <b>${esc(zHM(v.dep))}</b></span></div>${fr24Times(v)}
+          ${wallTimes(v)}${fr24Times(v)}
           <div class="wall-who"><span class="lbl">CRS</span> ${crsHtml(v, ", ") || `<span class="txt-bad">${esc(tr("à affecter"))}</span>`}</div>
           ${(v.mech || []).length ? `<div class="wall-who"><span class="lbl">${esc(tr("Mécanos"))}</span> ${(v.mech || []).map(sName).map(esc).join(", ")}</div>` : ""}
           ${open.length ? `<ul class="wall-tasks">${open.slice(0, 5).map(t => `<li class="${t.from ? "carry" : ""}${t.sp ? " sp" : ""}">${t.sp ? "★ " : ""}${esc(t.text)}</li>`).join("")}${open.length > 5 ? `<li>… +${open.length - 5}</li>` : ""}</ul>` : visitTasks(v).length ? `<div class="wall-done">✓ ${esc(tr("Tout fait"))}</div>` : ""}</div>`; }).join("")}${others.map(v => { const open = visitTasks(v).filter(t => t.text && !tlFull(t, true)), all = visitTasks(v);
@@ -39,6 +39,12 @@ VIEWS.mur = {
   },
   after() { if (typeof wxLoad === "function") wxLoad(); }
 };
+/* ARR / DEP of a Wall card: live time when the planned one is outdated (planned struck through, delay badge);
+   the day is shown when ARR and DEP are not on the same day */
+function wallTimes(v) {
+  const L = visitLive(v), day = L.arr.at != null && L.dep.at != null && new Date(L.arr.at).toISOString().slice(0, 10) !== new Date(L.dep.at).toISOString().slice(0, 10);
+  return `<div class="wall-t${L.arr.stale || L.dep.stale ? " lv" : ""}"><span>ARR ${liveHM(L.arr, v.arr, day)}</span><span>DEP ${liveHM(L.dep, v.dep, day)}${L.dep.pushed ? ` <span class="lv-d late" title="The aircraft arrives after the planned departure">after ARR</span>` : ""}</span></div>`;
+}
 /* Gantt du temps au sol : du début du shift - 6 h à la fin + 6 h ; une barre par escale, de l'arrivée au départ (le vol ne compte pas).
    Les escales des shifts voisins (copiées d'un shift à l'autre) ne sont montrées qu'une fois. */
 const WG_PAD = 6 * 3600000;
@@ -48,13 +54,15 @@ function wallGantt(id) {
   const seen = new Set(), rows = [];
   for (const v of S.shiftItems) {
     if (v.kind !== "visit" || !v.reg) continue;
-    const t = visitTimes(v); if (t.arr == null && t.dep == null) continue;
+    const m = visitTimes(v), L = visitLive(v), t = { arr: L.arr.at, dep: L.dep.pushed ? null : L.dep.at }; if (t.arr == null && t.dep == null) continue;
     /* heure manquante : on borne au shift de l'escale elle-même (pas au shift affiché), et la barre est marquée « heure inconnue » */
     const own = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+$/.test(v.ho || "") ? shiftWindow(v.ho) : [a, b];
     const s0 = t.arr ?? Math.min(t.dep, own[0]), s1 = t.dep ?? Math.max(t.arr, own[1]);
     if (s1 < w0 || s0 > w1) continue;
-    const k = `${v.reg}|${t.arr ?? ""}|${t.dep ?? ""}`; if (seen.has(k)) continue; seen.add(k);
-    rows.push({ v, s0, s1, arr: t.arr, dep: t.dep });
+    /* the same stay copied on several shifts: one bar; the copy that carries live data wins */
+    const k = `${v.reg}|${m.arr ?? ""}|${m.dep ?? ""}`, live = L.arr.live || L.dep.live, row = { v, s0, s1, arr: t.arr, dep: t.dep, L, m, live };
+    if (seen.has(k)) { const i = rows.findIndex(x => x.k === k); if (live && i >= 0 && !rows[i].live) rows[i] = Object.assign(row, { k }); continue; }
+    seen.add(k); rows.push(Object.assign(row, { k }));
   }
   rows.sort((x, y) => x.s0 - y.s0 || String(x.v.reg).localeCompare(String(y.v.reg)));
   const hm = (ms, tz) => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); } catch { return ""; } };
@@ -75,14 +83,16 @@ function wallGantt(id) {
   /* heures ARR / DEP sur une ligne au-dessus de la barre : jamais coupées ; barre courte = une seule étiquette « ARR → DEP » ;
      escale qui commence avant / finit après la fenêtre = flèche ◂ / ▸ avec l'heure réelle */
   const times = (r, p0, p1, cut0, cut1) => {
-    const ta = r.arr != null ? hm(r.arr, tz) : "ARR ?", td = r.dep != null ? hm(r.dep, tz) : "DEP ?";
+    /* live time: the outdated planned time struck through, then the live time and the gap (+5h45) */
+    const lv = (x, ms, planned) => x && x.stale ? `<s>${esc(hm(x.man, tz))}</s> <em>${esc(hm(ms, tz))}</em> <i class="lv-d ${x.delta > 0 ? "late" : "early"}">${esc(liveDelta(x.delta))}</i>` : x && x.live ? `<em>${esc(hm(ms, tz))}</em>` : esc(planned);
+    const ta = r.arr != null ? lv(r.L.arr, r.arr, hm(r.arr, tz)) : "ARR ?", td = r.dep != null ? lv(r.L.dep, r.dep, hm(r.dep, tz)) : r.L.dep.pushed ? `DEP <i class="lv-d late">after ARR</i>` : "DEP ?";
     const A = `${cut0 && r.arr != null ? "◂ " : ""}${ta}`, D = `${td}${cut1 && r.dep != null ? " ▸" : ""}`;
-    const one = c => p0 > 55 ? `<span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${esc(A)} → ${esc(D)}</span>` : `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${esc(A)} → ${esc(D)}</span>`;
-    const two = c => `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${esc(A)}</span><span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${esc(D)}</span>`;
+    const one = c => p0 > 55 ? `<span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${A} → ${D}</span>` : `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${A} → ${D}</span>`;
+    const two = c => `<span class="wg-t ${c}" style="left:${p0.toFixed(3)}%">${A}</span><span class="wg-t r ${c}" style="right:${(100 - p1).toFixed(3)}%">${D}</span>`;
     const w = p1 - p0; return w < 16 ? one("") : w < 45 ? two("sp") + one("cb") : two(""); };   // barre moyenne : 2 étiquettes si la place le permet, sinon une (container query)
   return `<section class="wall-gantt${closed ? " wg-closed" : ""}"><div class="row-sb wrap"><h3><button class="wg-tog" data-a="wg-toggle" aria-expanded="${!closed}" title="${esc(tr(closed ? "Show the Gantt" : "Hide the Gantt"))}">${closed ? "▸" : "▾"}</button> ${esc(tr("Ground time"))} <span class="muted small">${esc(tr("shift ± 6 h"))} · ${rows.length} ${esc(tr(rows.length > 1 ? "aircraft" : "aircraft"))}</span></h3>
       <span class="row-g wg-nav"><button type="button" class="btn sm" data-a="wg-move" data-h="-3" aria-label="Earlier">◀</button><button type="button" class="btn sm" data-a="wg-now" title="Centre on the current time">Now</button>${off ? `<button type="button" class="btn sm" data-a="wg-move" data-h="0" title="Back to the shift ± 6 h">Shift</button>` : ""}<button type="button" class="btn sm" data-a="wg-move" data-h="3" aria-label="Later">▶</button></span>
-      <span class="small muted wg-legend"><span><i class="wg-key in"></i> ${esc(tr("this shift"))}</span> <span><i class="wg-key out"></i> ${esc(tr("before / after"))}</span>${nowIn ? ` <span><i class="wg-key now"></i> now</span>` : ""}</span></div>
+      <span class="small muted wg-legend"><span><i class="wg-key in"></i> ${esc(tr("this shift"))}</span> <span><i class="wg-key out"></i> ${esc(tr("before / after"))}</span>${rows.some(r => r.live) ? ` <span><i class="wg-key live"></i> live time (FR24)</span>` : ""}${nowIn ? ` <span><i class="wg-key now"></i> now</span>` : ""}</span></div>
     <div class="wg-where"><b>${esc(range)}</b> ${nowOff}</div>
     <div class="wg"><div class="wg-lbl wg-lt">Shift</div><div class="wg-shs">${shs.map(x => { const l = Math.max(0, +pct(x.x0)), r = Math.min(100, +pct(x.x1));
       return `<span class="wg-shb${x.me ? " me" : ""}${shDefK(x.k).code === "N" || /night/i.test(shDefK(x.k).name) ? " nt" : ""}" style="left:${l.toFixed(3)}%;width:${(r - l).toFixed(3)}%" title="${esc(shDefK(x.k).name)} shift · ${esc(dlong(x.x0))}"><em>${esc(shDefK(x.k).name)} · ${esc(dfmt(x.x0, { weekday: "short", day: "2-digit" }))}</em></span>`; }).join("")}</div>
@@ -91,9 +101,10 @@ function wallGantt(id) {
     ${rows.map(r => { const inSh = r.s1 > a && r.s0 < b, cut0 = r.arr == null || r.arr < w0, cut1 = r.dep == null || r.dep > w1, unk = r.arr == null || r.dep == null, p0 = +pct(r.s0), p1 = +pct(r.s1);
       return `<div class="wg-lbl"><b>${esc(r.v.reg)}</b><span>${esc(r.v.acType || "")}</span></div><div class="wg-row"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}
         ${times(r, p0, p1, cut0 && r.arr != null, cut1 && r.dep != null)}
-        <div class="wg-bar ${inSh ? "in" : "out"}${cut0 ? " cut0" : ""}${cut1 ? " cut1" : ""}${visitOff(r.v) ? " off" : ""}${unk ? " unk" : ""}" style="left:${p0.toFixed(3)}%;width:${Math.max(0.8, p1 - p0).toFixed(3)}%" title="${esc(`${r.v.reg} · ARR ${r.arr != null ? hm(r.arr, tz) + " LT / " + hm(r.arr, "UTC") + " UTC" : "?"} · DEP ${r.dep != null ? hm(r.dep, tz) + " LT / " + hm(r.dep, "UTC") + " UTC" : "?"}`)}"></div>
+        ${r.live && (r.L.arr.stale || r.L.dep.stale) && r.m.arr != null ? (() => { const g0 = +pct(r.m.arr), g1 = +pct(r.m.dep ?? r.s1); return g1 > g0 ? `<div class="wg-ghost" style="left:${g0.toFixed(3)}%;width:${(g1 - g0).toFixed(3)}%" title="Planned ground time (outdated)"></div>` : ""; })() : ""}
+        <div class="wg-bar ${r.live ? "live " : ""}${inSh ? "in" : "out"}${cut0 ? " cut0" : ""}${cut1 ? " cut1" : ""}${visitOff(r.v) ? " off" : ""}${unk ? " unk" : ""}" style="left:${p0.toFixed(3)}%;width:${Math.max(0.8, p1 - p0).toFixed(3)}%" title="${esc(`${r.v.reg} · ARR ${r.arr != null ? hm(r.arr, tz) + " LT / " + hm(r.arr, "UTC") + " UTC" : "?"}${r.L.arr.stale ? " (live, planned " + hm(r.m.arr, tz) + " LT)" : ""} · DEP ${r.dep != null ? hm(r.dep, tz) + " LT / " + hm(r.dep, "UTC") + " UTC" : "?"}${r.L.dep.stale ? " (live, planned " + hm(r.m.dep, tz) + " LT)" : ""}`)}"></div>
         ${nowIn ? `<i class="wg-now" style="left:${pct(now)}%"></i>` : ""}</div>`; }).join("") || `<div class="wg-lbl"></div><div class="wg-row wg-empty"><div class="wg-sh" style="left:${pct(a)}%;width:${(pct(b) - pct(a)).toFixed(3)}%"></div>${grid}<span>${esc(tr("No aircraft on the ground in this window."))}</span></div>`}
-    </div><div class="small muted wg-note">${esc(tr("Bars = ground time, from arrival to departure, in local time (LT; UTC on hover). Shaded = the shift. ◂ ▸ = arrival before or departure after the window. Faded bar = arrival or departure time unknown."))}</div></section>`;
+    </div><div class="small muted wg-note">${esc(tr("Bars = ground time, from arrival to departure, in local time (LT; UTC on hover). Shaded = the shift. ◂ ▸ = arrival before or departure after the window. Faded bar = arrival or departure time unknown. Green-edged bar = live time from Flightradar24 (estimate or actual); the planned time is struck through and its dashed outline stays behind."))}</div></section>`;
 }
 /* glisser la ligne du temps : souris ou doigt sur les barres ; boutons ◀ ▶ (3 h), Now (centre sur maintenant), Shift (retour) ;
    le mur revient tout seul sur le shift après 2 min sans geste */
