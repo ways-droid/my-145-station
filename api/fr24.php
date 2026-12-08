@@ -201,12 +201,61 @@ function ap_epoch($date, $hm, $iata) {
 }
 function ap_local($epoch, $iata) { $tz = ap_tz($iata); if ($tz === '' || !$epoch) return ''; try { return (new DateTime('@' . $epoch))->setTimezone(new DateTimeZone($tz))->format('Y-m-d H:i') . ' LT'; } catch (Exception $e) { return ''; } }
 function delay_txt($s) { $m = (int) round(abs($s) / 60); return ($s < 0 ? '-' : '+') . intdiv($m, 60) . 'h' . str_pad((string) ($m % 60), 2, '0', STR_PAD_LEFT); }
+/* ---------- AeroDataBox (RapidAPI, same key as ADS-B Exchange): schedules, estimated times, terminal, gate ----------
+   FR24's API has no schedules; AeroDataBox gives scheduled / revised (estimated) / actual times, gate and status by flight number and date. */
+const ADB_HOST = 'aerodatabox.p.rapidapi.com';
+function adb_base() { $b = (string) (kv_get('adb_base') ?? ''); return $b !== '' ? rtrim($b, '/') . '/' : 'https://' . ADB_HOST . '/'; }   // fake AeroDataBox in tests
+function adb_http($path) {
+    $ch = curl_init(adb_base() . ltrim($path, '/'));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'X-RapidAPI-Key: ' . adsbx_key(), 'X-RapidAPI-Host: ' . ADB_HOST]]);
+    $res = curl_exec($ch); $st = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+    if ($res === false) throw new RuntimeException("AeroDataBox unreachable: $err");
+    if ($st === 204 || trim((string) $res) === '') return [];
+    $d = json_decode($res, true);
+    if ($st === 401 || $st === 403) throw new RuntimeException('Schedules: the RapidAPI key is not subscribed to AeroDataBox (rapidapi.com → AeroDataBox → Subscribe, free Basic plan)');
+    if ($st === 429) throw new RuntimeException('AeroDataBox: quota reached (RapidAPI plan)');
+    if ($st === 404) return [];
+    if ($st >= 400 || !is_array($d)) throw new RuntimeException('AeroDataBox: ' . (is_array($d) ? ($d['message'] ?? "HTTP $st") : "HTTP $st"));
+    return $d;
+}
+/* "2026-12-08 09:10+01:00" / {local, utc} / older *TimeLocal fields → ['local' => 'YYYY-MM-DD HH:MM', 'utc' => epoch] */
+function adb_time($side, $k) {
+    $v = $side[$k . 'Time'] ?? null; $loc = is_array($v) ? ($v['local'] ?? '') : ($side[$k . 'TimeLocal'] ?? ''); $utc = is_array($v) ? ($v['utc'] ?? '') : ($side[$k . 'TimeUtc'] ?? '');
+    if ($loc === '' && $utc === '') return null;
+    $e = $utc !== '' ? strtotime(str_replace('Z', ' UTC', $utc)) : strtotime($loc);
+    return ['local' => substr((string) $loc, 0, 16), 'utc' => $e ?: null];
+}
+function adb_side($x) {
+    $x = (array) $x; $ap = (array) ($x['airport'] ?? []);
+    $o = ['airport' => (string) ($ap['iata'] ?? $ap['icao'] ?? '')];
+    foreach (['scheduled' => 'scheduled', 'revised' => 'estimated', 'predicted' => 'predicted', 'runway' => 'actual_runway', 'actual' => 'actual'] as $k => $n) { $t = adb_time($x, $k); if ($t) { $o[$n . '_local'] = $t['local']; $o['_' . $n] = $t['utc']; } }
+    foreach (['terminal', 'gate', 'checkInDesk', 'baggageBelt'] as $k) if (!empty($x[$k])) $o[$k] = (string) $x[$k];
+    return $o;
+}
+/* schedule of a flight on a date (local date at departure); the entry closest to $ref when there are several */
+function adb_flight($no, $date, $ref = null) {
+    if (adsbx_key() === '') return null;
+    $d = adb_http('flights/number/' . rawurlencode($no) . '/' . $date . '?withAircraftImage=false&withLocation=false');
+    $best = null; $bd = PHP_INT_MAX;
+    foreach ((array) $d as $f) { if (!is_array($f)) continue; $dep = adb_side($f['departure'] ?? []); $t = $dep['_scheduled'] ?? null; $dd = $ref && $t ? abs($t - $ref) : 0; if ($dd < $bd) { $bd = $dd; $best = $f; } }
+    if (!$best) return null;
+    $dep = adb_side($best['departure'] ?? []); $arr = adb_side($best['arrival'] ?? []);
+    $o = ['status' => (string) ($best['status'] ?? ''), 'reg' => (string) (($best['aircraft'] ?? [])['reg'] ?? ''), 'departure' => $dep, 'arrival' => $arr];
+    foreach (['departure' => $dep, 'arrival' => $arr] as $k => $s) {
+        $exp = $s['_actual_runway'] ?? $s['_actual'] ?? $s['_estimated'] ?? $s['_predicted'] ?? null;
+        if (!empty($s['_scheduled']) && $exp) $o[$k . '_delay'] = delay_txt($exp - $s['_scheduled']);
+    }
+    foreach (['departure', 'arrival'] as $k) foreach (array_keys($o[$k]) as $kk) if ($kk[0] === '_') unset($o[$k][$kk]);
+    return $o;
+}
+
 function flight_status(array $nos, $date = '', array $legs = []) {
     if (fr24_key() === '' && adsbx_key() === '') return ['error' => 'Flight tracking is not configured: a Flightradar24 or ADS-B Exchange key must be added in Settings.'];
     $nos = array_slice(array_values(array_unique(array_filter(array_map('fr24_norm_flight', $nos)))), 0, 10);
     if (!$nos) return ['error' => 'No valid flight number (e.g. LH2283).'];
     $day = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $date) ? $date : gmdate('Y-m-d');
-    $T = fr24_flights_track($nos); $now = time(); $res = [];
+    $T = fr24_flights_track($nos); $now = time(); $res = []; $schedOk = true;
     foreach ($nos as $n) {
         $t = $T[$n] ?? []; $leg = null;
         foreach ($legs as $l) if (fr24_norm_flight($l['flightNo'] ?? '') === $n && (!$leg || abs(strtotime($l['date']) - strtotime($day)) < abs(strtotime($leg['date']) - strtotime($day)))) $leg = $l;
@@ -240,10 +289,16 @@ function flight_status(array $nos, $date = '', array $legs = []) {
             $x['note'] = 'Not in the air and no take-off seen: FR24 gives no schedules, so this means not departed yet (or not tracked).' . ($pd && $now > $pd ? ' Planned departure passed ' . delay_txt($now - $pd) . ' ago: the departure is at least that late.' : '');
             if ($pd && $now > $pd) $x['departure_delay_at_least'] = delay_txt($now - $pd);
         }
+        /* official schedule and estimated times (AeroDataBox), when the RapidAPI key is subscribed to it */
+        if (adsbx_key() !== '' && $schedOk) {
+            $sd = $leg ? $leg['date'] : $day;
+            try { $sc = adb_flight($n, $sd, $pd); if ($sc) { $x['schedule'] = $sc; if ($x['status'] === 'not_departed_or_not_seen') { unset($x['departure_delay_at_least']); $x['note'] = 'Not in the air yet: see schedule for the scheduled and estimated times.'; } } else $x['schedule'] = 'No schedule found for ' . $n . ' on ' . $sd . '.'; }
+            catch (RuntimeException $e) { $GLOBALS['FR24_ERRORS'][] = $e->getMessage(); if (preg_match('/subscribed|quota/', $e->getMessage())) $schedOk = false; }
+        }
         $res[] = $x;
     }
     return ['checked_at_utc' => gmdate('Y-m-d H:i') . 'Z', 'flights' => $res, 'errors' => $GLOBALS['FR24_ERRORS'] ?? [],
-        'limits' => 'Live position, take-off and landing times only. No gate, no check-in, no official schedule: for the gate, see the airport screens or the airline app.'];
+        'limits' => 'FR24 gives the live position, take-off and landing. schedule (AeroDataBox) gives scheduled / estimated / actual times, terminal, gate and status when available; without it, no official schedule or gate.'];
 }
 
 function fr24_routes($route, $parts, $method, $who, $role) {
@@ -289,6 +344,12 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
         $items = array_fill_keys($regs, []); foreach (adsbx_live($regs, (string) ($b['station'] ?? $set['stationCode'] ?? '')) as $r => $x) $items[$r]['live'] = $x;
         out(['items' => $items, 'errors' => $GLOBALS['ADSBX_ERRORS'] ?? [], 'at' => gmdate('c')]);
+    }
+    if ($route === 'fr24' && $act === 'schedule-test' && $method === 'POST') {
+        if ($role !== 'admin') fail(403, 'Réservé aux administrateurs');
+        if (adsbx_key() === '') fail(400, 'Save a RapidAPI key first (ADS-B Exchange card).');
+        try { $r = adb_flight(fr24_norm_flight($b['flight'] ?? 'LH2283') ?: 'LH2283', gmdate('Y-m-d')); } catch (RuntimeException $e) { fail(502, $e->getMessage()); }
+        out(['ok' => true, 'found' => (bool) $r, 'sample' => $r]);
     }
     if ($route === 'fr24' && $act === 'flights' && $method === 'POST') {
         if (fr24_key() === '' && adsbx_key() === '') fail(400, 'Flight tracking is not configured: add a Flightradar24 or ADS-B Exchange key in Settings.');

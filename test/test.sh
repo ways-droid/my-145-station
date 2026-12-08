@@ -601,13 +601,15 @@ R=$(curl -s -H "$B" -X POST -d '{"text":"Joins photo transfert pm=pmx file='$FID
 curl -s -H "$B" -X POST -d '{"text":"Liste mes véhicules"}' $U/assistant/say >/dev/null
 R=$(curl -s -H "$B" -X POST -d '{"text":"Et en anglais ?"}' $U/assistant/say); ok "Huginn garde les résultats de la question précédente" "$R" 'SEEN previous result'
 # Huginn suit un vol en direct (FR24) et mesure le retard sur les heures locales du leg Travel (LGG 07:00 LT = 06:00Z → MUC 08:00 LT = 07:00Z)
-(php -S 127.0.0.1:8773 "$D/fr24-mock.php" >/dev/null 2>&1 &); sleep 0.5
+(php -S 127.0.0.1:8773 "$D/fr24-mock.php" >/dev/null 2>&1 &); pkill -f "127.0.0.1:8778" || true; (php -S 127.0.0.1:8778 "$D/adb-mock.php" >/dev/null 2>&1 &); sleep 0.5
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["adb_base","http://127.0.0.1:8778"]);' $T/t.db
 curl -s -H "$A" -X PUT -d '{"kind":"flight","role":"pos","staffId":"s1","date":"2026-12-08","from":"LGG","to":"MUC","legs":[{"date":"2026-12-08","from":"LGG","to":"MUC","flightNo":"LH2001","dep":"07:00","arr":"08:00"}]}' $U/docs/travel/flx >/dev/null
 R=$(curl -s -H "$B" -X POST -d '{"text":"Mon vol a du retard ?"}' $U/assistant/say)
 ok "Huginn : vol atterri, retard mesuré sur le leg Travel" "$R" 'LH2001.*landed.*departure_delay.*+0h00.*arrival_delay.*+0h10'
 ok "Huginn : vol en vol avec ETA" "$R" 'LH1234.*airborne.*eta_utc.*2026-12-08 10:05Z'
 ok "Huginn : vol pas vu" "$R" 'LH9.*not_departed_or_not_seen'
-pkill -f "127.0.0.1:8773" || true
+ok "Huginn : horaire officiel et heure estimée (AeroDataBox)" "$R" 'schedule.*Delayed.*scheduled_local.*2026-12-08 07:00.*estimated_local.*2026-12-08 07:47.*gate.*A41.*departure_delay.*+0h47'
+pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 
 ok "vol Flying Spanner : GENDEC joint" "$R" '"files":.."id":"'$FID'"'
