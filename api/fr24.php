@@ -332,6 +332,20 @@ function adb_reg($reg) {   // flights of a registration from 24 h ago to 24 h ah
     kv_set($ck, json_encode(['at' => time(), 'd' => $d]));
     return $d;
 }
+/* flight number → the aircraft flying it: FR24 (in the air now, or flown in the last 48 h, ADS-B Exchange by callsign), else AeroDataBox today.
+   null = not a flight number; ['reg' => ''] = a flight number with no aircraft found */
+function fc_flight_reg($q, $station = '') {
+    if (strpos($q, '-') !== false || !preg_match('/^([A-Z0-9]{2}|[A-Z]{3})\d{1,4}[A-Z]?$/', $q) || !preg_match('/\d{2,}|^[A-Z]{2,3}\d/', $q)) return null;
+    $no = fr24_norm_flight($q); if ($no === '') return null;
+    $T = fr24_flights_track([$no])[$no] ?? [];
+    if (!empty($T['live']['reg'])) return ['flight' => $no, 'reg' => fr24_norm_reg($T['live']['reg']), 'via' => $T['live']['src'] ?? 'FR24'];
+    if (!empty($T['last']['reg'])) return ['flight' => $no, 'reg' => fr24_norm_reg($T['last']['reg']), 'via' => 'FR24'];
+    if (adsbx_key() !== '') {
+        $tz = ap_tz($station) ?: 'UTC'; $day = (new DateTime('now', new DateTimeZone($tz)))->format('Y-m-d');
+        try { $f = adb_flight($no, $day, time()); if ($f && $f['reg'] !== '') return ['flight' => $no, 'reg' => fr24_norm_reg($f['reg']), 'via' => 'AeroDataBox']; } catch (RuntimeException $e) { }
+    }
+    return ['flight' => $no, 'reg' => ''];
+}
 function fc_t($epoch, $src) { return $epoch ? ['utc' => gmdate('Y-m-d\TH:i:s\Z', $epoch), 'src' => $src] : null; }
 /* "CAZ" → 9H-CAZ: a short registration is the end of a known one (Aircraft records, then the shift aircraft). [] = unknown, several = ambiguous */
 function fc_resolve_reg($q) {
@@ -503,14 +517,17 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         try { $r = adb_flight(fr24_norm_flight($b['flight'] ?? 'LH2283') ?: 'LH2283', gmdate('Y-m-d')); } catch (RuntimeException $e) { fail(502, $e->getMessage()); }
         out(['ok' => true, 'found' => (bool) $r, 'sample' => $r]);
     }
-    if ($route === 'fr24' && $act === 'check' && $method === 'POST') {   // dashboard "Flight Check": one aircraft, all sources merged
-        $reg = fr24_norm_reg($b['reg'] ?? ''); if (!preg_match('/^[A-Z0-9]{1,3}-?[A-Z0-9]{1,6}$/', $reg)) fail(400, 'Invalid registration');
-        $hit = fc_resolve_reg($reg);
-        if (!$hit) fail(404, "Unknown aircraft $reg: type the full registration (e.g. 9H-$reg).");
+    if ($route === 'fr24' && $act === 'check' && $method === 'POST') {   // dashboard "Flight Check": one aircraft (by registration or flight number), all sources merged
+        $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : []; $st = (string) ($b['station'] ?? $set['stationCode'] ?? 'TLV');
+        $q = fr24_norm_reg($b['reg'] ?? $b['q'] ?? '');
+        $fl = fc_flight_reg($q, $st);
+        if ($fl && $fl['reg'] !== '') out(flight_check($fl['reg'], $st) + ['searched' => $fl]);
+        if ($fl) fail(404, "No aircraft found for flight $q (not seen in the last 48 h, not in today's schedule). For a registration, type it with its dash (9H-CAZ).");
+        if (!preg_match('/^[A-Z0-9]{1,3}-?[A-Z0-9]{1,6}$/', $q)) fail(400, 'Invalid registration or flight number');
+        $hit = fc_resolve_reg($q);
+        if (!$hit) fail(404, "Unknown aircraft $q: type the full registration (e.g. 9H-$q) or a flight number.");
         if (count($hit) > 1) out(['choose' => array_slice($hit, 0, 8)]);
-        $reg = $hit[0];
-        $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
-        out(flight_check($reg, (string) ($b['station'] ?? $set['stationCode'] ?? 'TLV')));
+        out(flight_check($hit[0], $st));
     }
     if ($route === 'fr24' && $act === 'flights' && $method === 'POST') {
         if (fr24_key() === '' && adsbx_key() === '') fail(400, 'Flight tracking is not configured: add a Flightradar24 or ADS-B Exchange key in Settings.');
