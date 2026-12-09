@@ -15,7 +15,7 @@ const prefsId = () => "p-" + ((ME && (ME.key ? "key" : ME.id)) || "local");
 const myPrefs = () => (S.userPrefs || []).find(p => p.id === prefsId()) || (() => { try { return JSON.parse(localStorage.getItem("st-prefs") || "{}"); } catch { return {}; } })();
 const wOk = id => WIDGETS[id] && (!WIDGETS[id].m || allowed(WIDGETS[id].m)) && (!WIDGETS[id].ok || WIDGETS[id].ok());
 function dashLayout() {
-  const pr = myPrefs(), l = Array.isArray(pr.dash) ? [...pr.dash, ...W_NEW.filter(id => !pr.dash.some(x => x.id === id) && !(pr.wNew || []).includes(id)).map(id => ({ id }))] : null;   /* new widgets show once on a customised dashboard */
+  const pr = myPrefs(), l = Array.isArray(pr.dash) ? [...W_NEW.filter(id => !pr.dash.some(x => x.id === id) && !(pr.wNew || []).includes(id)).map(id => ({ id })), ...pr.dash] : null;   /* new widgets show once on a customised dashboard */
   return (l || W_DEFAULT.map(id => ({ id }))).filter(x => wOk(x.id)).map(x => ({ id: x.id, size: WSIZE[x.size] ? x.size : WIDGETS[x.id].size }));
 }
 async function dashSaveOld(layout) {
@@ -53,7 +53,7 @@ WIDGETS.notes = { h: 7, t: "Mes notes", ic: "📝", c: "grey", m: "admin", size:
 /* ---- page : grille libre (GridStack) — glisser n'importe où, redimensionner par les bords ---- */
 const WSPAN = { s: 3, m: 6, l: 12 };
 function dashItems() {   /* disposition : [{id, x, y, w, h}] ; anciennes dispositions (taille S/M/L) converties */
-  return dashLayout().map(x => { const raw = (myPrefs().dash || []).find(y => y.id === x.id) || {}, w = WIDGETS[x.id];
+  return dashLayout().map(x => { const raw = (myPrefs().dash || []).find(y => y.id === x.id) || (W_NEW.includes(x.id) ? { x: 0, y: 0 } : {}), w = WIDGETS[x.id];   /* a new widget goes on top, the others move down */
     return { id: x.id, x: Number.isFinite(raw.x) ? raw.x : undefined, y: Number.isFinite(raw.y) ? raw.y : undefined, w: raw.w || WSPAN[x.size] || 6, h: raw.h || w.h || 6 }; });
 }
 const DASH = { bodies: {} };
