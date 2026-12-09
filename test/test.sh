@@ -632,6 +632,9 @@ ok "Flight Check : bannière au sol à la station (ADSBx)" "$(curl -s -H "$HT" -
 R2=$(curl -s -H "$HT" -X POST -d '{"q":"lh 1234","station":"TLV"}' $U/fr24/check); ok "Flight Check : par numéro de vol (en vol, FR24)" "$R2" '"reg":"D-AIZA".*"searched":{"flight":"LH1234","reg":"D-AIZA","via":"FR24"}'
 ok "Flight Check : par numéro de vol (vol terminé)" "$(curl -s -H "$HT" -X POST -d '{"q":"LH2001"}' $U/fr24/check)" '"reg":"D-AIBA"'
 ok "Flight Check : numéro de vol inconnu" "$(curl -s -H "$HT" -X POST -d '{"q":"ZZ999"}' $U/fr24/check)" 'No aircraft found for flight ZZ999'
+R3=$(curl -s -H "$HT" -X POST -d '{"q":"5C983","station":"TLV"}' $U/fr24/check)
+ok "Flight Check : vol au-dessus de l'océan (pas vu en direct, AeroDataBox)" "$R3" '"current":{"flight":"5C983","from":"TLV","to":"JFK".*"unseen":true.*"last":{"flight":"5C900"'
+ok "Flight Check : bannière en vol hors couverture" "$R3" '"status":{"kind":"air","from":"TLV","to":"JFK","unseen":true}'
 ok "Flight Check : immatriculation invalide" "$(curl -s -H "$HT" -X POST -d '{"reg":"??"}' $U/fr24/check)" 'Invalid registration'
 no "Flight Check : aucune clé renvoyée" "$R" 'fr24-good\|adsbx-good'
 pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
