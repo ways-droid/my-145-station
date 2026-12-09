@@ -627,6 +627,8 @@ ok "Flight Check : prochain vol et porte (AeroDataBox)" "$R" '"next":{"flight":"
 ok "Flight Check : type d'avion" "$R" '"type":"Boeing 747-8F"'
 ok "Flight Check : immat courte CAZ = 9H-CAZ" "$(curl -s -H "$HT" -X POST -d '{"reg":"caz"}' $U/fr24/check)" '"reg":"9H-CAZ"'
 ok "Flight Check : immat courte inconnue" "$(curl -s -H "$HT" -X POST -d '{"reg":"QQQ"}' $U/fr24/check)" 'Unknown aircraft QQQ'
+ok "Flight Check : bannière en vol" "$R" '"status":{"kind":"air","from":"LGG","to":"TLV"}'
+ok "Flight Check : bannière au sol à la station (ADSBx)" "$(curl -s -H "$HT" -X POST -d '{"reg":"OO-NOP","station":"TLV"}' $U/fr24/check)" '"status":{"kind":"ground","airport":"TLV","atStation":true}'
 ok "Flight Check : immatriculation invalide" "$(curl -s -H "$HT" -X POST -d '{"reg":"??"}' $U/fr24/check)" 'Invalid registration'
 no "Flight Check : aucune clé renvoyée" "$R" 'fr24-good\|adsbx-good'
 pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
