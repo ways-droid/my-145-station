@@ -42,25 +42,25 @@ function fcResult(d) {
       · <a href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=7/${p.lat}/${p.lon}" target="_blank" rel="noopener">Map</a></div>`
     : `<div class="fc-pos small muted">No live position (not seen by FR24 or ADS-B Exchange right now).</div>`;
   const f = d.flights || {}, srcs = Object.entries(d.sources || {});
-  return `<div class="fc-head"><b class="mono fc-reg">${esc(d.reg)}</b>${d.type ? `<span class="muted small">${esc(d.type)}</span>` : ""}</div>${fcStatus(d)}${pos}
+  return `<div class="fc-head"><b class="mono fc-reg">${esc(d.reg)}</b>${d.type ? `<span class="muted small">${esc(d.type)}</span>` : ""}</div>${d.searched ? `<div class="small muted">Flight <b class="mono">${esc(d.searched.flight)}</b> is flown by <b class="mono">${esc(d.reg)}</b> ${fcTag(d.searched.via)}</div>` : ""}${fcStatus(d)}${pos}
     ${f.current ? fcLeg("Now", f.current) : ""}${fcLeg("Last", f.last)}${fcLeg("Next", f.next)}
     <div class="fc-foot small muted">${srcs.map(([k, v]) => `${esc(k)} <span class="${v === "ok" ? "txt-good" : v === "error" ? "txt-warn" : "muted"}">${v === "ok" ? "✓" : v === "off" ? "not set" : "error"}</span>`).join(" · ")} · checked ${fcTime({ utc: d.checked_at })}
       · <a href="https://www.flightradar24.com/data/aircraft/${encodeURIComponent(String(d.reg).toLowerCase())}" target="_blank" rel="noopener">FR24 page</a></div>
     ${(d.errors || []).length ? `<div class="banner warn small">${d.errors.map(e => esc(tr(e))).join("<br>")}</div>` : ""}`;
 }
-WIDGETS.flight_check = { h: 10, t: "Flight Check", ic: "📡", c: "blue", size: "m", d: "Type a registration (CAZ = 9H-CAZ): where the aircraft is now, its current, last and next flight. Flightradar24, ADS-B Exchange and AeroDataBox together.",
+WIDGETS.flight_check = { h: 10, t: "Flight Check", ic: "📡", c: "blue", size: "m", d: "Type a registration (CAZ = 9H-CAZ) or a flight number: where the aircraft is now, its current, last and next flight. Flightradar24, ADS-B Exchange and AeroDataBox together.",
   r() {
     const regs = (S.aircraft || []).filter(a => a.active !== false && a.reg).map(a => a.reg);
-    return `<div class="fc"><div class="fc-bar"><input id="fc-q" class="mono" list="fc-regs" placeholder="9H-CAZ or CAZ" value="${esc(FC.q)}" autocomplete="off" aria-label="Registration"><datalist id="fc-regs">${regs.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
+    return `<div class="fc"><div class="fc-bar"><input id="fc-q" class="mono" list="fc-regs" placeholder="9H-CAZ, CAZ or 5C770" value="${esc(FC.q)}" autocomplete="off" aria-label="Registration or flight number"><datalist id="fc-regs">${regs.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
       <button class="btn sm primary" data-a="fc-go" ${FC.busy ? "disabled" : ""}>${FC.busy ? "Checking…" : "Check"}</button>${FC.data && !FC.busy ? `<button class="btn sm" data-a="fc-go" data-q="${esc(FC.data.reg)}" title="Refresh">↻</button>` : ""}</div>
       ${FC.err ? `<div class="banner bad small">${esc(tr(FC.err))}</div>` : ""}
       ${FC.choose ? `<div class="small">Which one? ${FC.choose.map(r => `<button class="btn sm" data-a="fc-go" data-q="${esc(r)}">${esc(r)}</button>`).join(" ")}</div>` : ""}
-      ${FC.data ? fcResult(FC.data) : !FC.err && !FC.choose ? wEmpty("Type a registration to see where the aircraft is.") : ""}</div>`;
+      ${FC.data ? fcResult(FC.data) : !FC.err && !FC.choose ? wEmpty("Type a registration or a flight number to see where the aircraft is.") : ""}</div>`;
   } };
 async function fcRun(q) {
   q = String(q || "").trim().toUpperCase(); if (!q || FC.busy) return;
   Object.assign(FC, { q, busy: true, err: "", choose: null }); render(true);
-  try { const r = await API.call("POST", "fr24/check", { reg: q, station: stationIata() });
+  try { const r = await API.call("POST", "fr24/check", { q, station: stationIata() });
     if (r.choose) { FC.choose = r.choose; FC.data = null; } else { FC.data = r; FC.q = r.reg; } }
   catch (e) { FC.err = e.message || String(e); FC.data = null; }
   FC.busy = false; render(true);
