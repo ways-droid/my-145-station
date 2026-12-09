@@ -83,7 +83,7 @@ jobs:
           HOST: ${{ secrets.SFTP_HOST }}
           USER: ${{ secrets.SFTP_USER }}
           PASS: ${{ secrets.SFTP_PASSWORD }}
-          DIR: ${{ inputs.dir || vars.TEST_DIR || 'test' }}
+          DIR: ${{ inputs.dir || vars.TEST_DIR || 'webroots/00d26625/test' }}   # folder served at https://my-145-station.com/test (plain "test" is not served)
           LIST_ONLY: ${{ inputs.list_only }}
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y lftp > /dev/null
@@ -134,7 +134,7 @@ jobs:
       - name: Vérification
         if: ${{ !inputs.list_only }}
         env:
-          URL: ${{ inputs.url || vars.TEST_URL || 'https://test.my-145-station.com' }}
+          URL: ${{ inputs.url || vars.TEST_URL || 'https://my-145-station.com/test' }}
         run: |
           sleep 3
           curl -fsS "$URL/api/health" || \
