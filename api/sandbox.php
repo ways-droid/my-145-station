@@ -76,6 +76,7 @@ function sbx_guard($route, $parts, $method) {
     if ($route === 'dropbox') { if ($act === 'tick') out(['ok' => true, 'skipped' => true, 'sandbox' => true]); if (!in_array($act, ['list', 'search', 'link', 'new', 'new-ack'], true)) fail(409, $msg); }
     if ($route === 'auth' && ($act === 'users' || $act === 'smtp' || $act === 'test-mail')) fail(409, $msg);
     if ($route === 'import') fail(409, $msg);
+    if ($route === 'platform') fail(409, $msg);   // organismes et portail commun
     if ($route === 'log' && $act === 'event') out(['ok' => true, 'sandbox' => true]);
 }
 

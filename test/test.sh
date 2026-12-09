@@ -507,6 +507,10 @@ ok "test refusé au terrain" "$(curl -s -H "$HT" -X POST -d '{}' $U/sandbox/star
 ok "test activé" "$(curl -s -H "$B" -X POST -d '{}' $U/sandbox/start)" '"active":true'
 ok "test : rien n'est écrit dans Notion" "$(curl -s -H "$B" -X POST -d '{"ho":"2026-11-19-day"}' $U/notion/push)" 'Environnement de test'
 ok "profil en test" "$(curl -s -H "$B" $U/auth/me)" '"sandbox":{'
+ok "test : organismes et portail bloqués" "$(curl -s -H "$B" -X PATCH -d '{"portalEnabled":true}' $U/platform/settings)" 'Environnement de test'
+ok "démarrage de l'application après tous les scripts (sinon page blanche en rechargeant Paramètres)" "$(tail -3 "$D/../js/dashboard.js")" 'DOMContentLoaded'
+ok "une page en erreur ne bloque pas l'application" "$(grep -c 'This page could not be displayed' "$D/../js/core.js")" '^1$'
+ok "test : copie hors ligne à part" "$(grep -c '":sbx"' "$D/../js/core.js")" '^1$'
 curl -s -H "$B" -X PUT -d '{"name":"SBX-1"}' $U/docs/clients/sbx-1 >/dev/null
 curl -s -H "$B" -X PATCH -d '{"name":"26/164-TEST"}' $U/docs/clients/c-m1 >/dev/null
 curl -s -H "$B" -X DELETE $U/docs/clients/c-m2 >/dev/null

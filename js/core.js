@@ -374,7 +374,7 @@ async function init() {
   if (SERVER) {
     try {
       const api = await connectServer();
-      if (api.offline) api.offline(ME.key ? "key" : ME.id || ME.email);
+      if (api.offline) api.offline((ME.key ? "key" : ME.id || ME.email) + (SBX ? ":sbx" : ""));   // environnement de test : copie locale et file d'attente à part
       db = serverDb(api); assets = serverAssets(api);
       offSw();
       if (typeof aiStart === "function") aiStart();
@@ -500,7 +500,10 @@ function render(force) {
   if (!force && userBusy(main)) { clearTimeout(renderLater); renderLater = setTimeout(() => render(), 600); return; }
   clearTimeout(renderLater);
   if (v.static && (mode === "memory" || (COLS.every(c => S.loaded[c]) && S.loaded.settings))) staticDone = r;
-  const html = banners() + v.render();
+  let body;
+  try { body = v.render(); }
+  catch (e) { console.error(e); body = `<div class="banner bad">${esc(tr("This page could not be displayed."))} <span class="small">${esc(String(e && e.message || e))}</span></div>`; }   // une page en erreur ne bloque pas toute l'application
+  const html = banners() + body;
   if (!force && html === lastHtml && main.childElementCount) return;   // rien n'a changé à l'écran
   lastHtml = html;
   /* état à garder : défilement, sections <details> ouvertes, zones défilantes, carte, recherche */
@@ -723,7 +726,7 @@ ACTIONS["sbx-start"] = () => {
     <ul class="small" style="margin:0;padding-left:18px"><li>La colonne de gauche devient <b style="color:var(--red)">rouge</b>.</li><li>En quittant le test, tout ce qui a été fait pendant le test est effacé.</li>
     <li>Les actions qui sortent de l'outil sont bloquées : envois WhatsApp, écritures Dropbox, réglages et utilisateurs.</li></ul></div>
     <footer><button class="btn" data-close>Annuler</button><button class="btn primary" id="sbx-go">Activer le test</button></footer>`, "sm");
-  m.querySelector("#sbx-go").onclick = async e => { e.target.disabled = true; try { await API.call("POST", "sandbox/start", {}); location.reload(); } catch (x) { toast(tr(x.message)); e.target.disabled = false; } };
+  m.querySelector("#sbx-go").onclick = async e => { e.target.disabled = true; try { await sbxSwitch("start"); } catch (x) { toast(tr(x.message)); e.target.disabled = false; } };
 };
 ACTIONS["sbx-stop"] = async () => {
   let n = null; try { n = (await API.call("GET", "sandbox")).changes; } catch { }
@@ -733,8 +736,16 @@ ACTIONS["sbx-stop"] = async () => {
     <footer><button class="btn" data-close>Rester en test</button><button class="btn primary danger-bg" id="sbx-yes" disabled>Quitter le test</button></footer>`, "sm");
   const ok = m.querySelector("#sbx-ok"), yes = m.querySelector("#sbx-yes");
   ok.onchange = () => yes.disabled = !ok.checked;
-  yes.onclick = async () => { yes.disabled = true; try { await API.call("POST", "sandbox/stop", {}); location.reload(); } catch (x) { toast(tr(x.message)); yes.disabled = false; } };
+  yes.onclick = async () => { yes.disabled = true; try { await sbxSwitch("stop"); } catch (x) { toast(tr(x.message)); yes.disabled = false; } };
 };
+/* entrer dans le test / en sortir : d'abord envoyer ce qui attend encore (sinon des modifications hors ligne
+   partiraient du mauvais côté), puis oublier la copie locale (elle mélangerait base principale et test) et recharger */
+async function sbxSwitch(act) {
+  if (API.pending && API.pending()) { try { await API.refresh(); } catch { } if (API.pending()) throw new Error("Some changes are still waiting to be sent. Try again once you are back online."); }
+  await API.call("POST", "sandbox/" + act, {});
+  try { if (API.forgetOffline) await API.forgetOffline(); } catch { }
+  location.reload();
+}
 
 /* thème clair / sombre : mémorisé par navigateur ; sans choix, suit le réglage de l'appareil */
 const sysDark = () => window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
