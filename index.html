@@ -1122,6 +1122,12 @@ table.vlist a.btn { white-space: nowrap; } .wf-tile .val.sm { font-size: 13px; l
 .w-more { font-size: 13px; font-weight: 600; justify-self: end; color: var(--tc, var(--accent)); text-decoration: none; }
 .w-more:hover { text-decoration: underline; }
 .wdg .chart-wrap svg { max-height: 280px; }
+.fc { display: grid; gap: 8px; } .fc-bar { display: flex; gap: 6px; } .fc-bar input { flex: 1; min-width: 0; text-transform: uppercase; }
+.fc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .fc-reg { font-size: 18px; }
+.fc-src { font-size: 9.5px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); background: var(--bg); border-radius: 4px; padding: 0 4px; margin-left: 3px; vertical-align: 1px; }
+.fc-leg { border-top: 1px solid var(--line, #e5e5e5); padding-top: 6px; } .fc-lh { font-size: 13px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.fc-t { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 3px; } .fc-t th { text-align: left; font-weight: 500; color: var(--ink-3); padding: 1px 6px 1px 0; } .fc-t td { padding: 1px 6px 1px 0; white-space: nowrap; }
+.fc-foot a, .fc-pos a { font-weight: 600; }
 .w-short { display: flex; flex-wrap: wrap; gap: 8px; }
 .w-notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .w-note { text-align: left; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; cursor: pointer; display: grid; gap: 3px; background: var(--panel); }
@@ -1248,6 +1254,7 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 <script src="js/hq.js"></script>
 <script src="js/platform.js"></script>
 <script src="js/briefing.js"></script>
+<script src="js/flightcheck.js"></script>
 <script src="js/wall.js"></script>
 <script src="js/instructions.js"></script>
 <script src="js/induction.js"></script>

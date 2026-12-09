@@ -615,6 +615,20 @@ ok "Huginn : vol pas vu" "$R" 'LH9.*not_departed_or_not_seen'
 ok "Huginn : horaire officiel et heure estimée (AeroDataBox)" "$R" 'schedule.*Delayed.*scheduled_local.*2026-12-08 07:00.*estimated_local.*2026-12-08 07:47.*gate.*A41.*departure_delay.*+0h47'
 R=$(curl -s -H "$HT" -X POST -d '{"items":[{"flight":"LH 2001","date":"2026-12-08"}]}' $U/fr24/schedules)
 ok "écrans : horaire officiel en UTC (AeroDataBox)" "$R" '"LH2001.2026-12-08":.*"scheduled_utc":"2026-12-08T06:00:00Z".*"estimated_utc":"2026-12-08T06:47:00Z"'
+# Flight Check (dashboard widget): one registration, FR24 + ADS-B Exchange + AeroDataBox merged, each value with its source
+pgrep -f "127.0.0.1:8777" >/dev/null || { (php -S 127.0.0.1:8777 "$D/adsbx-mock.php" >/dev/null 2>&1 &); sleep 0.5; }
+R=$(curl -s -H "$HT" -X POST -d '{"reg":"9h-caz","station":"TLV"}' $U/fr24/check)
+ok "Flight Check : en vol, position la plus récente (FR24)" "$R" '"position":{"lat":34.5,"lon":28,.*"src":"FR24".*"where":"Airborne LGG → TLV"'
+ok "Flight Check : autres sources de position" "$R" '"also":\["AeroDataBox","ADSBx"\]'
+ok "Flight Check : distance de la station" "$R" '"dist_km":6[0-9][0-9]'
+ok "Flight Check : vol en cours fusionné FR24 + AeroDataBox" "$R" '"current":{"flight":"5C770".*"src":\["FR24","AeroDataBox"\].*"arr":{"est":{"utc":"[^"]*","src":"FR24"},"sched".*"delay":"+0h'
+ok "Flight Check : dernier vol (FR24)" "$R" '"last":{"flight":"5C771","from":"TLV","to":"LGG"'
+ok "Flight Check : prochain vol et porte (AeroDataBox)" "$R" '"next":{"flight":"5C773","from":"TLV","to":"HAJ".*"gate":"C7"'
+ok "Flight Check : type d'avion" "$R" '"type":"Boeing 747-8F"'
+ok "Flight Check : immat courte CAZ = 9H-CAZ" "$(curl -s -H "$HT" -X POST -d '{"reg":"caz"}' $U/fr24/check)" '"reg":"9H-CAZ"'
+ok "Flight Check : immat courte inconnue" "$(curl -s -H "$HT" -X POST -d '{"reg":"QQQ"}' $U/fr24/check)" 'Unknown aircraft QQQ'
+ok "Flight Check : immatriculation invalide" "$(curl -s -H "$HT" -X POST -d '{"reg":"??"}' $U/fr24/check)" 'Invalid registration'
+no "Flight Check : aucune clé renvoyée" "$R" 'fr24-good\|adsbx-good'
 pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 

@@ -171,6 +171,12 @@ function ai_tool($role, $name, $in) {
             $list = []; foreach (array_slice($rows, 0, $lim, true) as $id => $d) $list[] = ai_record($coll, $id, $d);
             return ['collection' => $coll, 'total_matches' => count($rows), 'returned' => count($list), 'records' => $list];
         }
+        case 'aircraft_check': {
+            $hit = fc_resolve_reg((string) ($in['reg'] ?? ''));
+            if (count($hit) !== 1) return $hit ? ['choose_one' => $hit] : ['error' => 'Unknown short registration: ask for the full one.'];
+            $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
+            return flight_check($hit[0], (string) ($set['stationCode'] ?? 'TLV')) + ['times' => 'All times are UTC: give them in station local time (and the airport LT when useful). Each value has its source (src).'];
+        }
         case 'flight_status': {
             /* Travel legs with the same flight numbers (±2 days), so the delay is measured against the planned local times */
             $nos = array_map('fr24_norm_flight', array_merge((array) ($in['flights'] ?? []), [(string) ($in['flight'] ?? '')])); $legs = []; $day = (string) ($in['date'] ?? '') ?: gmdate('Y-m-d');
@@ -235,6 +241,8 @@ function ai_tools($role) {
           'required' => ['vehicleId', 'fileId', 'docType']]],
         ['name' => 'add_part_file', 'description' => "Joint un fichier (fileId, ex. une photo reçue sur WhatsApp : « Fichier joint : … · fileId … ») à un transfert de pièce (partMoves). Utilise-le pour toute photo ou pièce jointe d'un transfert (pas update_record).",
          'input_schema' => ['type' => 'object', 'properties' => ['partMoveId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['partMoveId', 'fileId']]],
+        ['name' => 'aircraft_check', 'description' => "Where is an aircraft now, by registration (short \"CAZ\" = 9H-CAZ accepted): live position (ground / airborne, altitude, speed, distance from the station) and its current, last and next flight with scheduled / estimated / actual times, gate and delay, merged from Flightradar24, ADS-B Exchange and AeroDataBox, each value with its source. Use it for \"where is CAZ?\", \"when does 4X-ICA land?\", \"what is the next flight of 9H-CAH?\".",
+         'input_schema' => ['type' => 'object', 'properties' => ['reg' => ['type' => 'string', 'description' => 'registration, full or short (CAZ)']], 'required' => ['reg']]],
         ['name' => 'flight_status', 'description' => "Live status of one or more flights by flight number (Flightradar24, ADS-B Exchange as a fallback): airborne / landed / departed / not departed yet, take-off and landing times, ETA, and the delay against the planned local times of the matching Travel leg. Use it for any question about a delay, an ETA or where a flight or a traveller is (\"is my flight late?\", \"has LH766 landed?\"). travelId = check every flight leg of a Travel record. With a RapidAPI key subscribed to AeroDataBox, also the official schedule: scheduled / estimated / actual times, terminal, gate, status.",
          'input_schema' => ['type' => 'object', 'properties' => [
             'flights' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'flight numbers, e.g. ["LH2283","LH766"]'],
