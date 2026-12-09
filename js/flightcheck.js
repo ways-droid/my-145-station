@@ -20,15 +20,29 @@ function fcLeg(label, l) {
   return `<div class="fc-leg"><div class="fc-lh"><b>${esc(label)}</b> <span class="mono">${esc(l.flight || "?")}</span> <b class="mono">${esc(l.from || "?")} → ${esc(l.to || "?")}</b>${l.status ? ` <span class="chip sm">${esc(l.status)}</span>` : ""}<span class="muted small"> · ${(l.src || []).map(fcTag).join("")}</span></div>
     <table class="fc-t"><thead><tr><th></th><th>Scheduled</th><th>Estimated</th><th>Actual</th><th></th></tr></thead><tbody>${row("Dep", "dep")}${row("Arr", "arr")}</tbody></table></div>`;
 }
+/* "Actual Status" banner: in flight FROM → TO, taxiing in XXX, in XXX stand N (stand typed in the shift, only at the station) */
+function fcStand(reg) {
+  const k = r => String(r || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const v = (S.shiftItems || []).filter(x => x.kind === "visit" && x.stand && k(x.reg) === k(reg)).sort((a, b) => String(b.ho || "").localeCompare(String(a.ho || "")))[0];
+  return v ? String(v.stand) : "";
+}
+function fcStatus(d) {
+  const s = d.status || { kind: "unknown" }, ap = x => `<b class="mono">${esc(x || "?")}</b>`;
+  let t;
+  if (s.kind === "air") t = `In flight ${s.from || s.to ? `${ap(s.from)} → ${ap(s.to)}` : ""}`;
+  else if (s.kind === "taxi") t = `Taxiing in ${ap(s.airport)}`;
+  else if (s.kind === "ground") { const st = s.atStation ? fcStand(d.reg) : ""; t = `In ${ap(s.airport)}${st ? ` stand <b class="mono">${esc(st)}</b>` : ""}${s.assumed ? ` <span class="fc-as-n">(last landed, not seen live)</span>` : ""}`; }
+  else t = "Unknown: not seen in the last 72 h";
+  return `<div class="fc-as fc-as-${esc(s.kind)}"><span class="fc-as-l">Actual status</span><span>${t}</span></div>`;
+}
 function fcResult(d) {
   const p = d.position, st = d.station || stationIata();
-  const air = p && !p.ground && !p.stale;
-  const pos = p ? `<div class="fc-pos small">${p.ground ? "On the ground" : `FL${String(Math.round((p.alt_ft || 0) / 100)).padStart(3, "0")} · ${p.speed_kt || 0} kt`}${p.dist_km != null ? ` · ${p.dist_km} km from ${esc(st)}` : ""}${p.callsign ? ` · <span class="mono">${esc(p.callsign)}</span>` : ""}
+    const pos = p ? `<div class="fc-pos small">${p.ground ? "On the ground" : `FL${String(Math.round((p.alt_ft || 0) / 100)).padStart(3, "0")} · ${p.speed_kt || 0} kt`}${p.dist_km != null ? ` · ${p.dist_km} km from ${esc(st)}` : ""}${p.callsign ? ` · <span class="mono">${esc(p.callsign)}</span>` : ""}
       · seen ${fcTime({ utc: p.at, src: p.src })}${(p.also || []).length ? ` <span class="muted">also ${p.also.map(fcTag).join("")}</span>` : ""}${p.stale ? ` <span class="chip sm warn">old position</span>` : ""}
       · <a href="https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=7/${p.lat}/${p.lon}" target="_blank" rel="noopener">Map</a></div>`
     : `<div class="fc-pos small muted">No live position (not seen by FR24 or ADS-B Exchange right now).</div>`;
   const f = d.flights || {}, srcs = Object.entries(d.sources || {});
-  return `<div class="fc-head"><b class="mono fc-reg">${esc(d.reg)}</b>${d.type ? `<span class="muted small">${esc(d.type)}</span>` : ""}<span class="chip ${air ? "good" : p && p.ground ? "" : "warn"}">${esc(d.where || "")}</span></div>${pos}
+  return `<div class="fc-head"><b class="mono fc-reg">${esc(d.reg)}</b>${d.type ? `<span class="muted small">${esc(d.type)}</span>` : ""}</div>${fcStatus(d)}${pos}
     ${f.current ? fcLeg("Now", f.current) : ""}${fcLeg("Last", f.last)}${fcLeg("Next", f.next)}
     <div class="fc-foot small muted">${srcs.map(([k, v]) => `${esc(k)} <span class="${v === "ok" ? "txt-good" : v === "error" ? "txt-warn" : "muted"}">${v === "ok" ? "✓" : v === "off" ? "not set" : "error"}</span>`).join(" · ")} · checked ${fcTime({ utc: d.checked_at })}
       · <a href="https://www.flightradar24.com/data/aircraft/${encodeURIComponent(String(d.reg).toLowerCase())}" target="_blank" rel="noopener">FR24 page</a></div>

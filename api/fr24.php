@@ -434,6 +434,13 @@ function flight_check($reg, $station = '') {
     elseif ($p && !$p['ground'] && empty($p['stale'])) $out['where'] = 'Airborne';
     elseif ($L && $L['to']) $out['where'] = 'Last landed at ' . $L['to'];
     else $out['where'] = 'Not seen in the last 72 h';
+    /* actual status (banner): in flight FROM → TO, taxiing in XXX, in XXX (the stand comes from the shift, on the screen) */
+    $N = $out['flights']['next']; $nearSt = $p && $home && ($p['dist_km'] ?? 99) <= 5;
+    if ($C || ($p && !$p['ground'] && empty($p['stale']))) $out['status'] = ['kind' => 'air', 'from' => $C['from'] ?? '', 'to' => $C['to'] ?? ''];
+    elseif ($p && $p['ground'] && empty($p['stale'])) $out['status'] = ['kind' => ($p['speed_kt'] ?? 0) >= 5 ? 'taxi' : 'ground', 'airport' => $nearSt ? $st : (($L['to'] ?? '') ?: ($N['from'] ?? ''))];
+    elseif ($L && $L['to']) $out['status'] = ['kind' => 'ground', 'airport' => $L['to'], 'assumed' => true];   // not seen live: still where it last landed
+    else $out['status'] = ['kind' => 'unknown'];
+    if (!empty($out['status']['airport']) && $out['status']['airport'] === $st) $out['status']['atStation'] = true;
     $out['errors'] = array_values(array_unique($out['errors']));
     return $out;
 }
