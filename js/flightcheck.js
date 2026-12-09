@@ -29,7 +29,7 @@ function fcStand(reg) {
 function fcStatus(d) {
   const s = d.status || { kind: "unknown" }, ap = x => `<b class="mono">${esc(x || "?")}</b>`;
   let t;
-  if (s.kind === "air") t = `In flight ${s.from || s.to ? `${ap(s.from)} → ${ap(s.to)}` : ""}`;
+  if (s.kind === "air") t = `In flight ${s.from || s.to ? `${ap(s.from)} → ${ap(s.to)}` : ""}${s.unseen ? ` <span class="fc-as-n">(not seen live: out of radar coverage, e.g. over the ocean)</span>` : ""}`;
   else if (s.kind === "taxi") t = `Taxiing in ${ap(s.airport)}`;
   else if (s.kind === "ground") { const st = s.atStation ? fcStand(d.reg) : ""; t = `In ${ap(s.airport)}${st ? ` stand <b class="mono">${esc(st)}</b>` : ""}${s.assumed ? ` <span class="fc-as-n">(last landed, not seen live)</span>` : ""}`; }
   else t = "Unknown: not seen in the last 72 h";
