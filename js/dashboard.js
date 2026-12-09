@@ -9,12 +9,14 @@ const section = (title, link, body, c = "blue") => `<section class="dsec c-${c}"
 const WSIZE = { s: "Petit", m: "Moyen", l: "Large" };
 const WIDGETS = {};
 const W_DEFAULT = ["shortcuts", "shift_now", "flight_check", "roster_today", "staff_due", "parts_open", "travel_next", "fleet_state", "faults", "fleet_due", "calib", "notes"];
+/* widgets added after people customised their dashboard: shown once to everyone; removing one keeps it away (prefs.wNew) */
+const W_NEW = ["flight_check"];
 const prefsId = () => "p-" + ((ME && (ME.key ? "key" : ME.id)) || "local");
 const myPrefs = () => (S.userPrefs || []).find(p => p.id === prefsId()) || (() => { try { return JSON.parse(localStorage.getItem("st-prefs") || "{}"); } catch { return {}; } })();
 const wOk = id => WIDGETS[id] && (!WIDGETS[id].m || allowed(WIDGETS[id].m)) && (!WIDGETS[id].ok || WIDGETS[id].ok());
 function dashLayout() {
-  const l = myPrefs().dash;
-  return (Array.isArray(l) ? l : W_DEFAULT.map(id => ({ id }))).filter(x => wOk(x.id)).map(x => ({ id: x.id, size: WSIZE[x.size] ? x.size : WIDGETS[x.id].size }));
+  const pr = myPrefs(), l = Array.isArray(pr.dash) ? [...pr.dash, ...W_NEW.filter(id => !pr.dash.some(x => x.id === id) && !(pr.wNew || []).includes(id)).map(id => ({ id }))] : null;   /* new widgets show once on a customised dashboard */
+  return (l || W_DEFAULT.map(id => ({ id }))).filter(x => wOk(x.id)).map(x => ({ id: x.id, size: WSIZE[x.size] ? x.size : WIDGETS[x.id].size }));
 }
 async function dashSaveOld(layout) {
   const data = Object.assign({}, myPrefs(), { dash: layout.map(x => ({ id: x.id, size: x.size })) }); delete data.id;
@@ -108,7 +110,7 @@ async function dashMount() {
   });
 }
 async function dashSave(layout) {   /* surcharge : enregistre x, y, w, h */
-  const data = Object.assign({}, myPrefs(), { dash: layout.map(x => ({ id: x.id, x: x.x, y: x.y, w: x.w, h: x.h, size: x.size })) }); delete data.id;
+  const data = Object.assign({}, myPrefs(), { dash: layout.map(x => ({ id: x.id, x: x.x, y: x.y, w: x.w, h: x.h, size: x.size })), wNew: W_NEW }); delete data.id;
   const el = document.getElementById("wgrid"); if (el && el._gs) el._key = layout.map(i => i.id).join(",");   /* pas de reconstruction après un simple déplacement */
   if (db) await save("userPrefs", prefsId(), data); else { try { localStorage.setItem("st-prefs", JSON.stringify(data)); } catch { } render(true); }
 }
