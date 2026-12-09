@@ -8,6 +8,7 @@
 //   POST fr24/test              {}                 (administrateurs)
 //   POST fr24/track             { regs: [..] }     → { items: { REG: { live?, last? } } }
 //   POST fr24/aircraft          { reg }            → détails de l'avion (bureau) : ADSBdb (gratuit, sans clé), puis FR24 si besoin
+//   POST fr24/check             { reg, station? }  → Flight Check: position, current / last / next flight, every value with its source
 //   POST fr24/aircraft-msn      { modeS }          → MSN, année, moteurs (OpenSky), demandé à part
 //
 //   GET  adsbx/status · POST adsbx/config { key } · POST adsbx/test   ADS-B Exchange (RapidAPI), position en direct
@@ -315,6 +316,128 @@ function flight_status(array $nos, $date = '', array $legs = []) {
         'limits' => 'FR24 gives the live position, take-off and landing. schedule (AeroDataBox) gives scheduled / estimated / actual times, terminal, gate and status when available; without it, no official schedule or gate.'];
 }
 
+/* ---------- Flight Check (dashboard widget, Huginn): everything known about one aircraft, by registration ----------
+   Merges Flightradar24 (live position, take-off / landing of the last 72 h), ADS-B Exchange (live position, ground / airborne)
+   and AeroDataBox (scheduled / estimated / actual times, gate, status, next flight). Every value carries its source. */
+const ADB_STATUS_AIR = ['enroute', 'departed', 'approaching'];
+function adb_reg($reg) {   // flights of a registration from 24 h ago to 24 h ahead; kept 15 min; counts in the daily AeroDataBox cap
+    $ck = 'adbreg:' . $reg; $c = json_decode((string) (kv_get($ck) ?? ''), true);
+    if ($c && time() - (int) $c['at'] < 900) return $c['d'];
+    $day = 'adb_n:' . gmdate('Y-m-d'); $n = (int) (kv_get($day) ?? 0); $cap = (int) (kv_get('adb_daily') ?? 0) ?: 40;
+    if ($n >= $cap) { if ($c) return $c['d']; throw new RuntimeException("Schedules: daily limit of $cap AeroDataBox calls reached (RapidAPI quota)"); }
+    kv_set($day, (string) ($n + 1));
+    $q = '?withAircraftImage=false&withLocation=true';
+    try { $d = adb_http('flights/reg/' . rawurlencode($reg) . '/' . gmdate('Y-m-d\TH:i', time() - 86400) . '/' . gmdate('Y-m-d\TH:i', time() + 86400) . $q); }
+    catch (RuntimeException $e) { if (preg_match('/subscribed|quota/', $e->getMessage())) throw $e; $d = adb_http('flights/reg/' . rawurlencode($reg) . $q); }   // range refused: nearest flight only
+    kv_set($ck, json_encode(['at' => time(), 'd' => $d]));
+    return $d;
+}
+function fc_t($epoch, $src) { return $epoch ? ['utc' => gmdate('Y-m-d\TH:i:s\Z', $epoch), 'src' => $src] : null; }
+/* "CAZ" → 9H-CAZ: a short registration is the end of a known one (Aircraft records, then the shift aircraft). [] = unknown, several = ambiguous */
+function fc_resolve_reg($q) {
+    $q = fr24_norm_reg($q); if ($q === '' || strpos($q, '-') !== false || strlen($q) > 4) return [$q];
+    $all = [];
+    foreach (['aircraft', 'shiftItems'] as $c) foreach (coll_docs($c) as $d) { $r = fr24_norm_reg($d['reg'] ?? ''); if ($r !== '' && empty($d['deleted'])) $all[$r] = 1; }
+    $hit = array_values(array_filter(array_keys($all), fn($r) => fr24_key_reg($r) === $q || preg_match('/-' . preg_quote($q, '/') . '$/', $r)));
+    if (!$hit) foreach (array_keys($all) as $r) if (str_ends_with(fr24_key_reg($r), $q)) $hit[] = $r;
+    return $hit ?: (strlen($q) >= 4 ? [$q] : []);
+}
+function flight_check($reg, $station = '') {
+    $reg = fr24_norm_reg($reg); $st = strtoupper(preg_replace('/[^A-Za-z]/', '', (string) $station)); $home = STATION_POS[$st] ?? null; $now = time();
+    $out = ['reg' => $reg, 'station' => $st, 'checked_at' => gmdate('Y-m-d\TH:i:s\Z'), 'sources' => [], 'errors' => [], 'position' => null, 'flights' => []];
+    if (fr24_key() === '' && adsbx_key() === '') { $out['errors'][] = 'Flight tracking is not configured: add a Flightradar24 or ADS-B Exchange key in Settings.'; return $out; }
+    $pos = []; $legs = [];
+    /* 1. Flightradar24: live position and flights of the last 72 h */
+    if (fr24_key() !== '') {
+        $out['sources']['FR24'] = 'ok';
+        try { foreach ((array) (fr24_http('live/flight-positions/full', ['registrations' => $reg])['data'] ?? []) as $p) if (fr24_key_reg($p['reg'] ?? '') === fr24_key_reg($reg) && isset($p['lat'], $p['lon'])) {
+            $alt = (int) ($p['alt'] ?? 0); $gs = (int) ($p['gspeed'] ?? 0);
+            $pos[] = ['src' => 'FR24', 'lat' => (float) $p['lat'], 'lon' => (float) $p['lon'], 'alt' => $alt, 'gspeed' => $gs, 'track' => isset($p['track']) ? (int) $p['track'] : null, 'ground' => $alt <= 0 && $gs < 50,
+                'at' => strtotime((string) ($p['timestamp'] ?? '')) ?: $now, 'flight' => (string) ($p['flight'] ?? $p['callsign'] ?? ''), 'type' => (string) ($p['type'] ?? '')];
+            $legs[] = ['flight' => fr24_norm_flight($p['flight'] ?? '') ?: (string) ($p['callsign'] ?? ''), 'from' => fr24_iata($p, 'orig_iata', 'orig_icao'), 'to' => fr24_iata($p, 'dest_iata', 'dest_icao'), 'src' => ['FR24'], 'live' => true,
+                'dep' => [], 'arr' => ['est' => fc_t(strtotime((string) ($p['eta'] ?? '')) ?: null, 'FR24')]];
+            break; } }
+        catch (RuntimeException $e) { $out['errors'][] = $e->getMessage(); $out['sources']['FR24'] = 'error'; }
+        try { $sum = (array) (fr24_http('flight-summary/full', ['registrations' => $reg, 'flight_datetime_from' => gmdate('Y-m-d\TH:i:s\Z', $now - 72 * 3600), 'flight_datetime_to' => gmdate('Y-m-d\TH:i:s\Z')])['data'] ?? []);
+            foreach ($sum as $f) { if (fr24_key_reg($f['reg'] ?? '') !== fr24_key_reg($reg)) continue;
+                $to = strtotime((string) ($f['datetime_takeoff'] ?? '')) ?: null; $la = strtotime((string) ($f['datetime_landed'] ?? '')) ?: null;
+                $x = ['flight' => fr24_norm_flight($f['flight'] ?? '') ?: (string) ($f['callsign'] ?? ''), 'from' => fr24_iata($f, 'orig_iata', 'orig_icao'), 'to' => fr24_iata($f, 'dest_iata_actual', 'dest_iata') ?: fr24_iata($f, 'dest_icao_actual', 'dest_icao'), 'src' => ['FR24'],
+                    'dep' => ['act' => fc_t($to, 'FR24')], 'arr' => ['act' => fc_t($la, 'FR24')], '_t' => $to];
+                if (!empty($out['_type']) || empty($f['type'])) {} else $out['_type'] = (string) $f['type'];
+                /* the live flight is the same as the last take-off without landing */
+                $li = null; foreach ($legs as $i => $l) if (!empty($l['live']) && $to && !$la && ($l['flight'] === $x['flight'] || $l['from'] === $x['from'])) $li = $i;
+                if ($li !== null) { $legs[$li]['dep']['act'] = $x['dep']['act']; $legs[$li]['_t'] = $to; if (!$legs[$li]['from']) $legs[$li]['from'] = $x['from']; } else $legs[] = $x; } }
+        catch (RuntimeException $e) { $out['errors'][] = $e->getMessage(); $out['sources']['FR24'] = 'error'; }
+    } else $out['sources']['FR24'] = 'off';
+    /* 2. ADS-B Exchange: live position (also on the ground) */
+    if (adsbx_key() !== '') {
+        $a = adsbx_live([$reg], $st)[$reg] ?? null; $out['sources']['ADSBx'] = ($GLOBALS['ADSBX_ERRORS'] ?? []) ? 'error' : 'ok'; $out['errors'] = array_merge($out['errors'], $GLOBALS['ADSBX_ERRORS'] ?? []);
+        if ($a && isset($a['lat'])) $pos[] = ['src' => 'ADSBx', 'lat' => $a['lat'], 'lon' => $a['lon'], 'alt' => $a['alt'], 'gspeed' => $a['gspeed'], 'track' => null, 'ground' => !empty($a['ground']), 'at' => strtotime($a['at']) ?: $now, 'flight' => $a['flight'], 'type' => $a['type']];
+    } else $out['sources']['ADSBx'] = 'off';
+    /* 3. AeroDataBox: schedules, estimates, gates, next flight (same RapidAPI key) */
+    if (adsbx_key() !== '') {
+        $out['sources']['AeroDataBox'] = 'ok';
+        try { foreach ((array) adb_reg($reg) as $f) { if (!is_array($f)) continue;
+            $d = adb_side($f['departure'] ?? []); $r = adb_side($f['arrival'] ?? []);
+            $x = ['flight' => fr24_norm_flight($f['number'] ?? '') ?: (string) ($f['number'] ?? ''), 'from' => $d['airport'], 'to' => $r['airport'], 'status' => (string) ($f['status'] ?? ''), 'src' => ['AeroDataBox'], '_t' => $d['_scheduled'] ?? null,
+                'dep' => ['sched' => fc_t($d['_scheduled'] ?? null, 'AeroDataBox'), 'est' => fc_t($d['_estimated'] ?? $d['_predicted'] ?? null, 'AeroDataBox'), 'act' => fc_t($d['_actual_runway'] ?? $d['_actual'] ?? null, 'AeroDataBox')],
+                'arr' => ['sched' => fc_t($r['_scheduled'] ?? null, 'AeroDataBox'), 'est' => fc_t($r['_estimated'] ?? $r['_predicted'] ?? null, 'AeroDataBox'), 'act' => fc_t($r['_actual_runway'] ?? $r['_actual'] ?? null, 'AeroDataBox')]];
+            foreach (['terminal', 'gate'] as $k) { if (!empty($d[$k])) $x['dep'][$k] = $d[$k]; if (!empty($r[$k])) $x['arr'][$k] = $r[$k]; }
+            if (!empty($f['aircraft']['model'])) $out['_model'] = (string) $f['aircraft']['model'];
+            $loc = (array) ($f['location'] ?? []);
+            if (isset($loc['lat'], $loc['lon'])) $pos[] = ['src' => 'AeroDataBox', 'lat' => (float) $loc['lat'], 'lon' => (float) $loc['lon'], 'alt' => (int) (($loc['altitude'] ?? $loc['pressureAltitude'] ?? [])['feet'] ?? 0), 'gspeed' => (int) round((float) (($loc['groundSpeed'] ?? [])['kt'] ?? 0)),
+                'track' => isset($loc['trueTrack']['deg']) ? (int) $loc['trueTrack']['deg'] : null, 'ground' => false, 'at' => strtotime(str_replace('Z', ' UTC', (string) ($loc['reportedAtUtc'] ?? ''))) ?: $now, 'flight' => $x['flight'], 'type' => ''];
+            /* same flight as one seen by FR24: same route and take-off within 6 h of the schedule → merge */
+            $m = null; foreach ($legs as $i => $l) { $lt = $l['_t'] ?? null; if (in_array('AeroDataBox', $l['src'], true)) continue;
+                if (($l['flight'] !== '' && $l['flight'] === $x['flight'] || ($l['from'] === $x['from'] && $l['to'] === $x['to'])) && (!$lt || !$x['_t'] || abs($lt - $x['_t']) < 6 * 3600)) { $m = $i; break; } }
+            if ($m === null) { $legs[] = $x; continue; }
+            $l = &$legs[$m]; $l['src'][] = 'AeroDataBox'; $l['status'] = $x['status']; if ($l['flight'] === '' || !fr24_norm_flight($l['flight'])) $l['flight'] = $x['flight'];
+            foreach (['from', 'to'] as $k) if (!$l[$k]) $l[$k] = $x[$k];
+            foreach (['dep', 'arr'] as $s) foreach ($x[$s] as $k => $v) if ($v && empty($l[$s][$k])) $l[$s][$k] = $v;
+            if ($x['_t']) $l['_s'] = $x['_t']; unset($l); } }
+        catch (RuntimeException $e) { $out['errors'][] = $e->getMessage(); $out['sources']['AeroDataBox'] = preg_match('/subscribed/', $e->getMessage()) ? 'off' : 'error'; }
+    } else $out['sources']['AeroDataBox'] = 'off';
+    /* position: the freshest report (ties: FR24, then ADS-B Exchange) */
+    usort($pos, fn($a, $b) => $b['at'] <=> $a['at']);
+    if ($pos) { $p = $pos[0];
+        $out['position'] = array_filter(['lat' => round($p['lat'], 4), 'lon' => round($p['lon'], 4), 'alt_ft' => $p['ground'] ? 0 : $p['alt'], 'speed_kt' => $p['gspeed'], 'track' => $p['track'], 'ground' => $p['ground'], 'callsign' => trim($p['flight']),
+            'at' => gmdate('Y-m-d\TH:i:s\Z', $p['at']), 'src' => $p['src'], 'also' => array_values(array_unique(array_map(fn($q) => $q['src'], array_slice($pos, 1)))),
+            'dist_km' => $home ? (int) round(adsbx_km($home[0], $home[1], $p['lat'], $p['lon'])) : null], fn($v) => $v !== null && $v !== '');
+        $out['position']['ground'] = $p['ground']; $out['position']['alt_ft'] = $p['ground'] ? 0 : $p['alt'];
+        if ($now - $p['at'] > 1800) $out['position']['stale'] = true; }
+    /* legs: delays, then current / last / next */
+    foreach ($legs as &$l) {
+        foreach (['dep', 'arr'] as $s) { $sc = $l[$s]['sched']['utc'] ?? null; $ex = $l[$s]['act']['utc'] ?? $l[$s]['est']['utc'] ?? null;
+            if ($sc && $ex) { $dl = strtotime($ex) - strtotime($sc); if (abs($dl) >= 300) $l[$s]['delay'] = delay_txt($dl); } }
+        $l['_k'] = $l['dep']['act']['utc'] ?? $l['dep']['sched']['utc'] ?? $l['arr']['act']['utc'] ?? '';
+        $l['src'] = array_values(array_unique($l['src']));
+        $l['dep'] = array_filter($l['dep']); $l['arr'] = array_filter($l['arr']);
+    } unset($l);
+    usort($legs, fn($a, $b) => strcmp($a['_k'], $b['_k']));
+    $airborne = $out['position'] && !$out['position']['ground'] && empty($out['position']['stale']);
+    $cur = null; $last = null; $next = null;
+    foreach ($legs as $i => $l) {
+        $landed = !empty($l['arr']['act']) || strtolower($l['status'] ?? '') === 'arrived';
+        $gone = !empty($l['dep']['act']) || !empty($l['live']) || in_array(strtolower($l['status'] ?? ''), ADB_STATUS_AIR, true);
+        if (!$landed && $gone && ($airborne || !empty($l['live']))) $cur = $i;
+        elseif ($landed) $last = $i;
+        elseif (!$gone && $next === null && strtotime($l['dep']['est']['utc'] ?? $l['dep']['sched']['utc'] ?? '1970-01-01') > $now - 3 * 3600 && strtolower($l['status'] ?? '') !== 'canceled') $next = $i;
+    }
+    $clean = fn($i) => $i === null ? null : array_diff_key($legs[$i], ['_t' => 1, '_s' => 1, '_k' => 1]);
+    $out['flights'] = ['current' => $clean($cur), 'last' => $clean($last), 'next' => $clean($next)];
+    $out['type'] = $out['_model'] ?? ($pos[0]['type'] ?? '') ?: ($out['_type'] ?? ''); unset($out['_model'], $out['_type']);
+    /* where is it, in one line */
+    $p = $out['position']; $L = $out['flights']['last']; $C = $out['flights']['current'];
+    if ($C) $out['where'] = 'Airborne' . ($C['from'] || $C['to'] ? ' ' . trim($C['from'] . ' → ' . $C['to']) : '');
+    elseif ($p && $p['ground'] && $home && ($p['dist_km'] ?? 99) <= 5) $out['where'] = 'On the ground at ' . $st;
+    elseif ($p && $p['ground']) $out['where'] = 'On the ground' . ($L && $L['to'] ? ' at ' . $L['to'] : '');
+    elseif ($p && !$p['ground'] && empty($p['stale'])) $out['where'] = 'Airborne';
+    elseif ($L && $L['to']) $out['where'] = 'Last landed at ' . $L['to'];
+    else $out['where'] = 'Not seen in the last 72 h';
+    $out['errors'] = array_values(array_unique($out['errors']));
+    return $out;
+}
+
 function fr24_routes($route, $parts, $method, $who, $role) {
     if ($route !== 'fr24' && $route !== 'adsbx') return;
     $act = $parts[1] ?? ''; $b = $method === 'POST' ? body_json() : [];
@@ -372,6 +495,15 @@ function fr24_routes($route, $parts, $method, $who, $role) {
         if (adsbx_key() === '') fail(400, 'Save a RapidAPI key first (ADS-B Exchange card).');
         try { $r = adb_flight(fr24_norm_flight($b['flight'] ?? 'LH2283') ?: 'LH2283', gmdate('Y-m-d')); } catch (RuntimeException $e) { fail(502, $e->getMessage()); }
         out(['ok' => true, 'found' => (bool) $r, 'sample' => $r]);
+    }
+    if ($route === 'fr24' && $act === 'check' && $method === 'POST') {   // dashboard "Flight Check": one aircraft, all sources merged
+        $reg = fr24_norm_reg($b['reg'] ?? ''); if (!preg_match('/^[A-Z0-9]{1,3}-?[A-Z0-9]{1,6}$/', $reg)) fail(400, 'Invalid registration');
+        $hit = fc_resolve_reg($reg);
+        if (!$hit) fail(404, "Unknown aircraft $reg: type the full registration (e.g. 9H-$reg).");
+        if (count($hit) > 1) out(['choose' => array_slice($hit, 0, 8)]);
+        $reg = $hit[0];
+        $c = get_doc('settings', 'company'); $set = $c ? (json_decode($c['data'], true) ?: []) : [];
+        out(flight_check($reg, (string) ($b['station'] ?? $set['stationCode'] ?? 'TLV')));
     }
     if ($route === 'fr24' && $act === 'flights' && $method === 'POST') {
         if (fr24_key() === '' && adsbx_key() === '') fail(400, 'Flight tracking is not configured: add a Flightradar24 or ADS-B Exchange key in Settings.');

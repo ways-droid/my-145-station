@@ -8,4 +8,5 @@ $reg = preg_match('#/v2/registration/([^/]+)/?$#', $p, $m) ? strtoupper(urldecod
 $now = 1795000000000; $ac = [];
 if ($reg === 'OO-NOP') $ac[] = ['hex' => '44a001', 'r' => 'OO-NOP', 't' => 'B763', 'flight' => 'MT201  ', 'alt_baro' => 'ground', 'gs' => 3.2, 'lat' => 32.012, 'lon' => 34.885, 'seen_pos' => 2.1, 'seen' => 1.0];
 if ($reg === '4X-EKA') $ac[] = ['hex' => '738b01', 'r' => '4X-EKA', 't' => 'B77W', 'flight' => 'ELY028 ', 'alt_baro' => 18000, 'gs' => 380.4, 'lat' => 32.5, 'lon' => 33.95, 'seen_pos' => 1.0];
+if ($reg === '9H-CAZ') $ac[] = ['hex' => '4d2001', 'r' => '9H-CAZ', 't' => 'B748', 'flight' => 'ICL770 ', 'alt_baro' => 36975, 'gs' => 479.0, 'lat' => 34.3, 'lon' => 27.8, 'seen_pos' => 3600.0];
 echo json_encode(['ac' => $ac, 'msg' => 'No error', 'now' => $now, 'total' => count($ac)]);
