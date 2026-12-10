@@ -15,6 +15,8 @@ const isFS = f => f.role === "fs";
 /* étapes d'un voyage : legs (LGG-MUC-FRA-TLV = 3 vols) ; les anciens vols n'ont qu'une étape, prise dans les champs du vol */
 const dutySteps = x => [x.out, ...(x.taxis || []).map(t => Object.assign({ type: "taxi", airline: t.notes || "" }, t)), ...(x.legs || []), x.back].filter(l => l && (l.from || l.to || l.flightNo))
   .map(l => Object.assign({ date: x.from }, l)).sort((a, b) => (a.date + (a.dep || "")).localeCompare(b.date + (b.dep || "")));
+/* pièces jointes d'un voyage : voyage entier + chaque leg + chaque frais */
+const trFileCount = f => (f.files || []).length + (f.legs || []).reduce((a, l) => a + ((l && l.files) || []).length, 0) + (f.costs || []).reduce((a, c) => a + (c.files || []).length, 0);
 const trLegs = f => f.kind === "duty" ? (dutySteps(f).length ? dutySteps(f) : [{ date: f.from, from: "", to: f.station || "", flightNo: "" }]) : f.legs && f.legs.length ? f.legs : [{ date: f.date || "", from: f.from || "", to: f.to || "", airline: f.airline || "", flightNo: f.flightNo || "", dep: f.dep || "", arr: f.arr || "" }];
 /* sens du voyage : "in" = vient à la station pour son shift (vert), "out" = quitte la station après le shift (orange).
    Choisi dans la fiche, sinon déduit de la station : arrivée à la station = in, départ de la station = out ;
@@ -71,7 +73,7 @@ function shiftFs(id, date, sh) {
   const fs = fsOn(date).filter(f => { const k = fsShiftOf(f); return !k || k === id; }); if (!fs.length) return "";
   return `<details class="panel fs-sec" ${UI.fsOpen ? "open" : ""}><summary class="pad small"><span class="chip sm fs-chip">Flying Spanner</span> ${fs.length} · ${esc(fs.map(f => sName(f.staffId) + " (" + (f.reg || "?") + ")").join(", "))}</summary>
     <div class="tablewrap"><table class="small"><tbody>${fs.map(f => `<tr class="click" data-a="tr-form" data-id="${f.id}"><td><b>${esc(sName(f.staffId))}</b></td><td>${trRoleChip(f)}</td><td><b>${esc(chCode(client(f.clientId)) || "—")}</b> <span class="mono">${esc(f.reg || "")}</span></td>
-      <td class="mono">${esc(trRoute(f))}</td><td class="mono">${trLegs(f).map(l => esc([l.flightNo, l.dep].filter(Boolean).join(" "))).join("<br>")}</td><td class="r">${(f.files || []).length ? "📎 " + f.files.length : ""}</td></tr>`).join("")}</tbody></table></div></details>`;
+      <td class="mono">${esc(trRoute(f))}</td><td class="mono">${trLegs(f).map(l => esc([l.flightNo, l.dep].filter(Boolean).join(" "))).join("<br>")}</td><td class="r">${trFileCount(f) ? "📎 " + trFileCount(f) : ""}</td></tr>`).join("")}</tbody></table></div></details>`;
 }
 document.addEventListener("toggle", e => { if (e.target.classList && e.target.classList.contains("fs-sec")) UI.fsOpen = e.target.open; }, true);
 const trRoleChip = f => isFS(f) ? `<span class="chip sm fs-chip" title="${esc(FS_MODE[f.fsMode || "operated"][1])}">Flying Spanner · ${FS_MODE[f.fsMode || "operated"][0]}</span>${isPos(f) ? ` <span class="chip sm">+ Positioning</span>` : ""}` : `<span class="chip sm">Duty Positioning</span>`;
@@ -184,7 +186,7 @@ function trFlightList() {
   return `<div class="stack">${past ? "" : trTrackPanel()}<div class="panel"><div class="pad row-sb wrap"><div class="seg" role="group" aria-label="Flight sections">${seg.map(([k, l, n]) => `<button type="button" class="${sub === k ? "on" : ""}" data-a="tr-role" data-k="${k}">${l} <span class="muted small">${n}</span></button>`).join("")}</div>
       ${readOnly || !isOffice() ? "" : `<div class="row-g"><button class="btn sm" data-a="tr-form" data-kind="flight">+ Duty Positioning</button><button class="btn sm primary" data-a="tr-form" data-kind="flight" data-role="fs">+ Flying Spanner</button></div>`}</div>
     ${searchBar("Name, airport, flight No., PNR, customer, registration…", [["tous", "Upcoming"], ["passe", "Past"]])}
-    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Person</th><th>Section</th><th>Customer · aircraft</th><th>Route</th><th>Flight</th><th>Times</th><th>PNR</th><th class="r">📎</th><th></th></tr></thead><tbody>${rows.map(f => { const nf = (f.files || []).length + (f.costs || []).reduce((a, c) => a + (c.files || []).length, 0);
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Person</th><th>Section</th><th>Customer · aircraft</th><th>Route</th><th>Flight</th><th>Times</th><th>PNR</th><th class="r">📎</th><th></th></tr></thead><tbody>${rows.map(f => { const nf = trFileCount(f);
       return `<tr class="click ${trActive(f) ? "" : "muted"} ${trDir(f) ? "tr-row-" + trDir(f) : ""}" data-a="tr-form" data-id="${f.id}">
       <td class="num">${fmtDate(f.date)}</td><td><b>${esc(sName(f.staffId))}</b>${demoTag(f)}</td><td>${trDirChip(f)} ${trRoleChip(f)}</td><td class="small">${isFS(f) ? `<b>${esc(chCode(client(f.clientId)) || "—")}</b> <span class="mono">${esc(f.reg || "")}</span>` : ""}</td>
       <td class="mono">${esc(trRoute(f))}</td><td class="mono small">${trLegs(f).map(l => isAir(l) ? esc(l.flightNo || "—") : LEG_T[legT(l)][0] + " " + esc(LEG_T[legT(l)][1])).join("<br>")}</td>
@@ -230,7 +232,7 @@ ACTIONS["tr-form"] = el => {
   const ro = readOnly || !isOffice(), crew = staffActive().slice().sort(staffSort), hs = (S.hotels || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const f = x.kind === "flight", cls = (S.clients || []).slice().sort(byName);
   let role = x.role === "fs" ? "fs" : "pos", mode = x.fsMode === "covered" ? "covered" : "operated";
-  const legs = trLegs(x).map(l => Object.assign({}, l));
+  const legs = trLegs(x).map(l => Object.assign({}, l, { files: (l.files || []).slice() }));
   const files = (x.files || []).slice(), costs = (x.costs || []).map(c => Object.assign({}, c, { files: (c.files || []).slice() }));
   const m = modal(`${mHead(f ? (x.id ? "Vol" : "Nouveau vol") : (x.id ? "Nuits d'hôtel" : "Réserver un hôtel"))}<form><div class="body"><fieldset ${ro ? "disabled" : ""} class="plain"><div class="fields">
     ${field("tr-staff", "Personne", x.staffId, { type: "select", required: true, options: [["", "Choisir…"], ...crew.map(p => [p.id, p.name])] })}
@@ -242,7 +244,7 @@ ACTIONS["tr-form"] = el => {
         <label class="chk wide" id="tr-alsopos-l"><input type="checkbox" id="tr-alsopos" ${x.alsoPos ? "checked" : ""}> This flight also serves as duty positioning for the technician</label>
         <div class="wide"><b class="small">Flying Spanner Days billed to the customer</b> <span class="small muted">(one full day per day, whatever the number of legs; FS T = travel day to or from the flight)</span>
           <div class="row-g wrap" id="tr-fsdays">${x.id && isFS(x) ? fsDays(x).map(k => `<label class="chk"><input type="checkbox" data-fsday="${k.date}" ${k.bill ? "checked" : ""}> ${fmtDate(k.date)}${k.t ? ` <span class="chip sm fs-chip">FS T</span>` : ""}</label>`).join("") || `<span class="small muted">No day yet.</span>` : `<span class="small muted">Listed here once the flight is saved (flight days, plus the FS T days of the roster).</span>`}</div></div></div></div>
-      <div class="f wide" style="grid-column:1/-1"><span>Door-to-door trip, one line per step: taxi, flights, train… (e.g. 🚕 home → BRU, ✈ BRU → MUC, ✈ MUC → BOM). Times are local. The hotel is booked in the Hotel tab.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th></th><th>Date</th><th>From</th><th>To</th><th>Airline / company</th><th>Flight No.</th><th>Reg</th><th>Dep.</th><th>Arr.</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
+      <div class="f wide" style="grid-column:1/-1"><span>Door-to-door trip, one line per step: taxi, flights, train… (e.g. 🚕 home → BRU, ✈ BRU → MUC, ✈ MUC → BOM). Times are local. The hotel is booked in the Hotel tab.</span><div class="tablewrap"><table class="small tr-legs"><thead><tr><th></th><th>Date</th><th>From</th><th>To</th><th>Airline / company</th><th>Flight No.</th><th>Reg</th><th>Dep.</th><th>Arr.</th><th title="Documents of this leg (Tech Log, GENDEC, boarding pass…)">📎 Leg files</th><th></th></tr></thead><tbody id="tr-legs"></tbody></table></div>
         ${ro ? "" : `<div><button type="button" class="btn sm" data-trladd>+ Connection (next leg)</button> <button type="button" class="btn sm" data-trladd="taxi">+ 🚕 Taxi</button></div>`}</div>
       ${field("tr-pnr", "PNR / réservation", x.pnr, { cls: "mono" })}${field("tr-dir", "Direction", x.dir || "", { type: "select", options: [["", "Automatic (from the station and the PNR)"], ["in", "Coming to the station (green)"], ["out", "Leaving the station (orange)"], ["oin", "Going to an outstation (blue)"], ["oout", "Leaving an outstation (blue)"], ["none", "Neither"]] })}`
       : `${field("tr-hotel", "Hôtel", x.hotelId, { type: "select", required: true, options: [["", hs.length ? "Choisir…" : "Ajoutez d'abord un hôtel (onglet Hôtels)"], ...hs.map(h => [h.id, h.name])] })}${field("tr-in", "Arrivée (check-in)", x.checkIn, { type: "date", required: true })}${field("tr-out", "Départ (check-out)", x.checkOut, { type: "date", required: true })}
@@ -287,13 +289,14 @@ ACTIONS["tr-form"] = el => {
   const drawLegs = () => { const b = m.querySelector("#tr-legs"); if (!b) return; const inp = (i, k, v, a = "") => `<input data-lk="${k}" value="${esc(v || "")}" ${a} ${ro ? "disabled" : ""}>`;
     b.innerHTML = legs.map((l, i) => `<tr data-li="${i}"><td><select data-lk="type" ${ro ? "disabled" : ""} aria-label="Kind">${Object.entries(LEG_T).map(([k, [ic, n]]) => `<option value="${k}" ${legT(l) === k ? "selected" : ""}>${ic} ${n}</option>`).join("")}</select></td><td>${inp(i, "date", l.date, 'type="date" style="width:140px"')}</td><td>${inp(i, "from", l.from, `class="${isAir(l) ? "mono" : ""}" placeholder="${isAir(l) ? "LGG" : "Home"}" style="width:${isAir(l) ? 60 : 110}px"`)}</td><td>${inp(i, "to", l.to, `class="${isAir(l) ? "mono" : ""}" placeholder="${isAir(l) ? "MUC" : "BRU"}" style="width:${isAir(l) ? 60 : 110}px"`)}</td>
       <td>${inp(i, "airline", l.airline, 'style="width:110px"')}</td><td>${isAir(l) ? inp(i, "flightNo", l.flightNo, 'class="mono" placeholder="LH2001" style="width:90px"') : ""}</td><td>${isAir(l) ? inp(i, "reg", l.reg, 'class="mono" placeholder="OO-ACE" title="Aircraft registration (optional)" style="width:80px"') : ""}</td><td>${inp(i, "dep", l.dep, 'class="mono" placeholder="06:00" style="width:64px"')}</td><td>${inp(i, "arr", l.arr, 'class="mono" placeholder="08:10" style="width:64px"')}</td>
+      <td class="tr-legf"><div class="row-g wrap">${(l.files || []).map((y, j) => fileThumb(y, ro ? "" : `data-tlfdel="${j}"`)).join("")}${canUp ? `<button type="button" class="btn sm" data-tlfadd="${i}" title="Attach a document to this leg (or drop it on the row)">📎</button>` : !(l.files || []).length ? `<span class="muted">–</span>` : ""}</div></td>
       <td>${!ro && legs.length > 1 ? `<button type="button" class="x" data-trldel="${i}" aria-label="Remove leg">×</button>` : ""}</td></tr>`).join(""); };
   if (f) { drawLegs(); drawFiles(); drawRole();
     const lb = m.querySelector("#tr-legs"), lupd = e => { const r = e.target.closest("[data-li]"); if (r && e.target.dataset.lk) legs[+r.dataset.li][e.target.dataset.lk] = e.target.value; };
     lb.addEventListener("input", lupd); lb.addEventListener("change", e => { lupd(e); if (e.target.dataset.lk === "type") drawLegs(); }); }
   if (ro) return;
   if (f) {
-    const addFiles = async (to, fs) => { const add = await uploadFiles(fs); if (!add.length) return; if (to >= 0 && costs[to]) { costs[to].files.push(...add); drawCosts(); } else { files.push(...add); drawFiles(); } toast("File added"); };
+    const addFiles = async (to, fs) => { const add = await uploadFiles(fs); if (!add.length) return; if (typeof to === "string" && to[0] === "L" && legs[+to.slice(1)]) { const l = legs[+to.slice(1)]; (l.files = l.files || []).push(...add); drawLegs(); } else if (to >= 0 && costs[to]) { costs[to].files.push(...add); drawCosts(); } else { files.push(...add); drawFiles(); } toast("File added"); };
     m.querySelector("#tr-up").addEventListener("change", e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(upTo, fs); });
     const cb = m.querySelector("#tr-costs");
     if (cb) { const upd = e => { const r = e.target.closest("[data-ci]"), k = e.target.dataset.ck; if (!r || !k) return; const i = +r.dataset.ci; costs[i][k] = e.target.value;
@@ -307,14 +310,16 @@ ACTIONS["tr-form"] = el => {
       else if (b.dataset.trmode) { mode = b.dataset.trmode; drawRole(); }
       else if (b.hasAttribute("data-trfadd")) { upTo = -1; m.querySelector("#tr-up").click(); }
       else if (b.dataset.trfdel != null) { files.splice(+b.dataset.trfdel, 1); drawFiles(); }
+      else if (b.dataset.tlfadd != null) { upTo = "L" + b.dataset.tlfadd; m.querySelector("#tr-up").click(); }
+      else if (b.dataset.tlfdel != null) { const lr = b.closest("[data-li]"); if (lr) { legs[+lr.dataset.li].files.splice(+b.dataset.tlfdel, 1); drawLegs(); } }
       else if (b.hasAttribute("data-trcadd")) { costs.push({ id: uid(), what: role === "fs" ? "Hotel" : "Taxi", note: "", amount: "", currency: val("tr-cur") || "EUR", files: [] }); drawCosts(); }
       else if (b.dataset.tcdel != null) { costs.splice(+b.dataset.tcdel, 1); drawCosts(); }
       else if (b.dataset.tcfadd != null) { upTo = +b.dataset.tcfadd; m.querySelector("#tr-up").click(); }
       else if (b.dataset.tcfdel != null && r) { costs[+r.dataset.ci].files.splice(+b.dataset.tcfdel, 1); drawCosts(); } });
-    if (canUp) { const zone = e => e.target.closest?.("[data-ci]") || m.querySelector("#tr-files"), clear = () => m.querySelectorAll(".drop-on").forEach(z => z.classList.remove("drop-on"));
+    if (canUp) { const zone = e => e.target.closest?.("[data-ci]") || e.target.closest?.("#tr-legs [data-li]") || m.querySelector("#tr-files"), clear = () => m.querySelectorAll(".drop-on").forEach(z => z.classList.remove("drop-on"));
       m.addEventListener("dragover", e => { if (![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const z = zone(e); if (!z.classList.contains("drop-on")) { clear(); z.classList.add("drop-on"); } });
       m.addEventListener("dragleave", e => { if (!e.relatedTarget || !m.contains(e.relatedTarget)) clear(); });
-      m.addEventListener("drop", e => { const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; e.preventDefault(); const z = zone(e); clear(); addFiles(z.dataset.ci != null ? +z.dataset.ci : -1, fs); }); }
+      m.addEventListener("drop", e => { const fs = [...(e.dataTransfer?.files || [])]; if (!fs.length) return; e.preventDefault(); const z = zone(e); clear(); addFiles(z.dataset.ci != null ? +z.dataset.ci : z.dataset.li != null ? "L" + z.dataset.li : -1, fs); }); }
   }
   m.querySelector("form").onsubmit = async e => {
     e.preventDefault();
@@ -322,7 +327,7 @@ ACTIONS["tr-form"] = el => {
     if (f) { const num = v => +String(v || "").replace(",", ".") || 0;
       if (role === "fs" && !val("tr-client")) { m.querySelector("#tr-err").textContent = "Choose the customer this Flying Spanner flight is operated for."; return; }
       const L = legs.map(l => { const a = isAir(l), up = v => a ? String(v || "").toUpperCase().trim() : String(v || "").trim();
-        return Object.assign(a ? {} : { type: legT(l) }, { date: l.date || "", from: up(l.from), to: up(l.to), airline: String(l.airline || "").trim(), flightNo: a ? String(l.flightNo || "").toUpperCase().replace(/\s+/g, "") : "", dep: String(l.dep || "").trim(), arr: String(l.arr || "").trim() }, a && String(l.reg || "").trim() ? { reg: String(l.reg).toUpperCase().replace(/\s+/g, "") } : {}); })
+        return Object.assign(a ? {} : { type: legT(l) }, { date: l.date || "", from: up(l.from), to: up(l.to), airline: String(l.airline || "").trim(), flightNo: a ? String(l.flightNo || "").toUpperCase().replace(/\s+/g, "") : "", dep: String(l.dep || "").trim(), arr: String(l.arr || "").trim() }, a && String(l.reg || "").trim() ? { reg: String(l.reg).toUpperCase().replace(/\s+/g, "") } : {}, (l.files || []).length ? { files: l.files } : {}); })
         .filter(l => l.from || l.to || l.flightNo);
       if (!L.length || !L[0].date) { m.querySelector("#tr-err").textContent = "Fill in at least the date and route of the first flight."; return; }
       L.forEach((l, i) => { if (!l.date) l.date = L[i - 1].date; });
