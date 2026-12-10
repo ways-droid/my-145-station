@@ -641,6 +641,13 @@ pkill -f "127.0.0.1:8773" || true; pkill -f "127.0.0.1:8778" || true
 R=$(curl -s -H "$B" -X POST -d '{"text":"Crée le Flying Spanner client=c-001 file='$FID'"}' $U/assistant/say); ok "Huginn crée un vol Flying Spanner avec ses étapes" "$R" 'Vol : .*ok'
 R=$(curl -s -H "$A" "$U/docs/travel"); ok "vol Flying Spanner : 2 étapes, avion, fichier joint" "$R" '"role":"fs".*"reg":"4X-ICA".*"legs":.."date":"2026-12-09","from":"TLV","to":"NMI","airline":"","flightNo":"5C847".*"to":"HKG"' 
 ok "vol Flying Spanner : GENDEC joint" "$R" '"files":.."id":"'$FID'"'
+FSID=$(curl -s -H "$A" "$U/docs/travel" | php -r '$d=json_decode(stream_get_contents(STDIN),true); foreach ($d["docs"] ?? $d as $k => $x) { if (($x["data"]["reg"] ?? "")==="4X-ICA") { echo $x["id"]; break; } }')
+R=$(curl -s -H "$B" -X POST -d '{"text":"Relis le voyage voyage='$FSID'"}' $U/assistant/say); ok "Huginn voit les fichiers du voyage" "$R" "Voyage : .*fileId.....$FID"
+R=$(curl -s -H "$B" -X POST -d '{"text":"Mets sur le leg voyage='$FSID' leg=NMI-HKG file='$FID'"}' $U/assistant/say); ok "Huginn joint un fichier au leg NMI-HKG" "$R" 'Leg : .*ok'
+R=$(curl -s -H "$A" "$U/docs/travel/$FSID"); ok "fichier sur le leg NMI-HKG" "$R" '"from":"NMI","to":"HKG"[^]]*"files":.."id":"'$FID'"'
+no "fichier déplacé du voyage entier vers le leg" "$(echo "$R" | php -r '$d=json_decode(stream_get_contents(STDIN),true); $d=$d["data"] ?? $d["doc"]["data"] ?? $d; echo json_encode($d["files"] ?? []);')" "$FID"
+R=$(curl -s -H "$B" -X POST -d '{"text":"Relis le voyage voyage='$FSID'"}' $U/assistant/say); ok "Huginn voit le fichier du leg" "$R" "Voyage : .*HKG.*files.*fileId.....$FID"
+ok "leg inconnu refusé avec la liste des legs" "$(curl -s -H "$B" -X POST -d '{"text":"Mets sur le leg voyage='$FSID' leg=BOM-NMI file='$FID'"}' $U/assistant/say)" 'introuvable.*1 TLV-NMI 5C847'
 ok "photo dans le transfert" "$(curl -s -H "$A" $U/docs/partMoves/pmx)" "\"id\":\"$FID\""
 ok "transfert : avion reconnu par le vol" "$(curl -s -H "$B" -X POST -d '{"text":"Pièce à bord de CAZ"}' $U/assistant/say)" 'aircraftFromShift.....9H-CAZ'
 ok "transfert : photo visible pour Huginn (fileId)" "$(tail -1 $T/ai.log)" "$FID"
@@ -658,7 +665,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":35'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":39'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
