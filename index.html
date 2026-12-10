@@ -1218,6 +1218,29 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 @keyframes wall-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
 @media (prefers-reduced-motion: reduce) { .wall-cur i { animation: none; } }
 .chip.no-act-chip { background: #e4e8ef; color: #3b4456; }
+/* menu repliable (bouton « Hide menu ») : mémorisé par appareil */
+.nav-fold { display: flex; align-items: center; justify-content: center; gap: 6px; margin: -6px 8px 12px; padding: 6px 10px; border: 1px solid rgba(255,255,255,.18); border-radius: 9px; background: transparent; color: var(--nav-ink); font: inherit; font-size: 12.5px; cursor: pointer; flex: none; }
+.nav-fold:hover { color: #fff; background: rgba(255,255,255,.08); }
+.nav-fold .nf-p { display: none; }
+@media (min-width: 761px) {
+  body.nav-min .app { grid-template-columns: 64px 1fr; }
+  body.nav-min nav.side { padding: 16px 8px; align-items: center; }
+  body.nav-min .brand-wrap { padding: 0 0 12px !important; } body.nav-min .brand-wrap > span:last-child { display: none; }
+  body.nav-min .brand-wrap .logo-tile { width: 40px; height: 40px; border-radius: 11px; } body.nav-min .brand-wrap .logo-tile svg { width: 32px; }
+  body.nav-min .nav-fold { margin: 0 0 10px; width: 40px; padding: 6px 0; font-size: 15px; }
+  body.nav-min nav.side .lang-switch, body.nav-min nav.side .nav-h, body.nav-min nav.side .side-user, body.nav-min nav.side .side-foot, body.nav-min nav.side .sbx-box { display: none; }
+  body.nav-min nav.side a:not(.brand-wrap) { position: relative; width: 40px; height: 34px; padding: 0; justify-content: center; flex: none; }
+  body.nav-min nav.side a:not(.brand-wrap) > span:first-child { font-size: 0; gap: 0; }
+  body.nav-min nav.side a .dot { width: 13px; height: 13px; border-radius: 4px; }
+  body.nav-min nav.side a .cnt { position: absolute; top: 1px; right: 0; font-size: 9.5px; line-height: 14px; min-width: 14px; padding: 0 3px; text-align: center; }
+}
+@media (max-width: 760px) {
+  .app { grid-template-rows: auto 1fr; } nav.side { align-items: center; }
+  .nav-fold { margin: 0 4px; padding: 5px 9px; } .nav-fold .nf-d { display: none; } .nav-fold .nf-p { display: inline; }
+  body.nav-min nav.side { padding: 6px 10px; justify-content: space-between; align-items: center; }
+  body.nav-min nav.side > :not(.brand-wrap):not(.nav-fold) { display: none !important; }
+  body.nav-min .brand-wrap .logo-tile { width: 30px; height: 30px; border-radius: 8px; } body.nav-min .brand-wrap .logo-tile svg { width: 22px; }
+}
 </style>
 </head>
 <body>

@@ -448,8 +448,11 @@ function toggleBadge(k) {
   renderNav(); toast(h[k] ? "Compteur masqué pendant 8 heures" : "Compteur réaffiché");
 }
 setInterval(() => { const h = badgeHides(); if (Object.values(h).some(t => t <= Date.now())) renderNav(); }, 60000);
+/* menu replié : colonne de gauche réduite aux icônes (écran large) ou bandeau réduit au logo (téléphone) ; mémorisé par appareil */
+const navFolded = () => lsGet("st-nav-fold") === "1";
+const applyNavFold = () => document.body.classList.toggle("nav-min", navFolded());
 function renderNav() {
-  applyA11y();
+  applyA11y(); applyNavFold();
   document.body.classList.toggle("sbx", !!SBX);
   const r = route();
   const faults = S.faults.filter(f => f.status !== "reparee" && isActiveVeh(f.vehicleId)).length;
@@ -463,10 +466,11 @@ function renderNav() {
     besoins: n => `${plural(n, "besoin")} à approuver`, situations: n => `${plural(n, "situation")} ouverte(s) à ramener à la normale`, expirations: n => `${plural(n, "échéance")} expirée(s)`, consignes: n => `${plural(n, "consigne")} à lire et signer` };
   document.getElementById("nav").innerHTML =
     `<a href="#dashboard" class="brand-wrap" aria-label="Tableau de bord"><span class="logo-tile">${logoSvg()}</span><span><span class="brand">my<i>-</i>145<i>-</i>station</span><span class="brand-sub">${esc([settings().stationCode, settings().name].filter(Boolean).join(" · "))}</span></span></a>` +
+    `<button class="nav-fold" data-a="nav-fold" aria-expanded="${!navFolded()}" title="${navFolded() ? "Show the menu" : "Hide the menu"}"><span class="nf-d">${navFolded() ? "»" : "« Hide menu"}</span><span class="nf-p">${navFolded() ? "☰ Menu" : "▲ Hide"}</span></button>` +
     
     `<div class="lang-switch theme-switch" role="group" aria-label="Thème"><button data-a="set-theme" data-t="light" class="${curTheme() === "light" ? "on" : ""}" aria-pressed="${curTheme() === "light"}">☀ Clair</button><button data-a="set-theme" data-t="dark" class="${curTheme() === "dark" ? "on" : ""}" aria-pressed="${curTheme() === "dark"}">☾ Sombre</button></div>` + a11yHtml() +
     NAV.map(([h, items]) => [h, items.filter(([k]) => allowed(k))]).filter(([, items]) => items.length).map(([h, items]) => (h ? `<div class="nav-h">${h}</div>` : "") + items.map(([k, l]) =>
-      `<a href="#${k}" ${k === "mur" || k === "fids" ? `target="_blank" rel="noopener"` : ""} class="${r === k ? "on" : ""}${AVI_ROUTES.has(k) ? " avi" : ""}" data-c="${NAV_DOT[k] || MOD_COLOR[k] || "grey"}"><span><i class="dot"></i>${l}</span>${badge[k] ? (badgeHidden(k) ? `<span class="cnt muted-cnt" role="button" tabindex="0" data-badge="${k}" title="Compteur masqué jusqu'à ${badgeUntil(k)} · cliquer pour le réafficher" aria-label="Réafficher le compteur">${badge[k]}</span>`
+      `<a href="#${k}" ${k === "mur" || k === "fids" ? `target="_blank" rel="noopener"` : ""} class="${r === k ? "on" : ""}${AVI_ROUTES.has(k) ? " avi" : ""}" title="${esc(l)}" data-c="${NAV_DOT[k] || MOD_COLOR[k] || "grey"}"><span><i class="dot"></i>${l}</span>${badge[k] ? (badgeHidden(k) ? `<span class="cnt muted-cnt" role="button" tabindex="0" data-badge="${k}" title="Compteur masqué jusqu'à ${badgeUntil(k)} · cliquer pour le réafficher" aria-label="Réafficher le compteur">${badge[k]}</span>`
         : `<span class="cnt" role="button" tabindex="0" data-badge="${k}" title="${esc(badgeTip[k](badge[k]))} · cliquer pour masquer 8 h" aria-label="Masquer ce compteur pendant 8 heures">${badge[k]}</span>`) : ""}</a>`).join("")).join("") +
     (SBX ? `<div class="sbx-box"><b>${esc(tr("Environnement de test"))}</b><span class="small">${esc(tr("Rien n'est enregistré dans la base principale."))}</span><button class="btn sm" data-a="sbx-stop">${esc(tr("Quitter le test"))}</button></div>` : "") +
     (SERVER && ME ? `<div class="side-user"><div><b>${esc(ME.name)}</b><span class="muted small"> · ${tr(ROLE_LBL[ME.role] || ME.role)}</span></div><button class="linkbtn small" data-a="server-logout">${tr("Se déconnecter")}</button></div>` : "") +
@@ -784,6 +788,7 @@ async function saveA11y(patchA) {
 }
 ACTIONS["set-ts"] = el => saveA11y({ ts: +el.dataset.ts });
 ACTIONS["set-hc"] = () => saveA11y({ hc: !curA11y().hc });
+ACTIONS["nav-fold"] = () => { lsSet("st-nav-fold", navFolded() ? "" : "1"); applyNavFold(); renderNav(); };
 ACTIONS["set-theme"] = el => { try { localStorage.setItem("st-theme", el.dataset.t); } catch (e) {} applyTheme(); renderNav(); };
 document.addEventListener("click", e => {
   const bd = e.target.closest && e.target.closest("[data-badge]");
