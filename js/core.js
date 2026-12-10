@@ -12,8 +12,19 @@ const DEFAULT_SETTINGS = {
 const settings = () => Object.assign({}, DEFAULT_SETTINGS, S.settings);
 /* fuseau horaire de la station : celui des Paramètres, sinon déduit du code station (TLV par défaut), jamais celui de l'appareil
    (un navigateur en Belgique ne doit pas décider du shift en cours à Tel Aviv) */
-const STATION_TZ = { TLV: "Asia/Jerusalem", ETM: "Asia/Jerusalem", HFA: "Asia/Jerusalem", LGG: "Europe/Brussels", BRU: "Europe/Brussels", CRL: "Europe/Brussels", OST: "Europe/Brussels",
-  CGN: "Europe/Berlin", FRA: "Europe/Berlin", LEJ: "Europe/Berlin", MLA: "Europe/Malta", AMS: "Europe/Amsterdam", CDG: "Europe/Paris", LHR: "Europe/London", JFK: "America/New_York", HKG: "Asia/Hong_Kong", DWC: "Asia/Dubai", DXB: "Asia/Dubai" };
+/* fuseau des aéroports (même table que AP_TZ dans api/fr24.php) : station, heures locales des legs */
+const STATION_TZ = { TLV: "Asia/Jerusalem", ETM: "Asia/Jerusalem", HFA: "Asia/Jerusalem", LGG: "Europe/Brussels", BRU: "Europe/Brussels", CRL: "Europe/Brussels", OST: "Europe/Brussels", CGN: "Europe/Berlin",
+  FRA: "Europe/Berlin", LEJ: "Europe/Berlin", MLA: "Europe/Malta", AMS: "Europe/Amsterdam", CDG: "Europe/Paris", LHR: "Europe/London", JFK: "America/New_York", HKG: "Asia/Hong_Kong",
+  DWC: "Asia/Dubai", DXB: "Asia/Dubai", ANR: "Europe/Brussels", MUC: "Europe/Berlin", DUS: "Europe/Berlin", BER: "Europe/Berlin", HAM: "Europe/Berlin", STR: "Europe/Berlin", HHN: "Europe/Berlin",
+  EIN: "Europe/Amsterdam", MST: "Europe/Amsterdam", LUX: "Europe/Luxembourg", ORY: "Europe/Paris", NCE: "Europe/Paris", LYS: "Europe/Paris", MRS: "Europe/Paris", LGW: "Europe/London",
+  STN: "Europe/London", LTN: "Europe/London", EMA: "Europe/London", MAN: "Europe/London", DUB: "Europe/Dublin", SNN: "Europe/Dublin", ZRH: "Europe/Zurich", GVA: "Europe/Zurich",
+  BSL: "Europe/Zurich", VIE: "Europe/Vienna", PRG: "Europe/Prague", WAW: "Europe/Warsaw", KRK: "Europe/Warsaw", BUD: "Europe/Budapest", OTP: "Europe/Bucharest", SOF: "Europe/Sofia",
+  ATH: "Europe/Athens", LCA: "Asia/Nicosia", PFO: "Asia/Nicosia", IST: "Europe/Istanbul", SAW: "Europe/Istanbul", FCO: "Europe/Rome", MXP: "Europe/Rome", BGY: "Europe/Rome", MAD: "Europe/Madrid",
+  BCN: "Europe/Madrid", LIS: "Europe/Lisbon", CPH: "Europe/Copenhagen", ARN: "Europe/Stockholm", OSL: "Europe/Oslo", HEL: "Europe/Helsinki", RIX: "Europe/Riga", VNO: "Europe/Vilnius",
+  TLL: "Europe/Tallinn", KBP: "Europe/Kyiv", AUH: "Asia/Dubai", SHJ: "Asia/Dubai", DOH: "Asia/Qatar", BAH: "Asia/Bahrain", AMM: "Asia/Amman", CAI: "Africa/Cairo", RUH: "Asia/Riyadh",
+  JED: "Asia/Riyadh", BOM: "Asia/Kolkata", DEL: "Asia/Kolkata", BLR: "Asia/Kolkata", MAA: "Asia/Kolkata", NMI: "Asia/Kolkata", SIN: "Asia/Singapore", BKK: "Asia/Bangkok", PVG: "Asia/Shanghai",
+  ICN: "Asia/Seoul", NRT: "Asia/Tokyo", EWR: "America/New_York", ORD: "America/Chicago", MIA: "America/New_York", LAX: "America/Los_Angeles", ANC: "America/Anchorage", YYZ: "America/Toronto",
+  NBO: "Africa/Nairobi", ADD: "Africa/Addis_Ababa", JNB: "Africa/Johannesburg" };
 /* devises : champ « currency » = saisie semi-assistée par code, nom de devise ou pays (« India » → INR) */
 const CUR_INFO = { EUR: "Euro · Eurozone, Belgium, France, Germany, Netherlands, Italy, Spain, Ireland, Malta, Cyprus, Greece, Austria, Portugal, Finland",
   USD: "US dollar · United States, USA", ILS: "Israeli new shekel · Israel", INR: "Indian rupee · India", GBP: "Pound sterling · United Kingdom, UK, England", CHF: "Swiss franc · Switzerland",

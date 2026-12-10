@@ -183,18 +183,48 @@ function missionSteps(m) {
   const fl = l => [l.airline, l.flightNo].filter(Boolean).join(" ");
   const add = o => s.push(Object.assign({ t: "", files: [] }, o));
   if (x) {
-    for (const [k, l] of [["Outbound", x.out], ["Return", x.back]]) if (l && (l.from || l.to || l.flightNo)) add({ date: l.date || x.from, t: l.dep || "", ic: "✈", what: `${l.from || "?"} → ${l.to || "?"}`, sub: [k, fl(l), l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""} LT`, l.pnr && "PNR " + l.pnr].filter(Boolean).join(" · "), cost: l.cost ? `${l.cost} ${c}` : "", a: "duty-open", id: x.id });
-    for (const l of x.legs || []) add({ date: l.date || x.from, t: l.dep || "", ic: "🛩", what: `${l.from || "?"} → ${l.to || "?"}`, sub: ["Sector flown", l.flightNo, [l.reg, l.acType].filter(Boolean).join(" "), l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""} UTC`].filter(Boolean).join(" · "), a: "duty-open", id: x.id });
-    for (const t of x.taxis || []) add({ date: t.date || x.from, t: t.dep || "", ic: "🚕", what: `${t.from || "?"} → ${t.to || "?"}`, sub: ["Taxi", t.dep && `${t.dep}${t.arr ? "–" + t.arr : ""} LT`, t.notes].filter(Boolean).join(" · "), cost: t.cost ? `${t.cost} ${c}` : "", files: t.files || [], a: "duty-open", id: x.id });
-    for (const h of x.hotels || []) add({ date: h.checkIn || x.from, t: "23:59", ic: "🏨", what: h.name || "Hotel", sub: [h.city, h.checkOut && `until ${fmtDate(h.checkOut)}`, h.checkIn && h.checkOut && `${daysBetween(h.checkIn, h.checkOut)} night(s)`, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "), cost: h.cost ? `${h.cost} ${c}` : "", files: h.files || [], a: "duty-open", id: x.id });
+    for (const [k, l] of [["Outbound", x.out], ["Return", x.back]]) if (l && (l.from || l.to || l.flightNo)) add({ date: l.date || x.from, t: l.dep || "", arr: l.arr || "", from: l.from, to: l.to, ic: "✈", what: `${l.from || "?"} → ${l.to || "?"}`, sub: [k, fl(l), l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""} LT`, l.pnr && "PNR " + l.pnr].filter(Boolean).join(" · "), cost: l.cost ? `${l.cost} ${c}` : "", a: "duty-open", id: x.id });
+    for (const l of x.legs || []) add({ date: l.date || x.from, t: l.dep || "", arr: l.arr || "", utc: true, from: l.from, to: l.to, ic: "🛩", what: `${l.from || "?"} → ${l.to || "?"}`, sub: ["Sector flown", l.flightNo, [l.reg, l.acType].filter(Boolean).join(" "), l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""} UTC`].filter(Boolean).join(" · "), a: "duty-open", id: x.id });
+    for (const t of x.taxis || []) add({ date: t.date || x.from, t: t.dep || "", arr: t.arr || "", from: t.from, to: t.to, taxi: true, ic: "🚕", what: `${t.from || "?"} → ${t.to || "?"}`, sub: ["Taxi", t.dep && `${t.dep}${t.arr ? "–" + t.arr : ""} LT`, t.notes].filter(Boolean).join(" · "), cost: t.cost ? `${t.cost} ${c}` : "", files: t.files || [], a: "duty-open", id: x.id });
+    for (const h of x.hotels || []) add({ date: h.checkIn || x.from, t: "23:59", hotel: true, out: h.checkOut || "", ic: "🏨", what: h.name || "Hotel", sub: [h.city, h.checkOut && `until ${fmtDate(h.checkOut)}`, h.checkIn && h.checkOut && `${daysBetween(h.checkIn, h.checkOut)} night(s)`, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "), cost: h.cost ? `${h.cost} ${c}` : "", files: h.files || [], a: "duty-open", id: x.id });
   }
-  for (const f of m.flights) trLegs(f).forEach((l, i) => add({ date: l.date || f.date, t: l.dep || "", ic: LEG_T[legT(l)][0], what: `${l.from || "?"} → ${l.to || "?"}`,
+  for (const f of m.flights) trLegs(f).forEach((l, i) => add({ date: l.date || f.date, t: l.dep || "", arr: l.arr || "", from: l.from, to: l.to, taxi: !isAir(l), ic: LEG_T[legT(l)][0], what: `${l.from || "?"} → ${l.to || "?"}`,
     sub: [isAir(l) ? fl(l) : LEG_T[legT(l)][1] + (l.airline ? " " + l.airline : ""), isAir(l) && l.reg, l.dep && `${l.dep}${l.arr ? "–" + l.arr : ""}`, i === 0 && f.pnr && "PNR " + f.pnr, i === 0 && isFS(f) && `${chCode(client(f.clientId)) || "?"} ${f.reg || ""}`.trim()].filter(Boolean).join(" · "),
     chip: i === 0 ? trRoleChip(f) : "", cost: i === 0 ? costTxt(trFlightCosts(f).reduce((a, k) => costAdd(a, k.amount, k.currency), {})).replace("—", "") : "",
     files: i === 0 ? [...(f.files || []), ...(f.costs || []).flatMap(k => k.files || [])] : [], a: "tr-form", id: f.id }));
-  for (const h of m.stays) add({ date: h.checkIn, t: "23:59", ic: "🏨", what: hotelName(h.hotelId) || "Hotel", sub: [h.checkOut && `until ${fmtDate(h.checkOut)}`, `${nightsOf(h)} night(s)`, h.room && "room " + h.room, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "),
+  for (const h of m.stays) add({ date: h.checkIn, t: "23:59", hotel: true, out: h.checkOut || "", ic: "🏨", what: hotelName(h.hotelId) || "Hotel", sub: [h.checkOut && `until ${fmtDate(h.checkOut)}`, `${nightsOf(h)} night(s)`, h.room && "room " + h.room, h.conf && "conf. " + h.conf].filter(Boolean).join(" · "),
     cost: +h.cost ? `${h.cost} ${h.currency || "EUR"}` : "", files: h.files || [], a: "tr-form", id: h.id });
   return s.sort((a, b) => (a.date + (a.t || "")).localeCompare(b.date + (b.t || "")));
+}
+/* heure locale (date AAAA-MM-JJ + HH:MM) d'un fuseau → instant UTC (ms) */
+function zonedMs(date, hm, tz) {
+  const [y, mo, d] = String(date).split("-").map(Number), [h, mi] = String(hm || "00:00").split(":").map(Number); if (!y || !mo || !d || isNaN(h)) return NaN;
+  const guess = Date.UTC(y, mo - 1, d, h, mi || 0); if (!tz) return guess;
+  const off = t => { try { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - t; } catch { return 0; } };
+  let t = guess - off(guess); t = guess - off(t); return t;
+}
+const apTz = c => STATION_TZ[String(c || "").trim().toUpperCase()] || "";
+/* étape en cours d'une mission : début / fin de chaque étape à l'heure locale du lieu (aéroport de départ, d'arrivée),
+   les secteurs volés de la fiche duty sont en UTC. Sans heure d'arrivée : taxi 2 h, sinon jusqu'à l'étape suivante.
+   L'hôtel couvre le temps entre deux trajets pendant son séjour. Entre deux étapes sans hôtel : l'étape suivante est « Next ». */
+function missionNow(steps, now = Date.now()) {
+  let tz = stationTz() || "";
+  const W = steps.map(s => { if (s.hotel) return null;
+    const tf = s.utc ? "UTC" : apTz(s.from) || apTz(s.to) || tz, tt = s.utc ? "UTC" : apTz(s.to) || tf; tz = tt;
+    const a = zonedMs(s.date, s.t || "00:00", tf); let b = s.arr ? zonedMs(s.date, s.arr, tt) : NaN;
+    while (!isNaN(b) && b <= a) b += 86400000; if (!isNaN(b) && b - a > 3 * 86400000) b = NaN;
+    return { a, b, tz: tt, noT: !s.t }; });
+  steps.forEach((s, i) => { const w = W[i]; if (!w || !isNaN(w.b)) return; const nx = W.slice(i + 1).find(Boolean);
+    w.b = s.taxi ? w.a + 2 * 3600000 : nx && nx.a > w.a ? nx.a : w.a + (w.noT ? 86400000 : 4 * 3600000); });
+  let cur = -1, next = -1;
+  W.forEach((w, i) => { if (w && cur < 0 && w.a <= now && now < w.b) cur = i; });
+  if (cur < 0) steps.forEach((s, i) => { if (cur >= 0 || !s.hotel) return; const pv = W.slice(0, i).reverse().find(Boolean), z = pv ? pv.tz : tz;
+    const a = Math.max(zonedMs(s.date, "00:00", z), pv ? pv.b : -Infinity), b = s.out ? zonedMs(s.out, "23:59", z) : a + 86400000;
+    const nx = W.slice(i + 1).find(w => w && w.a > a); if (a <= now && now < Math.min(b, nx ? nx.a : b)) cur = i; });
+  if (cur < 0) { const first = W.findIndex(Boolean), last = W.map(Boolean).lastIndexOf(true);
+    if (first >= 0 && now >= W[first].a && now < W[last].b) next = W.findIndex(w => w && w.a > now); }
+  return { cur, next, at: W };
 }
 /* frais : station (positioning, hôtels, taxis) et refacturés au client (Flying Spanner) */
 function missionCost(m) {
@@ -230,13 +260,14 @@ function trMissionList() {
 ACTIONS["m-filt"] = el => { UI.mFilt = el.dataset.k; render(true); };
 ACTIONS["mission-open"] = el => {
   const m = missions().find(k => k.key === el.dataset.key); if (!m) { toast("This mission no longer exists."); return; }
-  const steps = missionSteps(m), c = missionCost(m), ed = isOffice() && !readOnly, d0 = m.from;
+  const steps = missionSteps(m), c = missionCost(m), ed = isOffice() && !readOnly, d0 = m.from, mn = missionNow(steps);
+  const inMin = i => { const w = mn.at[i]; if (!w) return ""; const n = Math.round((w.a - Date.now()) / 60000); return n < 60 ? `in ${n} min` : `in ${Math.floor(n / 60)} h ${String(n % 60).padStart(2, "0")}`; };
   modal(`${mHead(`${M_TYPE[m.k]?.[0] || ""} ${esc(M_TYPE[m.k]?.[1] || "Mission")} · ${esc(sName(m.staffId))}`)}<div class="body">
     <div class="row-g wrap">${mChip(m)}<span class="mono"><b>${esc(m.station || "—")}</b></span><span class="num">${fmtDate(m.from)}${m.to !== m.from ? " → " + fmtDate(m.to) : ""}</span>
       <span class="small muted">Station costs: <b>${esc(costTxt(c.st))}</b>${eurEq(c.st) ? ` (${esc(eurEq(c.st))})` : ""}${Object.keys(c.fs).length ? ` · rebilled to the customer (Flying Spanner): <b>${esc(costTxt(c.fs))}</b>` : ""}</span></div>
     ${m.frame ? `<div class="hint">Roster frame without a duty sheet: create it to add the sectors flown, taxis and hotels, and to get the report.</div>` : ""}
-    <div class="tablewrap"><table class="m-steps"><thead><tr><th>Date</th><th></th><th>Step</th><th>Details</th><th class="r">Cost</th><th></th></tr></thead><tbody>${steps.map(s => `<tr class="click" data-a="${s.a}" data-id="${esc(s.id)}">
-      <td class="num small">${fmtDate(s.date)}${s.t && s.t !== "23:59" ? `<div class="mono muted">${esc(s.t)}</div>` : ""}</td><td class="m-ic">${s.ic}</td><td><b class="mono">${esc(s.what)}</b>${s.chip ? `<div>${s.chip}</div>` : ""}</td>
+    <div class="tablewrap"><table class="m-steps"><thead><tr><th>Date</th><th></th><th>Step</th><th>Details</th><th class="r">Cost</th><th></th></tr></thead><tbody>${steps.map((s, i) => `<tr class="click${i === mn.cur ? " m-now" : i === mn.next ? " m-next" : ""}" data-a="${s.a}" data-id="${esc(s.id)}"${i === mn.cur ? ' aria-current="step"' : ""}>
+      <td class="num small">${fmtDate(s.date)}${s.t && s.t !== "23:59" ? `<div class="mono muted">${esc(s.t)}</div>` : ""}</td><td class="m-ic">${s.ic}</td><td>${i === mn.cur ? `<span class="chip sm m-now-chip">● Now</span> ` : i === mn.next ? `<span class="chip sm m-next-chip">Next · ${esc(inMin(i))}</span> ` : ""}<b class="mono">${esc(s.what)}</b>${s.chip ? `<div>${s.chip}</div>` : ""}</td>
       <td class="small">${esc(s.sub)}</td><td class="r num small">${esc(s.cost || "")}</td><td class="small">${s.files.length ? "📎 " + s.files.length : ""}</td></tr>`).join("")}</tbody></table>
       ${steps.length ? "" : `<div class="empty">No step yet: add the flights, or create the duty sheet.</div>`}</div></div>
     <footer><div class="left">${m.x ? `<button type="button" class="btn" data-a="duty-open" data-id="${m.x.id}">✎ Duty sheet</button><button type="button" class="btn" data-a="duty-report" data-id="${m.x.id}">📄 ${esc(m.k === "fm" ? "Flying Spanner report" : "Duty report")}</button>`
