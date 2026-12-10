@@ -295,13 +295,20 @@ function wa_handle($m) {
     /* garde-fou : pas plus de WA_RATE messages en 10 minutes par personne */
     $rk = 'wa_rate:' . $num; $r = json_decode(wak($rk, '[]'), true) ?: []; $r = array_values(array_filter($r, fn($x) => $x > time() - 600)); $r[] = time(); kv_set($rk, json_encode($r));
     if (count($r) > WA_RATE) { if (count($r) === WA_RATE + 1) wa_send_text($num, "I am receiving a lot of messages: taking a few minutes' break."); return; }
-    $text = ''; $files = [];
+    $text = ''; $files = []; $voice = false;
     if ($type === 'text') $text = (string) ($m['text']['body'] ?? '');
     elseif (in_array($type, ['image', 'document', 'video', 'sticker'], true)) {
         $med = $m[$type] ?? []; $text = (string) ($med['caption'] ?? '');
         if ($type === 'image' || $type === 'document') { try { $files[] = wa_media($med, $type); } catch (Throwable $e) { wa_send_text($num, "I could not get your file (" . $e->getMessage() . "). Try again or drop it in the tool."); return; } }
         else { wa_send_text($num, "I cannot read this type of file. Please send a photo or a PDF instead."); return; }
-    } elseif ($type === 'audio') { wa_send_text($num, "I cannot listen to voice messages: please type your request 🙂"); return; }
+    } elseif ($type === 'audio') {   // message vocal : transcrit (OpenAI), puis traité comme un texte
+        if (wak('stt_key') === '') { wa_send_text($num, "I cannot listen to voice messages yet (not set up in Settings): please type your request 🙂"); return; }
+        wa_typing($m['id']);
+        try { $text = wa_transcribe($m['audio'] ?? []); }
+        catch (Throwable $e) { wa_send_text($num, "I could not understand your voice message (" . mb_substr($e->getMessage(), 0, 150) . "). Please try again or type it."); return; }
+        if (trim($text) === '') { wa_send_text($num, "I could not hear anything in your voice message. Please try again or type it."); return; }
+        $voice = true; wa_stat('voice');
+    }
     elseif ($type === 'location') { $l = $m['location'] ?? []; $text = 'Shared location: ' . ($l['name'] ?? '') . ' ' . ($l['address'] ?? '') . ' (' . ($l['latitude'] ?? '') . ', ' . ($l['longitude'] ?? '') . ')'; }
     elseif ($type === 'interactive' || $type === 'button') $text = (string) ($m['button']['text'] ?? $m['interactive']['button_reply']['title'] ?? $m['interactive']['list_reply']['title'] ?? '');
     else return;   // réactions, etc.
@@ -311,14 +318,65 @@ function wa_handle($m) {
     $GLOBALS['LOG_WHO'] = 'user:' . $p['name'] . ' (WhatsApp)'; $GLOBALS['AI_VIA'] = 'whatsapp';
     ai_tables();
     try {
-        $res = ai_say_core($p['who'], $p['role'], ['text' => $text, 'files' => $files], 'whatsapp');
+        $res = ai_say_core($p['who'], $p['role'], ['text' => $voice ? "[Voice message, transcribed automatically — may contain recognition errors] $text" : $text, 'files' => $files], 'whatsapp');
         for ($i = 0; !empty($res['more']) && $i < 6; $i++) { wa_typing($m['id']); $res = ai_say_core($p['who'], $p['role'], ['resume' => true], 'whatsapp'); }
     } catch (Throwable $e) { wa_send_text($num, "Sorry, I could not process your request: " . mb_substr($e->getMessage(), 0, 200)); return; }
     $reply = (string) ($res['reply'] ?? '');
     $acts = (array) ($res['actions'] ?? []);
     $done = array_filter($acts, fn($a) => in_array($a['op'] ?? '', ['create', 'update', 'deleted'], true));
     if ($done) $reply .= "\n\n_" . count($done) . ' change' . (count($done) > 1 ? 's' : '') . " in the tool (can be undone from the Huginn panel)._";
+    if ($voice) $reply = "🎙️ _" . mb_substr(str_replace(["\r", "\n"], ' ', $text), 0, 600) . "_\n\n" . $reply;   // ce que Huginn a compris
     wa_send_text($num, $reply !== '' ? $reply : 'OK');
+    if ($voice && wak('tts_reply', '0') === '1' && (string) ($res['reply'] ?? '') !== '') { try { wa_send_voice($num, (string) $res['reply']); } catch (Throwable $e) { kv_set('wa_error', 'Voice reply: ' . mb_substr($e->getMessage(), 0, 250) . ' (' . gmdate('c') . ')'); } }
+}
+/* ---- voix : OpenAI (transcription + synthèse vocale), clé saisie dans Paramètres → Team WhatsApp ---- */
+const STT_BASE = 'https://api.openai.com/';
+const TTS_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'];
+function stt_base() { return wak('stt_base_url') !== '' ? rtrim(wak('stt_base_url'), '/') . '/' : STT_BASE; }   // faux OpenAI des tests
+function stt_model() { return wak('stt_model', 'gpt-4o-mini-transcribe'); }
+function oai_post($path, $fields, $json = false, $timeout = 90) {
+    $ch = curl_init(stt_base() . 'v1/' . $path);
+    $h = ['Authorization: Bearer ' . wak('stt_key')]; if ($json) $h[] = 'Content-Type: application/json';
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => $h, CURLOPT_POSTFIELDS => $json ? json_encode($fields, JSON_UNESCAPED_UNICODE) : $fields, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10]);
+    $res = curl_exec($ch); $st = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE); $ct = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE); $err = curl_error($ch); curl_close($ch);
+    if ($res === false) throw new RuntimeException("OpenAI unreachable: $err");
+    if ($st >= 400) { $d = json_decode($res, true); $msg = $d['error']['message'] ?? "HTTP $st"; if ($st === 401) $msg = 'OpenAI key refused (check it in Settings → Team WhatsApp)'; elseif ($st === 429) $msg = 'OpenAI quota or rate limit reached (' . $msg . ')'; throw new RuntimeException($msg); }
+    return [$res, $ct];
+}
+function wa_transcribe($med) {
+    $info = wa_http('GET', $med['id'] ?? '');
+    if ((int) ($info['file_size'] ?? 0) > 16 * 1048576) throw new RuntimeException('voice message larger than 16 MB');
+    [$bytes] = wa_http('GET', $info['url'] ?? '', null, true, 60);
+    $mime = preg_replace('/;.*$/', '', (string) ($info['mime_type'] ?? $med['mime_type'] ?? 'audio/ogg'));
+    $ext = ['audio/ogg' => 'ogg', 'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a', 'audio/aac' => 'm4a', 'audio/amr' => 'amr', 'audio/webm' => 'webm', 'audio/wav' => 'wav'][$mime] ?? 'ogg';
+    $file = class_exists('CURLStringFile') ? new CURLStringFile($bytes, "voice.$ext", $mime) : null;
+    $tmp = null; if (!$file) { $tmp = tempnam(sys_get_temp_dir(), 'stt'); file_put_contents($tmp, $bytes); $file = new CURLFile($tmp, $mime, "voice.$ext"); }
+    try {
+        [$res] = oai_post('audio/transcriptions', ['model' => stt_model(), 'file' => $file, 'response_format' => 'json',
+            'prompt' => 'Aviation line maintenance station (Part 145, Tel Aviv). Aircraft registrations like 9H-CAZ, 4X-EKA, flight numbers, ATA chapters, AMOS, CRS, shift, roster.']);
+    } finally { if ($tmp) @unlink($tmp); }
+    $d = json_decode($res, true);
+    return trim((string) ($d['text'] ?? ''));
+}
+/* texte pour la voix : sans mise en forme, liens ni listes, raccourci */
+function tts_plain($t) {
+    $t = preg_replace('/\[([^\]]+)\]\([^)]+\)/', '$1', (string) $t);
+    $t = preg_replace('#https?://\S+#', '', $t);
+    $t = preg_replace('/^\s*(#{1,6}|[-*•]|\d+\.)\s+/m', '', $t);
+    $t = str_replace(['**', '__', '`', '|'], ['', '', '', ', '], $t); $t = preg_replace('/(?<!\w)[*_~]|[*_~](?!\w)/u', '', $t);
+    $t = trim(preg_replace('/\n{2,}/', "\n", $t));
+    if (mb_strlen($t) > 1200) { $t = mb_substr($t, 0, 1200); $t = mb_substr($t, 0, max(200, (int) mb_strrpos($t, '.') + 1)) . ' The rest is in the written message.'; }
+    return $t;
+}
+function wa_send_voice($to, $text) {
+    $t = tts_plain($text); if ($t === '') return;
+    $voice = in_array(wak('tts_voice', 'onyx'), TTS_VOICES, true) ? wak('tts_voice', 'onyx') : 'onyx';
+    [$bytes] = oai_post('audio/speech', ['model' => wak('tts_model', 'gpt-4o-mini-tts'), 'voice' => $voice, 'input' => $t, 'response_format' => 'opus',
+        'instructions' => 'Speak naturally and clearly, like a calm, friendly colleague. Use the language of the text.'], true, 120);
+    $mid = wa_upload_media($bytes, 'audio/ogg', 'huginn.ogg');
+    try { wa_http('POST', wak('wa_phone_id') . '/messages', ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $to, 'type' => 'audio', 'audio' => ['id' => $mid, 'voice' => true]]); }
+    catch (RuntimeException $e) { wa_http('POST', wak('wa_phone_id') . '/messages', ['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $to, 'type' => 'audio', 'audio' => ['id' => $mid]]); }
+    wa_stat('out');
 }
 function wa_media($med, $type) {
     $info = wa_http('GET', $med['id']);
@@ -349,7 +407,8 @@ function wa_status() {
         'verify' => wak('wa_verify') ?: null, 'webhook' => wa_webhook_url(), 'contacts' => wa_contacts(),
         'unknownReply' => wak('wa_unknown_reply', '1') === '1', 'unknownTxt' => wak('wa_unknown_txt', WA_UNKNOWN_TXT), 'unknown' => array_reverse(json_decode(wak('wa_unknown', '[]'), true) ?: []),
         'error' => wak('wa_error') ?: null, 'lastIn' => (int) wak('wa_last_in', '0') ?: null, 'queue' => count(json_decode(wak('wa_queue', '[]'), true) ?: []),
-        'stats' => ['in' => (int) ($s['in'] ?? 0), 'out' => (int) ($s['out'] ?? 0)], 'registered' => wak('wa_pin') !== '', 'sub' => wak('wa_sub') ?: null, 'lastHook' => (int) wak('wa_last_hook', '0') ?: null, 'tpl' => wa_tpl(), 'tplBody' => WA_TPL_BODY];
+        'stats' => ['in' => (int) ($s['in'] ?? 0), 'out' => (int) ($s['out'] ?? 0)], 'registered' => wak('wa_pin') !== '', 'sub' => wak('wa_sub') ?: null, 'lastHook' => (int) wak('wa_last_hook', '0') ?: null, 'tpl' => wa_tpl(), 'tplBody' => WA_TPL_BODY,
+        'voice' => ['keyHint' => wak('stt_key') !== '' ? '…' . substr(wak('stt_key'), -4) : null, 'model' => stt_model(), 'reply' => wak('tts_reply', '0') === '1', 'voiceName' => wak('tts_voice', 'onyx'), 'voices' => TTS_VOICES, 'count' => (int) ($s['voice'] ?? 0)]];
 }
 /* abonne l'app au compte WhatsApp Business : sans cela, Meta n'envoie aucun message entrant (idempotent) */
 function wa_subscribe() {
@@ -386,6 +445,10 @@ function whatsapp_routes($route, $parts, $method, $who, $role) {
         if (!empty($b['pin'])) { if (!preg_match('/^\d{6}$/', (string) $b['pin'])) fail(400, 'Le code PIN doit compter 6 chiffres.'); kv_set('wa_pin', (string) $b['pin']); }   // PIN déjà choisi dans le tableau de bord Meta
         if (array_key_exists('unknownReply', $b)) kv_set('wa_unknown_reply', $b['unknownReply'] ? '1' : '0');
         if (isset($b['unknownTxt'])) kv_set('wa_unknown_txt', mb_substr(trim((string) $b['unknownTxt']), 0, 1000));
+        if (($v = trim((string) ($b['voiceKey'] ?? ''))) !== '') kv_set('stt_key', mb_substr($v, 0, 400));
+        if (!empty($b['voiceKeyRemove'])) kv_set('stt_key', '');
+        if (array_key_exists('voiceReply', $b)) kv_set('tts_reply', $b['voiceReply'] ? '1' : '0');
+        if (isset($b['voiceName']) && in_array($b['voiceName'], TTS_VOICES, true)) kv_set('tts_voice', $b['voiceName']);
         if (!empty($b['disconnect'])) { foreach (['wa_token', 'wa_secret', 'wa_phone_id', 'wa_waba', 'wa_number', 'wa_pin', 'wa_error'] as $k) kv_set($k, ''); log_event('settings', 'company', 'update', 'WhatsApp', 'Liaison WhatsApp retirée'); }
         else log_event('settings', 'company', 'update', 'WhatsApp', 'Réglages WhatsApp modifiés');
         out(['ok' => true, 'status' => wa_status()]);
