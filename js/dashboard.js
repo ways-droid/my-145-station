@@ -111,12 +111,12 @@ async function dashMount() {
 }
 async function dashSave(layout) {   /* surcharge : enregistre x, y, w, h */
   const data = Object.assign({}, myPrefs(), { dash: layout.map(x => ({ id: x.id, x: x.x, y: x.y, w: x.w, h: x.h, size: x.size })), wNew: W_NEW }); delete data.id;
-  const el = document.getElementById("wgrid"); if (el && el._gs) el._key = layout.map(i => i.id).join(",");   /* pas de reconstruction après un simple déplacement */
+  const el = document.getElementById("wgrid"); if (el && el._gs && el._key != null) el._key = layout.map(i => i.id).join(",");   /* pas de reconstruction après un simple déplacement ; _key = null (retrait, reset) force la reconstruction */
   if (db) await save("userPrefs", prefsId(), data); else { try { localStorage.setItem("st-prefs", JSON.stringify(data)); } catch { } render(true); }
 }
 ACTIONS["dash-edit"] = () => { UI.dashEdit = !UI.dashEdit; render(true); };
 ACTIONS["dash-reset"] = () => confirmBox("Rétablir le tableau de bord par défaut ?", () => { const el = document.getElementById("wgrid"); if (el) el._key = null; return dashSave(W_DEFAULT.filter(wOk).map(id => ({ id }))); }, "Rétablir");
-ACTIONS["dash-del"] = el => { const g = document.getElementById("wgrid"); if (g) g._key = null; dashSave(dashItems().filter(x => x.id !== el.dataset.id)); };
+ACTIONS["dash-del"] = el => { const g = document.getElementById("wgrid"); if (g) { g._key = null; const it = g.querySelector(`.grid-stack-item[gs-id="${el.dataset.id}"]`); if (it && g._gs) g._gs.removeWidget(it); } dashSave(dashItems().filter(x => x.id !== el.dataset.id)); };
 ACTIONS["dash-add"] = () => {
   const have = new Set(dashLayout().map(x => x.id));
   const mods = { "": "Général", flotte: "Véhicules", etalonnage: "Outillage", admin: "Administration" };
