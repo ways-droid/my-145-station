@@ -730,7 +730,23 @@ curl -s -H "$A" -X PATCH -d '{"active":false}' $U/docs/staff/swa >/dev/null; : >
 wa "$(wamsg 972507778899 wamid.S2 'Encore moi')" >/dev/null; sleep 1
 ok "Staff parti : traité comme inconnu" "$(cat $T/meta.log)" 'reserved for the station'
 VO='{"object":"whatsapp_business_account","entry":[{"id":"456","changes":[{"field":"messages","value":{"messaging_product":"whatsapp","metadata":{"phone_number_id":"123"},"messages":[{"from":"32475123456","id":"wamid.B2","timestamp":"1","type":"audio","audio":{"id":"media-2"}}]}}]}]}'
-wa "$VO" >/dev/null; sleep 1; ok "message vocal : explication" "$(tail -1 $T/meta.log)" 'voice messages'
+wa "$VO" >/dev/null; sleep 1; ok "message vocal sans clé : explication" "$(tail -1 $T/meta.log)" 'voice messages yet'
+(OAI_MOCK_LOG=$T/oai.log php -S 127.0.0.1:8781 "$D/openai-mock.php" >/dev/null 2>&1 &); sleep 0.5
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["stt_base_url","http://127.0.0.1:8781"]);' $T/t.db
+R=$(curl -s -H "$A" -X POST -d '{"voiceKey":"sk-test","voiceReply":true,"voiceName":"nova"}' $U/whatsapp/config); ok "clé OpenAI enregistrée" "$R" '"keyHint":"…test"'; no "clé OpenAI jamais renvoyée" "$R" 'sk-test'; ok "réponse vocale activée" "$R" '"reply":true,"voiceName":"nova"'
+no "clé vocale réservée aux admins" "$(curl -s -H "$B" -X POST -d '{"voiceKey":"sk-x"}' $U/whatsapp/config)" '"ok":true'
+: > $T/meta.log
+wa "${VO/wamid.B2/wamid.B3}" >/dev/null; sleep 2
+ok "vocal transcrit par OpenAI (ogg)" "$(cat $T/oai.log)" '"stt":"gpt-4o-mini-transcribe","name":"voice.ogg","type":"audio.\{1,2\}ogg"'
+ok "transcription montrée dans la réponse" "$(cat $T/meta.log)" '🎙️ _Combien de véhicules'
+ok "même fil que dans l'outil (transcription)" "$(curl -s -H "$B" $U/assistant/thread)" 'Voice message, transcribed'
+ok "réponse vocale synthétisée (voix choisie, opus)" "$(cat $T/oai.log)" '"voice":"nova".*"response_format":"opus"'
+ok "réponse vocale envoyée en note vocale" "$(cat $T/meta.log)" '"type":"audio","audio":{"id":"up-[0-9]*","voice":true}'
+curl -s -H "$A" -X POST -d '{"voiceKey":"sk-bad"}' $U/whatsapp/config >/dev/null; : > $T/meta.log
+wa "${VO/wamid.B2/wamid.B4}" >/dev/null; sleep 2
+ok "clé refusée : explication à la personne" "$(cat $T/meta.log)" 'could not understand your voice message (OpenAI key refused'
+ok "clé retirée" "$(curl -s -H "$A" -X POST -d '{"voiceKeyRemove":true}' $U/whatsapp/config)" '"keyHint":null'
+pkill -f "127.0.0.1:8781" || true
 : > $T/meta.log
 R=$(curl -s -H "$B" -X POST -d '{"text":"Envoie-moi la photo"}' $U/assistant/say); ok "Huginn envoie un fichier sur WhatsApp" "$R" 'Envoi : .*\\"ok\\":true'
 ok "fichier téléversé chez Meta" "$(cat $T/meta.log)" 'upload":"image'; ok "fichier envoyé à Bea seulement" "$(cat $T/meta.log)" '"to":"32475123456","type":"image"'

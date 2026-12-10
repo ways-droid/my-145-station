@@ -55,6 +55,13 @@ async function loadWa() {
       return `<div class="small">Template "<span class="mono">${esc(t.name || "team_message")}</span>" (${esc(t.lang || "en")}): ${chip}</div><pre class="small" style="white-space:pre-wrap;margin:0;padding:8px 10px;background:var(--bg);border-radius:8px">${esc(s.tplBody || "")}</pre>
       <div class="row-g">${st === "APPROVED" ? "" : `<button class="btn sm primary" data-a="wa-tpl" data-create="1">Create the template at Meta</button>`}<button class="btn sm" data-a="wa-tpl">Check status</button></div>${t.error && st !== "REJECTED" ? `<div class="small txt-bad">${esc(t.error)}</div>` : ""}`; })()}
 
+    <h4 class="np" style="margin-top:6px">Voice messages</h4>
+    ${(() => { const v = s.voice || {}; return `<div class="small">Team members can send Huginn a WhatsApp <b>voice message</b> in any language: it is turned into text (OpenAI speech-to-text, model <span class="mono">${esc(v.model || "")}</span>), Huginn shows what it understood and answers. Optionally Huginn also answers with a voice message.</div>
+      <dl class="kv"><dt>OpenAI key</dt><dd>${v.keyHint ? `<span class="chip good">set</span> <span class="mono small">${esc(v.keyHint)}</span>` : `<span class="chip warn">not set</span> <span class="muted small">voice messages get a "please type" reply</span>`}${v.count ? ` · <span class="small">${v.count} voice message${v.count === 1 ? "" : "s"} this month</span>` : ""}</dd></dl>
+      <label class="chk line"><input type="checkbox" id="wa-vr" ${v.reply ? "checked" : ""} ${v.keyHint ? "" : "disabled"}> Also answer voice messages with a voice message (written answer always sent)</label>
+      <div class="row-g"><span class="small">Huginn's voice</span><select class="fsel" id="wa-vn">${(v.voices || []).map(x => `<option ${x === v.voiceName ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+        <button class="btn sm" data-a="wa-v-save">Save</button><button class="btn sm ${v.keyHint ? "" : "primary"}" data-a="wa-v-key">${v.keyHint ? "Change the key" : "Enter the OpenAI key"}</button>${v.keyHint ? `<button class="linkbtn small" data-a="wa-v-rm">Remove the key</button>` : ""}</div>`; })()}
+
     <h4 class="np" style="margin-top:6px">Unknown numbers</h4>
     <label class="chk line"><input type="checkbox" id="wa-ur" ${s.unknownReply ? "checked" : ""}> Reply to them automatically (once a week per number)</label>
     <textarea id="wa-ut" rows="2" class="wide">${esc(s.unknownTxt || "")}</textarea>
@@ -113,3 +120,20 @@ ACTIONS["wa-send-test"] = () => {
     try { await API.call("POST", "whatsapp/send-test", { to: val("wt-to") }); closeModal(); toast("Test message sent"); } catch (x) { m.querySelector("#wt-err").textContent = tr(x.message); } };
 };
 ACTIONS["wa-off"] = () => confirmBox("Disconnect WhatsApp? Huginn will no longer receive messages. Nothing is deleted at Meta.", async () => { await API.call("POST", "whatsapp/config", { disconnect: true }); loadWa(); }, "Disconnect");
+
+ACTIONS["wa-v-save"] = async () => {
+  try { await API.call("POST", "whatsapp/config", { voiceReply: document.getElementById("wa-vr").checked, voiceName: document.getElementById("wa-vn").value }); toast("Saved"); loadWa(); }
+  catch (e) { toast(tr(e.message)); }
+};
+ACTIONS["wa-v-rm"] = () => confirmBox("Remove the OpenAI key? Voice messages will no longer be understood.", async () => { await API.call("POST", "whatsapp/config", { voiceKeyRemove: true }); loadWa(); }, "Remove");
+ACTIONS["wa-v-key"] = () => {
+  const m = modal(`${mHead("OpenAI key (voice messages)")}<form autocomplete="off"><div class="body stack-s">
+    <div class="small">On <b>platform.openai.com</b> → API keys → <b>Create new secret key</b> (a project key restricted to "Audio" is enough), and add some credit under Billing. A one-minute voice message costs well under 1 cent.</div>
+    ${field("wv-key", "Secret key (sk-…)", "", { type: "password", required: true, autofocus: true })}
+    <div class="hint">Kept on the server only, never shown again.</div><div class="err" id="wv-err"></div></div>
+    <footer><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></footer></form>`, "sm");
+  m.querySelector("#wv-key").setAttribute("autocomplete", "new-password");
+  m.querySelector("form").onsubmit = async e => { e.preventDefault();
+    try { await API.call("POST", "whatsapp/config", { voiceKey: m.querySelector("#wv-key").value.trim() }); closeModal(); toast("OpenAI key saved"); loadWa(); }
+    catch (x) { m.querySelector("#wv-err").textContent = tr(x.message); } };
+};
