@@ -97,6 +97,7 @@ try {
             $r = get_doc($coll, $id);
             $old = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null;
             $data = perm_write($role, $coll, 'put', $old, $data, null, $id);
+            shift_plan_freeze($coll, $id, $old, $data, $user);
             $rev = write_doc($coll, $id, $data, $user);
             $pdo->commit();
             out(['ok' => true, 'rev' => $rev]);
@@ -107,6 +108,7 @@ try {
             $r = get_doc($coll, $id);
             $old = ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null;
             $data = perm_write($role, $coll, 'patch', $old, deep_merge($old ?: [], $patch), $patch, $id);
+            shift_plan_freeze($coll, $id, $old, $data, $user);
             $rev = write_doc($coll, $id, $data, $user);
             $pdo->commit();
             out(['ok' => true, 'rev' => $rev]);

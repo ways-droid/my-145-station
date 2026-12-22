@@ -615,8 +615,9 @@ ok "Huginn : vol atterri, retard mesuré sur le leg Travel" "$R" 'LH2001.*landed
 ok "Huginn : vol en vol avec ETA" "$R" 'LH1234.*airborne.*eta_utc.*2026-12-08 10:05Z'
 ok "Huginn : vol pas vu" "$R" 'LH9.*not_departed_or_not_seen'
 ok "Huginn : horaire officiel et heure estimée (AeroDataBox)" "$R" 'schedule.*Delayed.*scheduled_local.*2026-12-08 07:00.*estimated_local.*2026-12-08 07:47.*gate.*A41.*departure_delay.*+0h47'
-R=$(curl -s -H "$HT" -X POST -d '{"items":[{"flight":"LH 2001","date":"2026-12-08"}]}' $U/fr24/schedules)
-ok "écrans : horaire officiel en UTC (AeroDataBox)" "$R" '"LH2001.2026-12-08":.*"scheduled_utc":"2026-12-08T06:00:00Z".*"estimated_utc":"2026-12-08T06:47:00Z"'
+TD=$(date -u +%F)
+R=$(curl -s -H "$HT" -X POST -d "{\"items\":[{\"flight\":\"LH 2001\",\"date\":\"$TD\"}]}" $U/fr24/schedules)
+ok "écrans : horaire officiel en UTC (AeroDataBox)" "$R" "\"LH2001.$TD\":.*\"scheduled_utc\":\"${TD}T06:00:00Z\".*\"estimated_utc\":\"${TD}T06:47:00Z\""
 # Flight Check (dashboard widget): one registration, FR24 + ADS-B Exchange + AeroDataBox merged, each value with its source
 pgrep -f "127.0.0.1:8777" >/dev/null || { (php -S 127.0.0.1:8777 "$D/adsbx-mock.php" >/dev/null 2>&1 &); sleep 0.5; }
 R=$(curl -s -H "$HT" -X POST -d '{"reg":"9h-caz","station":"TLV"}' $U/fr24/check)
@@ -845,7 +846,17 @@ curl -s -H "$A" -X PUT -d '{"date":"2026-12-22","shift":"night","extra":["s1"]}'
 ok "3x8 : soirée + nuit → C" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"22":{"c":"C","start":"16:00","end":"08:00","note":"Evening + Night","fromShift":"2026-12-22-evening+night"'
 curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-22-evening >/dev/null; curl -s -H "$A" -X PATCH -d '{"extra":[]}' $U/docs/handovers/2026-12-22-night >/dev/null
 no "3x8 : retiré, case vide" "$(curl -s -H "$A" $U/docs/roster/s1_2026-12)" '"22":'
-curl -s -H "$A" -X PATCH -d '{"shiftPlan":{"preset":"2x12"}}' $U/docs/settings/company >/dev/null
+# changer le découpage avec des shifts remis : le serveur fige leur horaire (3 × 8 ici), le verrou reste entier
+echo "> découpage changé : shifts remis"
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_docs (coll,id,data,rev,updated_at,updated_by,deleted) VALUES (?,?,?,?,?,?,0)")->execute(["handovers","2026-12-23-evening",json_encode(["date"=>"2026-12-23","shift"=>"evening","out"=>["by"=>"Marc","at"=>"2026-12-23T22:30:00Z"]]),999999,0,"t"]);' $T/t.db
+curl -s -H "$A" -X PUT -d '{"date":"2026-12-23","shift":"day","out":{"by":"Marc","at":"2026-12-23T14:30:00Z"}}' $U/docs/handovers/2026-12-23-day >/dev/null
+ok "remise : horaire figé par le serveur" "$(curl -s -H "$A" $U/docs/handovers/2026-12-23-day)" '"shDef":{"k":"day","name":"Day","code":"D","start":"08:00","end":"16:30","a":480,"b":990}'
+ok "horaire d'un shift remis : verrouillé, même pour un administrateur" "$(curl -s -H "$A" -X PATCH -d '{"shDef":{"a":0,"b":60}}' $U/docs/handovers/2026-12-23-evening)" 'verrouillé'
+ok "découpage changé malgré des shifts remis" "$(curl -s -H "$A" -X PATCH -d '{"shiftPlan":{"preset":"2x12"}}' $U/docs/settings/company)" '"ok":true'
+ok "shift remis avant : garde son horaire 3x8" "$(curl -s -H "$A" $U/docs/handovers/2026-12-23-evening)" '"shDef":{"k":"evening","name":"Evening","code":"E","start":"16:00","end":"00:30","a":960,"b":1470}'
+curl -s -H "$A" -X PUT -d '{"ho":"2026-12-24-day","kind":"visit","reg":"9H-MOV"}' $U/docs/shiftItems/vmov >/dev/null
+ok "ligne déplacée vers un shift remis : refusée" "$(curl -s -H "$A" -X PATCH -d '{"ho":"2026-12-23-day"}' $U/docs/shiftItems/vmov)" 'verrouillé'
+curl -s -H "$A" -X DELETE $U/docs/shiftItems/vmov >/dev/null
 echo "> liens"
 ok "lien entre fiches" "$(curl -s -H "$B" -X PUT -d '{"a":{"coll":"vehicles","id":"v1"},"b":{"coll":"clients","id":"c-001"}}' $U/docs/links/lk-1)" '"ok":true'
 echo "> organismes (multi-clients) : isolation"
