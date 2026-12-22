@@ -127,6 +127,10 @@ function shift_lock_write($role, $coll, $op, $old, $new, $patch) {
         if ($locked && array_diff($changed, HO_LOCKED_OK, ['out'])) deny('Ce shift a été remis : il est verrouillé. Le Station Lead peut le réactiver.');
         return;
     }
+    /* une ligne ne se déplace pas non plus vers un shift remis */
+    if (!$locked && $coll === 'shiftItems' && $op !== 'delete' && is_array($old) && ($to = (string) (($new ?? [])['ho'] ?? '')) !== '' && $to !== $hoId) {
+        $t = coll_docs('handovers')[$to] ?? null; $locked = is_array($t) && !empty($t['out']['at']) && empty($t['reopen']['at']);
+    }
     if (!$locked) return;
     if ($coll === 'shiftItems' && $op === 'patch' && is_array($patch) && !array_diff(array_keys($patch), ['fr24'])) return;
     deny('Ce shift a été remis : il est verrouillé. Le Station Lead peut le réactiver.');
@@ -145,6 +149,8 @@ function staff_ratings($trs, $appr = []) {
 function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
     if ($coll === 'staff' && is_array($new) && isset($new['typeRatings']) && is_array($new['typeRatings'])) $new['ratings'] = staff_ratings($new['typeRatings'], is_array($new['approvals'] ?? null) ? $new['approvals'] : []);
     if (($coll === 'handovers' || $coll === 'shiftItems') && ($GLOBALS['ME_UID'] ?? '') !== '*') shift_lock_write($role, $coll, $op, $old, $new, $patch);
+    /* remise du shift, d'où qu'elle vienne (écran, Huginn, WhatsApp) : l'horaire du moment est figé sur la fiche */
+    if ($coll === 'handovers' && $op !== 'delete' && $id !== null && ($GLOBALS['ME_UID'] ?? '') !== '*' && !empty(($new ?? [])['out']['at']) && empty(($old ?? [])['out']['at']) && !isset($new['shDef']['a'])) $new['shDef'] = shift_def_doc($id);
     if ($coll === 'settings' && is_array($old) && !in_array($role, ['admin', 'bureau'], true) && (string) ((me_staff() ?? [])['function'] ?? '') === 'lead' && $op !== 'delete') {
         $o = $old; $n = $new ?? []; unset($o['reopenForemen'], $n['reopenForemen'], $o['jobTypes'], $n['jobTypes']);   // le Station Lead règle lui-même la délégation et les Standard jobs
         if (json_encode($o) === json_encode($n)) return $new;
@@ -252,9 +258,22 @@ function plan_defs($list) {
 }
 function shift_plan() {
     static $memo = null; if ($memo !== null) return $memo;
-    $p = (array) (((array) (coll_docs('settings')['company'] ?? []))['shiftPlan'] ?? []); $pre = (string) ($p['preset'] ?? '2x12');
-    $memo = ($pre === 'custom' ? plan_defs($p['shifts'] ?? []) : null) ?: plan_defs(SHIFT_PRESETS[$pre] ?? SHIFT_PRESETS['2x12']);
-    return $memo;
+    return $memo = plan_of((array) (coll_docs('settings')['company'] ?? []));
+}
+/* découpage décrit par des paramètres (settings/company) */
+function plan_of(array $company) {
+    $p = (array) ($company['shiftPlan'] ?? []); $pre = (string) ($p['preset'] ?? '2x12');
+    return ($pre === 'custom' ? plan_defs($p['shifts'] ?? []) : null) ?: plan_defs(SHIFT_PRESETS[$pre] ?? SHIFT_PRESETS['2x12']);
+}
+/* horaire d'un shift tel qu'il est gardé sur sa fiche (shDef) */
+function shift_def_doc($hoId) { $x = shift_def($hoId); return ['k' => $x['k'], 'name' => $x['name'], 'code' => $x['code'], 'start' => min_hm($x['a']), 'end' => min_hm($x['b']), 'a' => $x['a'], 'b' => $x['b']]; }
+/* le découpage va changer : les shifts déjà remis gardent leur horaire. Le serveur le fige lui-même sur les fiches qui ne
+   l'ont pas encore ; le verrou d'un shift remis reste donc entier pour tout le monde. À appeler juste avant d'enregistrer
+   les paramètres, dans la même transaction. */
+function shift_plan_freeze($coll, $id, $old, $new, $user) {
+    if ($coll !== 'settings' || $id !== 'company' || plan_of((array) $old) == plan_of((array) $new)) return;
+    foreach (coll_docs('handovers') as $ho => $h)
+        if (!empty($h['out']['at']) && !isset($h['shDef']['a']) && preg_match(SHIFT_ID_RE, (string) $ho)) write_doc('handovers', (string) $ho, ['shDef' => shift_def_doc((string) $ho)] + $h, $user);
 }
 function shift_def($hoId) {
     $k = (string) substr((string) $hoId, 11);

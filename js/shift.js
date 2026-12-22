@@ -1169,12 +1169,13 @@ ACTIONS["shplan-apply"] = () => {
 };
 async function applyShiftPlan(next) {
   const old = shiftPlan(), oldBy = Object.fromEntries(old.map(x => [x.k, x]));
-  /* 1. shifts remis : leur horaire actuel est figé sur la fiche */
-  const stamp = S.handovers.filter(h => h.out && h.out.at && !(h.shDef && h.shDef.a != null));
-  for (let i = 0; i < stamp.length; i += 10) await Promise.all(stamp.slice(i, i + 10).map(h => patch("handovers", h.id, { shDef: shDefOf(h.id) })));
-  for (const h of stamp) if (!h.shDef) h.shDef = shDefOf(h.id);
+  /* 1. shifts remis : leur horaire actuel est figé sur la fiche. Un shift remis est verrouillé, même pour un administrateur :
+     c'est le serveur qui l'écrit, en enregistrant le découpage (shift_plan_freeze, api/perm.php) ; ici, la copie de cet écran */
+  const stamp = S.handovers.filter(h => h.out && h.out.at && !(h.shDef && h.shDef.a != null)).map(h => [h, shDefOf(h.id)]);
   /* 2. nouveau découpage */
-  await saveSettings({ shiftPlan: next }); S.settings = Object.assign({}, S.settings || {}, { shiftPlan: next });
+  await saveSettings({ shiftPlan: next });
+  for (const [h, x] of stamp) { h.shDef = x; const c = hoDoc(h.id); if (c && !c.shDef) c.shDef = x; }
+  S.settings = Object.assign({}, S.settings || {}, { shiftPlan: next });
   return await replanShifts(oldBy);
 }
 /* fenêtre d'un shift avec l'ancien découpage (pour un shift qui n'existe plus) */
@@ -1186,6 +1187,8 @@ function bestShift([a, b]) {
   for (let i = 0; i < 6; i++) { const [x, y] = shiftWindow(id); if (x >= b) break; const o = Math.min(b, y) - Math.max(a, x); if (o > ov) { ov = o; best = id; } const [d, sh] = nextShift(id.slice(0, 10), id.slice(11)); id = hoId(d, sh); }
   return best;
 }
+/* rien ne se déplace vers un shift remis (verrouillé) : le premier shift suivant encore ouvert */
+function openShift(id) { for (let i = 0; i < 60 && hoFrozen(id); i++) { const [d, sh] = nextShift(id.slice(0, 10), id.slice(11)); id = hoId(d, sh); } return id; }
 async function replanShifts(oldBy) {
   const keys = shiftKeys(), valid = ho => keys.includes(ho.slice(11)); let n = 0;
   const target = ho => valid(ho) ? ho : bestShift(oldWindow(ho, oldBy));
@@ -1203,7 +1206,7 @@ async function replanShifts(oldBy) {
     if (!timed && !live.some(r => !valid(r.ho))) continue;              // sans heure et déjà dans le découpage : rien à faire
     want = want.filter(ho => !hoFrozen(ho));
     const taken = new Set(rows.filter(r => hoFrozen(r.ho)).map(r => r.ho));
-    const keep = [];
+    const keep = [], gone = new Set();
     for (const r of live) if (valid(r.ho) && (want.includes(r.ho) || !timed) && !taken.has(r.ho)) { keep.push(r); taken.add(r.ho); }
     /* les autres lignes : celles avec du travail d'abord, vers le shift voulu libre qui recouvre le plus leur ancien shift */
     const rest = live.filter(r => !keep.includes(r)).sort((p, q) => (hasWork(q) ? 1 : 0) - (hasWork(p) ? 1 : 0));
@@ -1211,23 +1214,23 @@ async function replanShifts(oldBy) {
       const w = oldWindow(r.ho, oldBy), free = want.filter(h => !taken.has(h));
       const ov = h => { const [x, y] = shiftWindow(h); return Math.min(w[1], y) - Math.max(w[0], x); };
       let t = free.sort((p, q) => ov(q) - ov(p))[0];
-      if (!t && (hasWork(r) || !timed)) t = valid(r.ho) ? r.ho : bestShift(w);
-      if (!t) { await remove("shiftItems", r.id); n++; continue; }
-      if (!hasWork(r) && timed && taken.has(t)) { await remove("shiftItems", r.id); n++; continue; }
+      if (!t && (hasWork(r) || !timed)) t = valid(r.ho) ? r.ho : openShift(bestShift(w));
+      if (!t) { await remove("shiftItems", r.id); gone.add(r.id); n++; continue; }
+      if (!hasWork(r) && timed && taken.has(t)) { await remove("shiftItems", r.id); gone.add(r.id); n++; continue; }
       if (t !== r.ho) { await patch("shiftItems", r.id, { ho: t, visitId: g }); r.ho = t; n++; }
       taken.add(t); keep.push(r);
     }
     for (const ho of want) if (!taken.has(ho)) {
       await save("shiftItems", `${g}_${ho}`, Object.assign({ kind: "visit", ho, visitId: g, crs: [], mech: [], order: src.order || Date.now() }, shared)); taken.add(ho); n++; }
-    if (taken.size > 1 && !src.visitId) { await patch("shiftItems", src.id, { visitId: g }); }
+    if (taken.size > 1 && !src.visitId && !gone.has(src.id) && !hoFrozen(src.ho)) { await patch("shiftItems", src.id, { visitId: g }); }
   }
   /* tâches reprises, matériel… d'un shift qui n'existe plus */
-  for (const x of S.shiftItems.filter(x => x.kind !== "visit" && x.ho && !valid(x.ho) && !hoFrozen(x.ho))) { await patch("shiftItems", x.id, { ho: target(x.ho) }); n++; }
+  for (const x of S.shiftItems.filter(x => x.kind !== "visit" && x.ho && !valid(x.ho) && !hoFrozen(x.ho))) { await patch("shiftItems", x.id, { ho: openShift(target(x.ho)) }); n++; }
   /* fiche (foreman, équipe ajoutée) d'un shift qui n'existe plus : fusionnée dans le shift qui le recouvre le plus */
   for (const h of S.handovers.filter(h => !valid(h.id) && !hoFrozen(h.id))) {
-    const t = target(h.id), T = hoDoc(t) || {}, extra = Array.from(new Set([...(T.extra || []), ...(h.extra || [])]));
+    const t = openShift(target(h.id)), T = hoDoc(t) || {}, extra = Array.from(new Set([...(T.extra || []), ...(h.extra || [])]));
     const data = { extra }; if (!T.foreman && h.foreman) data.foreman = h.foreman; if (h.crewNotes || T.crewNotes) data.crewNotes = Object.assign({}, h.crewNotes || {}, T.crewNotes || {});
-    if (!hoFrozen(t)) await hoPatch(t, data);
+    await hoPatch(t, data);
     await remove("handovers", h.id); n++;
   }
   return n;
