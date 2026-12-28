@@ -32,7 +32,7 @@ const stnMine = () => isAdmin() && S.loaded.stations ? stnAll().filter(x => x.ac
 /* ---- personnel : stations cochées ; rien de coché = station principale ---- */
 const stnOf = p => p && Array.isArray(p.stations) && p.stations.length ? p.stations : [stnMainCode()];
 const inStation = (p, c = stnCode()) => stnOf(p).includes(c);
-const stnChips = p => stnOf(p).map(c => `<span class="chip sm ${c === stnCode() ? "info" : ""}" title="${esc(stnName(c))}">${esc(c)}</span>`).join(" ");
+const stnChips = p => p.function === "hq" ? `<span class="chip sm info" title="Headquarters opens every station">All</span>` : stnOf(p).map(c => `<span class="chip sm ${c === stnCode() ? "info" : ""}" title="${esc(stnName(c))}">${esc(c)}</span>`).join(" ");
 
 /* ---- connexion : quelle station ouvrir ? me = réponse de auth/me ; fresh = la personne vient de taper son code ---- */
 async function stnConnect(me, fresh) {
