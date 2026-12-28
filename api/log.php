@@ -35,6 +35,7 @@ function log_label($coll, $d) {
     if ($coll === 'chargeLines') return trim('Charge Sheet ' . ($d['rotation'] ?? '') . ' ' . ($d['workType'] ?? ''));
     if ($coll === 'travel') { $n = (string) (coll_docs('staff')[(string) ($d['staffId'] ?? '')]['name'] ?? ''); return trim((($d['kind'] ?? '') === 'hotel' ? 'Hotel ' . ($d['checkIn'] ?? '') : (($d['role'] ?? '') === 'fs' ? 'Flying Spanner ' : 'Flight ') . ($d['date'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '')) . ' ' . $n); }
     if ($coll === 'partMoves') return trim(($d['dir'] ?? '') === 'in' ? 'Réception' : 'Envoi') . ' ' . ($d['pn'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '');
+    if ($coll === 'inspections') return trim('Receiving inspection ' . ($d['no'] ?? '') . ' ' . ($d['pn'] ?? ''));
     if ($coll === 'needs') return trim('Besoin ' . mb_substr((string) ($d['title'] ?? ''), 0, 80));
     if ($coll === 'situations') return trim('Situation ' . mb_substr((string) ($d['title'] ?? $d['party'] ?? ''), 0, 80));
     if ($coll === 'contacts') return ($d['kind'] ?? '') === 'form' ? 'Contacts : en-tête du formulaire' : trim('Contact ' . mb_substr(trim(($d['org'] ?? '') . ' ' . ($d['role'] ?? '') . ' ' . ($d['name'] ?? '')), 0, 80));

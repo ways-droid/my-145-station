@@ -121,7 +121,7 @@ function openStaff(id) {
   const p = staff(id); if (!p) return;
   const ed = isOffice() && !readOnly, docs = (p.docs || []).slice().sort((a, b) => (a.old - b.old) || (a.expires || "9").localeCompare(b.expires || "9"));
   modal(`${mHead(esc(p.name))}<div class="body stack">
-    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}<span class="chip ctr-chip ${typeof contractOf === "function" ? contractOf(p) : ""}">${p.contract === "employee" ? "Employee" : "Contractor"}</span>${p.active === false ? `<span class="chip">Ne fait plus partie de la station</span>` : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
+    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}<span class="chip ctr-chip ${typeof contractOf === "function" ? contractOf(p) : ""}">${p.contract === "employee" ? "Employee" : "Contractor"}</span>${p.recvAuth ? `<span class="chip good">Receiving inspection</span>` : ""}${p.active === false ? `<span class="chip">Ne fait plus partie de la station</span>` : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
     <dl class="kv sm">${[["Employeur", p.employer], ["Station de base", p.base], ["E-mail", p.email], ["Téléphone", p.phone], ["Nationalité", p.nationality]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     <div class="avi"><h3>Licences</h3>${(p.licences || []).length ? `<table class="small"><tbody>${p.licences.map(l => `<tr><td class="mono"><b>${esc(l.cat)}</b></td><td class="mono">${esc(l.number || "")}</td><td>${esc(l.authority || "")}</td><td>${l.expires ? dueChip(l.expires, 60) : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="muted">Aucune licence enregistrée.</div>`}
     <h3>Type Ratings</h3><div>${ratingChips(p) || `<span class="muted">Aucune.</span>`}</div>
@@ -158,6 +158,7 @@ ACTIONS["staff-form"] = el => {
     <datalist id="ga-codes">${condCats().map(c => `<option value="${esc(c.code)}">${esc(tr(c.label || ""))}</option>`).join("")}</datalist>
     <div class="ga-list stack">${genAppr(p).map(gaRow).join("")}</div></div></div>
   ${field("st-notes", "Notes", p.notes, { type: "textarea" })}
+  <label class="chk"><input type="checkbox" id="st-recv" ${p.recvAuth ? "checked" : ""}> <b>Receiving inspection authorisation</b> <span class="muted small">(may sign Part Receiving Inspections)</span></label>
   ${isAdmin() ? `<div class="hint">${esc(tr("Fonction Headquarters (training manager…) : mêmes droits qu'un administrateur, avec la double authentification activée. Pas dans le roster de la station."))}</div>` : ""}
   ${isAdmin() ? `<label class="chk sysadm"><input type="checkbox" id="st-sysadm" ${p.sysAdmin ? "checked" : ""}> <b>${esc(tr("Administrateur système"))}</b> <span class="muted small">${esc(tr("— gère tout le système, en plus de sa fonction. Son compte (même e-mail) doit avoir la double authentification activée."))}</span></label>`
     : p.sysAdmin ? `<div class="small"><span class="chip info">${esc(tr("Administrateur système"))}</span></div>` : ""}
@@ -174,7 +175,7 @@ ACTIONS["staff-form"] = el => {
     const licences = [...m.querySelectorAll(".lic-row")].map(r => ({ cat: r.querySelector(".l-cat").value, number: r.querySelector(".l-num").value.trim(), authority: r.querySelector(".l-auth").value.trim(), expires: r.querySelector(".l-exp").value }));
     const gone = m.querySelector("#st-gone")?.checked;
     const data = Object.assign(strip(p), { name: val("st-name"), function: val("st-fn"), contract: val("st-contract"), employer: val("st-emp"), base: val("st-base").toUpperCase(), email: val("st-email").toLowerCase(), phone: val("st-phone"),
-      nationality: val("st-nat"), shift: val("st-shift"), notes: val("st-notes"), typeRatings, approvals, ratings, licences, active: !gone, docs: p.docs || [] });
+      nationality: val("st-nat"), shift: val("st-shift"), notes: val("st-notes"), typeRatings, approvals, ratings, licences, recvAuth: m.querySelector("#st-recv").checked, active: !gone, docs: p.docs || [] });
     if (isAdmin()) data.sysAdmin = !!m.querySelector("#st-sysadm")?.checked;
     const id = await save("staff", p.id, data);
     toast("Fiche enregistrée"); openStaff(id);

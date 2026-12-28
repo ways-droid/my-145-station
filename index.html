@@ -1199,6 +1199,9 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 .att-row { margin-top: 6px; } .att-it { position: relative; display: inline-flex; align-items: center; gap: 2px; } .att-it .pm-thumb img { width: 64px; height: 64px; } .att-it .x { border: 0; background: transparent; cursor: pointer; font-size: 16px; color: var(--ink-3); } .drop-on{outline:3px dashed var(--accent,#2b7cff);outline-offset:2px;background:color-mix(in srgb,var(--accent,#2b7cff) 8%,transparent)}
 .chip.att-chip { background: var(--info-bg); color: var(--info); }
 .wall-ac:not(.wall-st-card) .wall-reg b, .wall-st-card .wall-reg b { font-size: 30px; }
+.ri-grp { font-size: 12px; font-weight: 600; color: var(--ink-3); margin: 10px 0 2px; } .ri-ck { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ri-ck.bad > span:first-child { color: var(--bad); font-weight: 600; } .ri-ck > input { grid-column: 1 / -1; } .ri-ck .seg.yn input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ri-form [hidden] { display: none !important; } .ri-hash { overflow-wrap: anywhere; } .ri-links { margin-top: 12px; } .ri-files { margin-top: 10px; } .sign-st { border-left: 3px solid var(--accent); padding: 6px 10px; } .sign-code { font-size: 22px; letter-spacing: .2em; }
 .pm-chip { margin: 6px 6px 0 0; cursor: pointer; font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1.5px solid currentColor; box-shadow: 0 1px 3px rgba(0,0,0,.12); line-height: 1.3; } .pm-chip:hover { filter: brightness(.96); } .pm-chip .pm-aog { background: var(--bad, #c62828); color: #fff; border-radius: 4px; padding: 0 5px; margin-right: 6px; font-size: 11px; } .pm-sec .row-g { margin-top: 4px; } .pm-files .pm-thumb img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
 .vi-nonac .tl-lw { display: none; }
 .no-act { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 14px 18px; border-radius: 12px; border: 2px dashed #8a94a6; background: repeating-linear-gradient(135deg, #eef1f6 0 14px, #e4e8ef 14px 28px); color: #3b4456; font: 700 18px/1.2 var(--font-body); letter-spacing: .02em; text-transform: uppercase; }
@@ -1272,6 +1275,8 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 <script src="js/jobs.js"></script>
 <script src="js/invoices.js"></script>
 <script src="js/parts.js"></script>
+<script src="js/sign.js"></script>
+<script src="js/inspection.js"></script>
 <script src="js/travel.js"></script>
 <script src="js/duty.js"></script>
 <script src="js/actypes.js"></script>
