@@ -114,9 +114,9 @@ VIEWS.parametres = {
       ${field("s-checks", "Station Control : contrôles de fin de shift (un par ligne)", s.stationChecks || (typeof STATION_CHECKS !== "undefined" ? STATION_CHECKS.join("\n") : ""), { type: "textarea", wide: true })}
       ${field("s-icao", "Code OACI de la station (météo)", s.stationIcao || "", { cls: "mono", ph: "LLBG" })}${field("s-gust", "Alerte rafales au-dessus de (kt)", s.gustKt || 45, { type: "number", min: 20 })}
       ${field("s-notam", "Lien NOTAM (facultatif)", s.notamUrl || "", { ph: "https://…" })}
-      <div class="wide hint"><b>${esc(tr("Fatigue et temps de repos (alertes du roster)"))}</b></div>
-      <label class="chk line wide"><input type="checkbox" id="s-f-on" ${fatEnabled() ? "checked" : ""}> Fatigue management for the staff: rest and duty alerts in the roster and the shift briefing, "Fatigue and rest" tab. Untick to switch it off everywhere.</label>
-      <div class="fields wide ${fatEnabled() ? "" : "hidden"}" id="s-f-limits">
+      <div class="hint" style="grid-column:1/-1"><b>${esc(tr("Fatigue et temps de repos (alertes du roster)"))}</b></div>
+      <label class="chk line" style="grid-column:1/-1"><input type="checkbox" id="s-f-on" ${fatEnabled() ? "checked" : ""}> Fatigue management for the staff: rest and duty alerts in the roster and the shift briefing, "Fatigue and rest" tab. Untick to switch it off everywhere.</label>
+      <div class="fields ${fatEnabled() ? "" : "hidden"}" style="grid-column:1/-1" id="s-f-limits">
       ${field("s-f-duty", "Service maximum (heures)", fatCfg().maxDuty, { type: "number", min: 6 })}${field("s-f-rest", "Repos minimum entre deux services (heures)", fatCfg().minRest, { type: "number", min: 6 })}
       ${field("s-f-days", "Jours de travail d'affilée maximum", fatCfg().maxDays, { type: "number", min: 2 })}${field("s-f-nights", "Nuits d'affilée maximum", fatCfg().maxNights, { type: "number", min: 1 })}
       ${field("s-f-7", "Heures maximum sur 7 jours glissants", fatCfg().max7, { type: "number", min: 20 })}
