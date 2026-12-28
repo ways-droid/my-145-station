@@ -33,7 +33,7 @@ VIEWS.etalonnage = {
       `<button class="btn" data-a="tool-form" ${dis()}>Ajouter un outil</button><button class="btn primary" data-a="tool-scan" ${dis()}>Sortie / retour d'outils</button>`) +
       `<div class="pipeline"><div class="panel tile c-blue"><div class="lbl">Sortis</div><div class="val">${out.length}</div><div class="note">${out.filter(t => outHours(t) > 12).length} depuis plus de 12 h</div></div>
         <div class="panel tile c-orange"><div class="lbl">Au labo</div><div class="val">${lab.length}</div></div>
-        <div class="panel tile c-red ${over.length ? "alert" : ""}"><div class="lbl">Étalonnage dépassé</div><div class="val">${over.length}</div><div class="note">${toolsDue(30).length - over.length} dans les 30 jours</div></div>
+        <div class="panel tile c-red ${over.length ? "alert" : ""}"><div class="lbl">Étalonnage dépassé</div><div class="val">${over.length}</div><div class="note">${toolsDue(dueWarn()).filter(t => !tOverdue(t)).length} due within ${dueWarn()} days</div></div>
         <div class="panel tile c-grey"><div class="lbl">Hors service</div><div class="val">${S.tools.filter(t => tStatus(t) === "us").length}</div></div></div>` +
       tabs("etalonnage", [["outils", "Registre", S.tools.length], ["sortis", "Sortis", out.length, out.some(t => outHours(t) > 12)], ["etal", "Étalonnage", due.length + lab.length, over.length > 0], ["labos", "Laboratoires", (S.labs || []).length || ""]]) +
       ({ outils: toolsRegister, sortis: toolsOutList, etal: toolsCal, labos: calibLabs })[tab]();
@@ -43,7 +43,7 @@ const toolHead = `<thead><tr><th>N° outil</th><th>Outil</th><th>Emplacement</th
 function toolRow(t) {
   return `<tr class="click" data-a="tool-open" data-id="${t.id}"><td class="mono"><b>${esc(tLabel(t))}</b>${demoTag(t)}</td><td>${esc(t.name)}<div class="muted small mono">${esc([t.pn && "P/N " + t.pn, t.serial && "S/N " + t.serial].filter(Boolean).join(" · "))}</div></td>
     <td class="small">${esc(t.location || "—")}</td><td>${tChip(t)}${t.out ? `<div class="small">${esc(tr("Sorti"))} · ${esc(outWho(t))}${t.out.reg ? " · " + esc(t.out.reg) : ""}</div>` : ""}${tStatus(t) === "lab" && t.job?.labId ? `<div class="muted small">${esc(labName(t.job.labId))}</div>` : ""}</td>
-    <td>${t.calRequired === false ? `<span class="muted small">Sans étalonnage</span>` : dueChip(t.nextDue)}</td></tr>`;
+    <td>${t.calRequired === false ? `<span class="muted small">Sans étalonnage</span>` : shelfChip(t.nextDue)}</td></tr>`;
 }
 function toolsRegister() {
   const q = UI.q.toLowerCase(), f = UI.filter;
@@ -68,7 +68,7 @@ function toolsCal() {
   return `<div class="stack"><div class="panel"><div class="row-sb pad"><div><h3 class="np">À étalonner (60 prochains jours) <span class="muted">${due.length}</span></h3><div class="muted small">Cochez les outils à envoyer ensemble au laboratoire.</div></div>
       ${readOnly ? "" : `<button class="btn primary sm" data-a="tool-send" ${sel.size ? "" : "disabled"}>Envoyer au labo (${sel.size})</button>`}</div>
     ${due.length ? `<div class="tablewrap"><table><thead><tr>${readOnly ? "" : "<th></th>"}<th>N° outil</th><th>Outil</th><th>Statut</th><th>Échéance</th><th>Labo habituel</th></tr></thead><tbody>${due.map(t => `<tr class="click" data-a="tool-open" data-id="${t.id}">${ck(t)}
-      <td class="mono"><b>${esc(tLabel(t))}</b></td><td>${esc(t.name)}</td><td>${tChip(t)}${t.out ? `<div class="small txt-warn">${esc(tr("Sorti"))} · ${esc(outWho(t))}</div>` : ""}</td><td>${dueChip(t.nextDue)}</td><td class="small">${esc(labName(t.defaultLabId) || "—")}</td></tr>`).join("")}</tbody></table></div>`
+      <td class="mono"><b>${esc(tLabel(t))}</b></td><td>${esc(t.name)}</td><td>${tChip(t)}${t.out ? `<div class="small txt-warn">${esc(tr("Sorti"))} · ${esc(outWho(t))}</div>` : ""}</td><td>${shelfChip(t.nextDue)}</td><td class="small">${esc(labName(t.defaultLabId) || "—")}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="empty">Aucun outil n'arrive à échéance dans les 60 prochains jours.</div>`}</div>
     <div class="panel"><div class="pad"><h3 class="np">Au laboratoire <span class="muted">${lab.length}</span></h3></div>
     ${lab.length ? `<div class="tablewrap"><table><thead><tr><th>N° outil</th><th>Outil</th><th>Laboratoire</th><th>Référence</th><th>Envoyé le</th><th>Retour prévu</th><th></th></tr></thead><tbody>${lab.map(t => { const d = t.job?.sentDate ? daysBetween(t.job.sentDate, today()) : null;
@@ -192,7 +192,7 @@ async function openTool(id) {
     <dl class="kv"><dt>Désignation</dt><dd>${esc(t.name)}</dd>${t.pn ? `<dt>Part number (P/N)</dt><dd class="mono">${esc(t.pn)}</dd>` : ""}${t.serial ? `<dt>N° de série (S/N)</dt><dd class="mono">${esc(t.serial)}</dd>` : ""}
     <dt>Marque / modèle</dt><dd>${esc([t.brand, t.model].filter(Boolean).join(" ") || "—")}</dd><dt>Catégorie</dt><dd>${esc(t.category || "—")}</dd><dt>Emplacement</dt><dd>${esc(t.location || "—")}</dd>
     ${t.owner ? `<dt>Propriétaire</dt><dd>${esc(t.owner)}</dd>` : ""}
-    ${t.calRequired === false ? `<dt>Étalonnage</dt><dd class="muted">Pas d'étalonnage pour cet outil</dd>` : `<dt>Périodicité</dt><dd>${t.intervalMonths ? t.intervalMonths + " mois" : "—"}</dd><dt>Dernier étalonnage</dt><dd>${fmtDate(t.lastCalDate)}</dd><dt>Prochain étalonnage</dt><dd>${dueChip(t.nextDue)}</dd>`}
+    ${t.calRequired === false ? `<dt>Étalonnage</dt><dd class="muted">Pas d'étalonnage pour cet outil</dd>` : `<dt>Périodicité</dt><dd>${t.intervalMonths ? t.intervalMonths + " mois" : "—"}</dd><dt>Dernier étalonnage</dt><dd>${fmtDate(t.lastCalDate)}</dd><dt>Prochain étalonnage</dt><dd>${shelfChip(t.nextDue)}</dd>`}
     ${t.defaultLabId ? `<dt>Labo habituel</dt><dd>${esc(labName(t.defaultLabId))}</dd>` : ""}</dl>
     ${stBtns ? `<div class="row-g wrap">${stBtns}</div>` : ""}
     ${t.calRequired === false ? "" : `<h3>Certificats</h3>${(t.certs || []).length ? `<div class="tablewrap"><table><thead><tr><th>N°</th><th>Date</th><th>Résultat</th><th>Valide jusqu'au</th><th>Labo</th><th></th></tr></thead><tbody>${(t.certs || []).slice().sort((a, b) => b.date.localeCompare(a.date)).map(c => `<tr>

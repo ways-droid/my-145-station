@@ -12,6 +12,7 @@ Présents dans ce socle :
 - Connexion par nom + code à 8 chiffres par e-mail, second facteur (TOTP) pour les rôles Administrateur et Bureau, droits appliqués par le serveur (`api/perm.php`).
 - Tableau de bord à widgets, historique des actions, environnement de test.
 - Véhicules (fiche, documents, entretiens, pannes, prises en charge, pneus).
+- Stock de pièces (`js/stock.js`, `api/stock.php`) : emplacements, lots, mouvements, comptages, stock minimum, dates limites.
 - Outillage et étalonnage (les outils de la station envoyés en étalonnage).
 - Clients (compagnies aériennes, code court, préfixes d'immatriculation) et articles et prix (tarifs des Charge Sheets).
 - Administration : documents, dossiers, notes, liens entre fiches, Dropbox (en attendant OneDrive).

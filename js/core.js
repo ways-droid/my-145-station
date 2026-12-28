@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= état & stockage ======================= */
-const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "inspections", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
+const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "inspections", "stock", "stockTx", "stockLocs", "stockParts", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
 const S = { settings: {}, loaded: {}, slow: false };
 COLS.forEach(c => S[c] = []);
 let db = null, assets = null, downloads = null, userCap = null, mode = "loading", readOnly = false;
@@ -105,6 +105,10 @@ function dueChip(date, soon = 30) {
   if (d <= soon) return `<span class="chip warn">${d === 0 ? "Aujourd'hui" : "Dans " + d + " j"} · ${fmtDate(date)}</span>`;
   return `<span class="num">${fmtDate(date)}</span>`;
 }
+/* pre-warning before a part (shelf life) or a tool (calibration) expires: Settings → dueWarn and dueUrgent (30 and 10 days) */
+const dueUrgent = () => Math.max(1, +settings().dueUrgent || 10), dueWarn = () => Math.max(dueUrgent(), +settings().dueWarn || 30);
+const dueLevel = d => { if (!d) return ""; const n = daysBetween(today(), d); return n < 0 ? "expired" : n <= dueUrgent() ? "urgent" : n <= dueWarn() ? "soon" : ""; };
+const shelfChip = d => { if (!d) return `<span class="muted">—</span>`; const k = dueLevel(d), n = daysBetween(today(), d); return k ? `<span class="chip due-${k} ${k === "expired" ? "bad" : k === "urgent" ? "orange" : "warn"}">${k === "expired" ? "Expired" : n === 0 ? "Last day" : `${n} day${n > 1 ? "s" : ""} left`} · ${fmtDate(d)}</span>` : `<span class="num">${fmtDate(d)}</span>`; };
 /* messages système : empilés, chacun reste assez longtemps pour être lu, et ils partent dans l'ordre d'arrivée (FIFO).
    Les 3 derniers jours sont gardés dans ce navigateur (bouton « Messages » en haut à droite). */
 const TOAST_LS = "st-toasts", TOAST_MAX = 5;
@@ -422,11 +426,11 @@ const NAV = [
   ["", [["dashboard", "Tableau de bord"]]],
   /* Station Wall et Station FIDS : boutons dans la bannière de la page Shift (plus dans le menu) */
   ["Operations", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["formulaires", "Formulaires"], ["voyages", "Voyages"]]],
-  ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["reception", "Receiving Inspection"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
+  ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["reception", "Receiving Inspection"], ["stock", "Parts Stock"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
   ["Clients", [["charge", "Charge Sheet"], ["invoices", "Invoices"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
   ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["jobs", "Standard jobs"], ["historique", "Historique"], ["parametres", "Paramètres"], ["platform", "Platform"]]]
 ];
-const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", reception: "green", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow", platform: "grey" };
+const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", reception: "green", stock: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow", platform: "grey" };
 /* couleur de la pastille du menu, quand elle diffère de la couleur du module */
 const NAV_DOT = { charge: "white", invoices: "white", clients: "white", produits: "white" };
 const VIEWS = {};   // route -> { title, render(), static?, after?() }
@@ -456,13 +460,14 @@ function renderNav() {
   document.body.classList.toggle("sbx", !!SBX);
   const r = route();
   const faults = S.faults.filter(f => f.status !== "reparee" && isActiveVeh(f.vehicleId)).length;
-  const ready = typeof tOverdue === "function" ? S.tools.filter(tOverdue).length : 0;
+  const ready = typeof toolsDue === "function" ? toolsDue(dueUrgent()).length : 0;
+  const shelf = typeof stDue === "function" ? stDue().filter(l => dueLevel(l.expires) !== "soon").length : 0;
   const needsAsk = typeof ndOpen === "function" && typeof canDecideNeeds === "function" && canDecideNeeds() ? S.needs.filter(n => (n.status || "asked") === "asked").length : 0;
   const sits = typeof sitOpen === "function" ? S.situations.filter(sitOpen).length : 0;
   const exLate = typeof expiryAll === "function" && isOffice() ? expiryAll().filter(x => x.date < today()).length : 0;
   const insU = typeof insUnread === "function" ? insUnread().length : 0;
-  const badge = { consignes: insU, flotte: faults, etalonnage: ready, besoins: needsAsk, situations: sits, expirations: exLate };
-  const badgeTip = { flotte: n => `${plural(n, "panne")} en cours (onglet Pannes)`, etalonnage: n => `${plural(n, "outil")} : étalonnage dépassé (onglet Étalonnage)`,
+  const badge = { consignes: insU, flotte: faults, etalonnage: ready, stock: shelf, besoins: needsAsk, situations: sits, expirations: exLate };
+  const badgeTip = { flotte: n => `${plural(n, "panne")} en cours (onglet Pannes)`, etalonnage: n => `${n} tool${n > 1 ? "s" : ""}: calibration overdue or due within ${dueUrgent()} days`, stock: n => `${n} lot${n > 1 ? "s" : ""}: shelf life expired or ending within ${dueUrgent()} days`,
     besoins: n => `${plural(n, "besoin")} à approuver`, situations: n => `${plural(n, "situation")} ouverte(s) à ramener à la normale`, expirations: n => `${plural(n, "échéance")} expirée(s)`, consignes: n => `${plural(n, "consigne")} à lire et signer` };
   document.getElementById("nav").innerHTML =
     `<a href="#dashboard" class="brand-wrap" aria-label="Tableau de bord"><span class="logo-tile">${logoSvg()}</span><span><span class="brand">my<i>-</i>145<i>-</i>station</span><span class="brand-sub">${esc([settings().stationCode, settings().name].filter(Boolean).join(" · "))}</span></span></a>` +

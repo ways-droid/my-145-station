@@ -74,7 +74,7 @@ function sysadmin_elevate($u) {
 // Collections de l'outil : la liste de config.php s'ajoute à celle-ci, pour qu'un module
 // ajouté plus tard fonctionne sans devoir modifier config.php sur le serveur.
 const WAYS_COLLECTIONS = [
-    'staff','roster','handovers','shiftItems','chargeLines','invoices','partMoves','inspections','needs','situations','expiries','forms','contacts','instructions','induction','travel','hotels','aircraft','actypes','clients','products','vehicles','vehEvents','faults','driverLogs','tires','tools','labs',
+    'staff','roster','handovers','shiftItems','chargeLines','invoices','partMoves','inspections','stock','stockTx','stockLocs','stockParts','needs','situations','expiries','forms','contacts','instructions','induction','travel','hotels','aircraft','actypes','clients','products','vehicles','vehEvents','faults','driverLogs','tires','tools','labs',
     'adminDocs','adminFolders','settings','notes','userPrefs','links',
 ];
 function collections() {

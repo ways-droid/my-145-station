@@ -19,6 +19,7 @@
 //  GET    files/{id}                    lecture d'un fichier
 //  DELETE files/{id}                    suppression d'un fichier
 //  GET|POST sign/{coll}/{id}            signature numérique (voir api/sign.php)
+//  POST   stock/{mouvement}             stock de pièces (voir api/stock.php)
 
 require __DIR__ . '/lib.php';
 require __DIR__ . '/auth.php';
@@ -34,6 +35,7 @@ require __DIR__ . '/onedrive.php';
 require __DIR__ . '/wx.php';
 require __DIR__ . '/fids.php';
 require __DIR__ . '/sign.php';
+require __DIR__ . '/stock.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && isset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'])) {
@@ -74,6 +76,7 @@ try {
     wx_routes($route, $parts, $method, $who, $role);
     fids_routes($route, $parts, $method, $who, $role);
     sign_routes($route, $parts, $method, $who, $role);   // signature numérique
+    stock_routes($route, $parts, $method, $who, $role);   // stock de pièces
 
     // ---------- Documents ----------
     if ($route === 'docs' && kv_get('roster_sync_v') !== '3' && !(function_exists('sbx_id') && sbx_id())) { kv_set('roster_sync_v', '3'); try { roster_resync_all(); } catch (Throwable $e) { error_log('roster resync: ' . $e->getMessage()); } }

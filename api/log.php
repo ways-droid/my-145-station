@@ -8,7 +8,7 @@
 // Les écritures des synchronisations (Dropbox, WhatsApp…) ne sont notées que pour les créations,
 // suppressions et changements de statut ou de rapprochement, pour ne pas noyer l'historique.
 
-const LOG_SKIP_COLLS = ['userPrefs'];
+const LOG_SKIP_COLLS = ['userPrefs', 'stock'];   // stock : chaque changement a déjà sa ligne stockTx
 const LOG_SYSTEM = ['server' => 'Outil', 'dropbox' => 'Dropbox', 'whatsapp' => 'WhatsApp'];
 const LOG_SYSTEM_KEYS = ['status', 'paymentStatus', 'paymentState', 'matches', 'match', 'response'];
 const LOG_IGNORE_KEYS = ['_rev', 'updatedAt', 'updated_at', 'pdfFileId', 'syncedAt'];
@@ -36,6 +36,9 @@ function log_label($coll, $d) {
     if ($coll === 'travel') { $n = (string) (coll_docs('staff')[(string) ($d['staffId'] ?? '')]['name'] ?? ''); return trim((($d['kind'] ?? '') === 'hotel' ? 'Hotel ' . ($d['checkIn'] ?? '') : (($d['role'] ?? '') === 'fs' ? 'Flying Spanner ' : 'Flight ') . ($d['date'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '')) . ' ' . $n); }
     if ($coll === 'partMoves') return trim(($d['dir'] ?? '') === 'in' ? 'Réception' : 'Envoi') . ' ' . ($d['pn'] ?? '') . ' ' . ($d['from'] ?? '') . '→' . ($d['to'] ?? '');
     if ($coll === 'inspections') return trim('Receiving inspection ' . ($d['no'] ?? '') . ' ' . ($d['pn'] ?? ''));
+    if ($coll === 'stockTx') return trim('Stock ' . ($d['type'] ?? '') . ' ' . ($d['no'] ?? '') . ' ' . ($d['pn'] ?? '') . ' ×' . ($d['qty'] ?? ''));
+    if ($coll === 'stockLocs') return trim('Stock location ' . ($d['code'] ?? ''));
+    if ($coll === 'stockParts') return trim('Stock level ' . ($d['pn'] ?? ''));
     if ($coll === 'needs') return trim('Besoin ' . mb_substr((string) ($d['title'] ?? ''), 0, 80));
     if ($coll === 'situations') return trim('Situation ' . mb_substr((string) ($d['title'] ?? $d['party'] ?? ''), 0, 80));
     if ($coll === 'contacts') return ($d['kind'] ?? '') === 'form' ? 'Contacts : en-tête du formulaire' : trim('Contact ' . mb_substr(trim(($d['org'] ?? '') . ' ' . ($d['role'] ?? '') . ' ' . ($d['name'] ?? '')), 0, 80));

@@ -1,7 +1,7 @@
 "use strict";
 /* ======================= PART RECEIVING INSPECTION =======================
    Incoming inspection of components, standard parts and materials before they go to stock or on an aircraft (EASA 145.A.42).
-   Pre-filled from a parts transfer, checked by a person, signed digitally (js/sign.js), then locked. Stock stays in AMOS.
+   Pre-filled from a parts transfer, checked by a person, signed digitally (js/sign.js), then locked. A signed part then goes to the Parts Stock (js/stock.js).
    Data, rules for signing and check keys: api/sign.php (INSP_CHECKS must have the same keys as RI_CLS here). */
 const RI_CLS = {
   component: ["Component", ["pack", "type", "caps", "ident", "qty", "shelf", "cert", "remarks", "adllp", "elig", "supplier", "sup", "tag"]],
@@ -56,7 +56,7 @@ VIEWS.reception = {
     const tab = curTab("reception", "todo"), open = S.inspections.filter(riOpen), q = UI.q.toLowerCase(), can = meStaff()?.recvAuth;
     const rows = S.inspections.filter(d => riOpen(d) === (tab === "todo") && (!q || [d.no, d.pn, d.desc, d.serial, d.batch, d.certNo, d.supplier, d.amosRef, d.reg].join(" ").toLowerCase().includes(q)))
       .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.no || "").localeCompare(String(a.no || "")));
-    return head("Receiving Inspection", "Incoming inspection of parts and materials (EASA 145.A.42) and of tools back from calibration (145.A.40). Stock and orders stay in AMOS.", readOnly ? "" : `<button class="btn primary" data-a="ri-form">New inspection</button>`) +
+    return head("Receiving Inspection", "Incoming inspection of parts and materials (EASA 145.A.42) and of tools back from calibration (145.A.40). Orders stay in AMOS.", readOnly ? "" : `<button class="btn primary" data-a="ri-form">New inspection</button>`) +
       (can ? "" : `<div class="banner info">You can prepare inspections. Signing needs the receiving inspection authorisation on your Staff record.</div>`) +
       tabs("reception", [["todo", "To do", open.length, open.some(d => d.status === "quarantine")], ["done", "Closed"]]) +
       `<div class="panel">${searchBar("P/N, S/N, certificate, supplier, AMOS ref…")}<div class="tablewrap"><table><thead><tr><th>No.</th><th>Part</th><th class="r">Qty</th><th>Certificate</th><th>Supplier</th><th>Status</th></tr></thead><tbody>
@@ -94,6 +94,7 @@ function riView(d) {
     ${d.notes ? `<h3>Notes</h3><div class="pre">${esc(d.notes)}</div>` : ""}
     <h3>Documents</h3><div class="row-g wrap">${riFiles(d.files || []) || `<span class="muted small">No document.</span>`}</div>
     ${s ? `<h3>Signature</h3><div>✍ ${signLine(s)}</div><div class="small muted mono ri-hash">SHA-256 ${esc(s.hash)}</div><div class="row-g wrap"><button class="btn sm" data-a="sign-check" data-coll="inspections" data-id="${d.id}">Verify signature</button><span class="sign-res small"></span></div>` : ""}
+    ${typeof stForInsp === "function" ? stForInsp(d) : ""}
     ${prev || nx ? `<div class="row-g wrap ri-links">${prev ? `<button class="btn sm" data-a="ri-open" data-id="${prev.id}">Follows ${esc(prev.no)}</button>` : ""}${nx ? `<button class="btn sm" data-a="ri-open" data-id="${nx.id}">Follow-up: ${esc(nx.no || "…")}</button>` : ""}</div>` : ""}</div>
     <footer><div class="left">${s && !nx && !readOnly ? `<button class="btn" data-a="ri-form" data-prev="${d.id}">Follow-up inspection</button>` : ""}</div><button class="btn" data-close>Close</button><button class="btn primary" data-a="ri-pdf" data-id="${d.id}">PDF form</button></footer>`, "lg");
 }

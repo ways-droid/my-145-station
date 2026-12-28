@@ -8,9 +8,9 @@ const section = (title, link, body, c = "blue") => `<section class="dsec c-${c}"
    Un widget n'est proposé que si le module correspondant est accessible au rôle. Pour ajouter un widget : WIDGETS.id = {…}. */
 const WSIZE = { s: "Petit", m: "Moyen", l: "Large" };
 const WIDGETS = {};
-const W_DEFAULT = ["shortcuts", "shift_now", "flight_check", "roster_today", "staff_due", "parts_open", "travel_next", "fleet_state", "faults", "fleet_due", "calib", "notes"];
+const W_DEFAULT = ["shortcuts", "shift_now", "flight_check", "roster_today", "staff_due", "parts_open", "travel_next", "fleet_state", "faults", "fleet_due", "calib", "stores", "notes"];
 /* widgets added after people customised their dashboard: shown once to everyone; removing one keeps it away (prefs.wNew) */
-const W_NEW = ["flight_check"];
+const W_NEW = ["flight_check", "stores"];
 const prefsId = () => "p-" + ((ME && (ME.key ? "key" : ME.id)) || "local");
 const myPrefs = () => (S.userPrefs || []).find(p => p.id === prefsId()) || (() => { try { return JSON.parse(localStorage.getItem("st-prefs") || "{}"); } catch { return {}; } })();
 const wOk = id => WIDGETS[id] && (!WIDGETS[id].m || allowed(WIDGETS[id].m)) && (!WIDGETS[id].ok || WIDGETS[id].ok());
@@ -42,9 +42,9 @@ WIDGETS.faults = { h: 8, t: "Pannes et défauts", ic: "⚠", c: "red", m: "flott
 WIDGETS.fleet_due = { h: 9, t: "Échéances véhicules", ic: "📅", c: "orange", m: "flotte", size: "m", d: "Contrôles techniques, assurances, entretiens à venir (45 jours).",
   r() { const t = fleetTasks(45); return `<div class="w-list">${t.slice(0, 6).map(taskRow).join("") || wEmpty("Rien dans les 45 prochains jours.")}</div>${t.length > 6 ? `<div class="muted small">… et ${t.length - 6} autres</div>` : ""}${wLink("flotte", "À faire")}`; } };
 WIDGETS.calib = { h: 8, t: "Outillage", ic: "🔬", c: "green", m: "etalonnage", size: "m", d: "Outils sortis, au labo, étalonnages dépassés ou proches.",
-  r() { const out = toolsOut(), over = S.tools.filter(tOverdue), due = toolsDue(30).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
-    return `<div class="w-stats">${wStat(out.length, "sortis", out.some(t => outHours(t) > 12) ? "warn" : "")}${wStat(S.tools.filter(t => tStatus(t) === "lab").length, "au labo")}${wStat(over.length, "étalonnages dépassés", over.length ? "bad" : "")}</div>
-      <div class="w-list">${due.slice(0, 4).map(t => `<div class="list-row click" data-a="tool-open" data-id="${t.id}"><span>${esc(t.name)} <span class="mono small muted">${esc(tLabel(t))}</span><div class="muted small">${esc(t.location || "")}</div></span>${dueChip(t.nextDue)}</div>`).join("") || wEmpty("Aucune échéance dans les 30 jours.")}</div>${wLink("etalonnage")}`; } };
+  r() { const out = toolsOut(), due = toolsDue(dueWarn()).sort((a, b) => a.nextDue.localeCompare(b.nextDue)), n = k => due.filter(t => dueLevel(t.nextDue) === k).length;
+    return `<div class="w-stats">${wStat(n("expired"), "expired", n("expired") ? "bad" : "")}${wStat(n("urgent"), `within ${dueUrgent()} days`, n("urgent") ? "bad" : "")}${wStat(n("soon"), `within ${dueWarn()} days`, n("soon") ? "warn" : "")}${wStat(S.tools.filter(t => tStatus(t) === "lab").length, "au labo")}${wStat(out.length, "sortis", out.some(t => outHours(t) > 12) ? "warn" : "")}</div>
+      <div class="w-list">${due.slice(0, 5).map(t => `<div class="list-row click" data-a="tool-open" data-id="${t.id}"><span>${esc(t.name)} <span class="mono small muted">${esc(tLabel(t))}</span><div class="muted small">${esc(t.location || "")}</div></span>${shelfChip(t.nextDue)}</div>`).join("") || wEmpty(`No calibration due within ${dueWarn()} days.`)}</div>${wLink("etalonnage")}`; } };
 WIDGETS.notes = { h: 7, t: "Mes notes", ic: "📝", c: "grey", m: "admin", size: "m", ok: () => typeof notesAll === "function", d: "Notes épinglées (ou les plus récentes).",
   r() { const all = notesAll().sort(noteSort), pin = all.filter(n => n.pinned), list = (pin.length ? pin : all).slice(0, 4);
     return `<div class="w-notes">${list.map(n => `<button class="w-note nc-${n.color || "def"}" data-a="note-form" data-id="${n.id}"><b>${esc(noteTitle(n))}</b><span>${esc((n.body || "").slice(0, 120))}</span></button>`).join("") || wEmpty("Aucune note.")}</div>

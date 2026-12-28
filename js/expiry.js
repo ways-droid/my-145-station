@@ -9,7 +9,7 @@
    expiries/<id> = { title, cat, ref, issuer, expires, owner (staffId), notes, file, fileName }
    Seuil d'alerte : Paramètres → expiryDays (60 jours par défaut). */
 const EX_CAT = { approval: "Agrément / approbation", airport: "Autorisation aéroport", insurance: "Assurance", gse: "GSE / équipement de piste", safety: "Sécurité (extincteurs, premiers secours…)", contract: "Contrat", training: "Formation de la station", other: "Autre" };
-const EX_SRC = { staff: ["Personnel", "info"], tools: ["Outillage", "good"], vehicles: ["Véhicules", "orange"], station: ["Station", ""] };
+const EX_SRC = { staff: ["Personnel", "info"], tools: ["Outillage", "good"], stock: ["Parts Stock", "warn"], vehicles: ["Véhicules", "orange"], station: ["Station", ""] };
 const exDays = () => Math.max(7, +settings().expiryDays || 60);
 const exLeft = d => Math.round((new Date(d) - new Date(today())) / 86400000);
 const exLevel = d => d < today() ? "bad" : exLeft(d) <= 30 ? "warn" : "info";
@@ -17,6 +17,7 @@ function expiryAll() {
   const out = [];
   if (typeof staffDates === "function") for (const x of staffActive().flatMap(staffDates)) out.push({ src: "staff", date: x.date, what: x.label, who: x.p.name, a: x.doc ? "sdoc-form" : "staff-open", attrs: `data-staff="${x.p.id}" data-id="${x.doc || x.p.id}"` });
   for (const t of S.tools) if (t.calRequired !== false && t.nextDue && !["retired", "lost"].includes(t.status)) out.push({ src: "tools", date: t.nextDue, what: tr("Étalonnage"), who: tLabel(t) + " · " + (t.name || ""), a: "tool-open", attrs: `data-id="${t.id}"` });
+  if (typeof stLots === "function") for (const l of stLots()) if (l.cond === "S" && l.expires) out.push({ src: "stock", date: l.expires, what: "Shelf life", who: [l.pn, l.desc, stCode(l.locId)].filter(Boolean).join(" · "), a: "st-open", attrs: `data-pn="${esc(l.pn)}"` });
   if (typeof fleetTasks === "function") for (const x of fleetTasks(3650).filter(x => ["ct", "assurance", "doc", "entretien"].includes(x.kind))) { const v = S.vehicles.find(y => y.id === x.vid); out.push({ src: "vehicles", date: x.date, what: tr(x.label), who: v ? [v.fleetNo, v.plate].filter(Boolean).join(" · ") : "", a: "veh-open", attrs: `data-id="${x.vid}"` }); }
   for (const e of S.expiries) if (e.expires) out.push({ src: "station", date: e.expires, what: e.title || tr(EX_CAT[e.cat] || "Échéance"), who: [tr(EX_CAT[e.cat] || ""), e.ref].filter(Boolean).join(" · "), a: "ex-form", attrs: `data-id="${e.id}"` });
   return out.sort((a, b) => a.date.localeCompare(b.date));
