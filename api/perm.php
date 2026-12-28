@@ -6,7 +6,7 @@
 //            (nom, TVA, adresse, e-mail, téléphone) qui restent celles fixées par un administrateur.
 //  Terrain : articles et prix, Charge Sheet, documents administratifs : invisibles ; clients en lecture seule ;
 //            paramètres : ne peut rien y modifier ; export / import complets : refusés ;
-//            personnel : lecture seule, fiche complète pour soi (même e-mail), sinon l'essentiel
+//            personnel : lecture seule (pour le bureau aussi : seuls les administrateurs et Headquarters modifient), fiche complète pour soi (même e-mail), sinon l'essentiel
 //            (nom, fonction, licences sans numéro, qualifications) sans documents ni données personnelles ;
 //            roster : lecture seule, sans les remarques du bureau ;
 //            shifts (handovers, shiftItems) : saisie permise tant que le shift n'est pas repris (clôturé).
@@ -14,7 +14,7 @@
 
 const TERRAIN_HIDDEN     = ['products', 'adminDocs', 'adminFolders', 'chargeLines', 'invoices'];
 const TERRAIN_READONLY   = ['clients', 'settings', 'staff', 'roster', 'labs', 'hotels', 'travel', 'aircraft', 'actypes', 'expiries', 'forms', 'contacts'];
-const STAFF_PUBLIC       = ['name', 'function', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'recvAuth', 'shift', 'demo'];
+const STAFF_PUBLIC       = ['name', 'function', 'stations', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'recvAuth', 'shift', 'demo'];
 
 /* fiche du personnel vue par un rôle terrain : la sienne en entier, celles des autres réduites */
 function staff_mine($d) { $me = (string) ($GLOBALS['ME_EMAIL'] ?? ''); return $me !== '' && mb_strtolower(trim((string) ($d['email'] ?? ''))) === $me; }
@@ -55,6 +55,7 @@ function notes_write($role, $op, $old, $new) {
     else { $new['owner'] = $old['owner'] ?? ''; $new['ownerName'] = $old['ownerName'] ?? ''; }   // l'auteur ne change jamais
     if ($old !== null && !empty($old['team']) && empty($new['team']) && !notes_mine($old)) deny('Seul son auteur peut rendre une note d\'équipe personnelle.');
     $new['team'] = !empty($new['team']);
+    if ($new['team']) { $st = $old !== null && !empty($old['team']) ? (string) ($old['station'] ?? '') : st_cur(); if ($st !== '') $new['station'] = $st; else unset($new['station']); }   // note d'équipe = celle de la station
     $new['updatedAt'] = gmdate('c');
     return $new;
 }
@@ -64,7 +65,7 @@ function notes_write($role, $op, $old, $new) {
 function prefs_mine($id) { $me = (string) ($GLOBALS['ME_UID'] ?? ''); return $me === '*' || ($me !== '' && $id === 'p-' . $me); }
 function perm_view($role, $coll, $data, $id = null) {
     if ($coll === 'userPrefs') return $id === null || prefs_mine($id) ? $data : null;
-    if ($coll === 'notes' && is_array($data) && $data && empty($data['team']) && !notes_mine($data)) return null;
+    if ($coll === 'notes' && is_array($data) && $data && (empty($data['team']) ? !notes_mine($data) : (string) ($data['station'] ?? '') !== st_cur())) return null;
     if ($role !== 'terrain' || $data === null) return $data;
     if (in_array($coll, TERRAIN_HIDDEN, true)) return null;
     if ($coll === 'staff') return staff_public($data);
@@ -93,7 +94,7 @@ function perm_out($role, $out) {
    ou par un Shift Foreman si le Station Lead l'a autorisé (paramètre reopenForemen). Restent permis sur un shift verrouillé :
    la reprise (in) par l'équipe suivante, l'envoi Notion et la mise à jour Flightradar24. La clé d'API (sauvegardes) passe. */
 function me_staff_id() { foreach (coll_docs('staff') as $id => $d) if (is_array($d) && staff_mine($d)) return (string) $id; return ''; }
-function me_staff() { static $p = false; if ($p !== false) return $p; $p = null; foreach (coll_docs('staff') as $d) if (is_array($d) && staff_mine($d)) { $p = $d; break; } return $p; }
+function me_staff() { static $memo = []; $k = (string) ($GLOBALS['ME_EMAIL'] ?? ''); if (array_key_exists($k, $memo)) return $memo[$k]; $p = null; foreach (coll_docs('staff') as $d) if (is_array($d) && staff_mine($d) && ($p === null || ($p['active'] ?? true) === false)) $p = $d; return $memo[$k] = $p; }
 function can_reopen_shift($role) {
     if ($role === 'admin') return true;
     $fn = (string) ((me_staff() ?? [])['function'] ?? '');
@@ -147,6 +148,15 @@ function staff_ratings($trs, $appr = []) {
     return $out;
 }
 function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
+    /* fiches du personnel et licences : Headquarters et administrateurs système ; le personnel de station (Station Lead compris) consulte */
+    if ($coll === 'staff') { if ($role !== 'admin') deny('Staff records and licences are managed by Headquarters or a system administrator: your role can only view them.'); if ($op !== 'delete' && is_array($new)) $new = st_staff_clean($old, $new); }
+    if ($coll === 'staff' && !empty($GLOBALS['AI_WRITE'])) {   // Huginn ne touche jamais aux droits : une personne le fait dans l'écran Staff
+        $mail = fn($d) => mb_strtolower(trim((string) (($d ?? [])['email'] ?? ''))); $hq = fn($d) => (($d ?? [])['function'] ?? '') === 'hq';
+        if ($op !== 'delete' && !empty(($old ?? [])['sysAdmin']) !== !empty(($new ?? [])['sysAdmin'])) deny('Huginn cannot grant or remove the System administrator right: do it on the Staff page.');
+        if (($hq($old) || $hq($new) || !empty(($old ?? [])['sysAdmin'])) && ($op === 'delete' || $hq($old) !== $hq($new) || $mail($old) !== $mail($new))) deny('Headquarters or system administrator record: Huginn cannot grant or remove this right, change its e-mail or delete it. Do it on the Staff page.');
+    }
+    if ($coll === 'stations') return st_write($role, $op, $old, $new, $id);
+    if ($coll === 'settings' && $id === 'company' && $op !== 'delete') st_main_guard($old, $new);
     if ($coll === 'staff' && is_array($new) && isset($new['typeRatings']) && is_array($new['typeRatings'])) $new['ratings'] = staff_ratings($new['typeRatings'], is_array($new['approvals'] ?? null) ? $new['approvals'] : []);
     if (($coll === 'handovers' || $coll === 'shiftItems') && ($GLOBALS['ME_UID'] ?? '') !== '*') shift_lock_write($role, $coll, $op, $old, $new, $patch);
     /* remise du shift, d'où qu'elle vienne (écran, Huginn, WhatsApp) : l'horaire du moment est figé sur la fiche */
@@ -161,11 +171,6 @@ function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
     if ($coll === 'invoices') invoice_guard($op, $old, $new, (string) $id);
     if ($coll === 'userPrefs') { if ($id === null || !prefs_mine($id)) deny('Préférences d\'un autre utilisateur.'); return $new; }
     if ($coll === 'notes') return notes_write($role, $op, $old, $new);
-    if ($coll === 'staff' && $role !== 'admin') {   // droit Administrateur système : octroyé ou retiré par un administrateur seulement
-        if (!empty(($old ?? [])['sysAdmin']) !== !empty(($new ?? [])['sysAdmin']) && $op !== 'delete') deny('Seul un administrateur peut octroyer ou retirer le droit Administrateur système.');
-        if ((($old ?? [])['function'] ?? '') === 'hq' || (($new ?? [])['function'] ?? '') === 'hq') { if ($op === 'delete' || (($old ?? [])['function'] ?? '') !== (($new ?? [])['function'] ?? '') || mb_strtolower(trim((string) (($old ?? [])['email'] ?? ''))) !== mb_strtolower(trim((string) (($new ?? [])['email'] ?? '')))) deny('Fonction Headquarters : seul un administrateur peut l\'octroyer, la retirer ou changer son e-mail.'); }
-        if (!empty(($old ?? [])['sysAdmin']) && ($op === 'delete' || mb_strtolower(trim((string) ($old['email'] ?? ''))) !== mb_strtolower(trim((string) (($new ?? [])['email'] ?? ''))))) deny('Fiche d\'un administrateur système : seul un administrateur peut changer son e-mail ou la supprimer.');
-    }
     if ($role === 'admin') return $new;
     if ($coll === 'settings') {
         if ($op === 'delete' || $role !== 'bureau') deny();
@@ -259,8 +264,8 @@ function plan_defs($list) {
     usort($out, fn($p, $q) => $p['a'] <=> $q['a']); return $out;
 }
 function shift_plan() {
-    static $memo = null; if ($memo !== null) return $memo;
-    return $memo = plan_of((array) (coll_docs('settings')['company'] ?? []));
+    static $memo = []; $k = st_cur(); if (isset($memo[$k])) return $memo[$k];   // par station
+    return $memo[$k] = plan_of((array) (coll_docs('settings')['company'] ?? []));
 }
 /* découpage décrit par des paramètres (settings/company) */
 function plan_of(array $company) {

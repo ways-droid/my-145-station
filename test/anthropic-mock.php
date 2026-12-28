@@ -68,6 +68,10 @@ if (str_contains($question, 'Relis le voyage')) { if ($lastRes !== null) { $say(
 if (str_contains($question, 'Mon vol a du retard')) { if ($lastRes !== null) { $say('Vols : ' . $lastRes); exit; } $tu('tu_fl', 'flight_status', ['flights' => ['LH2001', 'LH1234', 'LH9'], 'date' => '2026-12-08']); exit; }
 if (str_contains($question, 'Pièce à bord')) { if ($lastRes !== null) { $say('Vu : ' . $lastRes); exit; } $tu('tu_pg', 'get_record', ['collection' => 'partMoves', 'id' => 'pmx']); exit; }
 if (preg_match('/^Fatigue (on|off|\?)$/', $question, $fm)) { if ($lastRes !== null) { $say('Fatigue : ' . $lastRes); exit; } $tu('tu_fa', 'fatigue_management', $fm[1] === '?' ? (object) [] : ['on' => $fm[1] === 'on']); exit; }
+// plusieurs stations : « Station LGG : {outil, entrée} » ouvre la station puis lance l'outil
+if (preg_match('/^Station (\w+) : (\{.*\})$/s', $question, $sm)) { $sj = json_decode($sm[2], true);
+    if ($nAsk === 0) { $tu('tu_us', 'use_station', ['station' => $sm[1]]); exit; } if ($nAsk === 1 && !str_contains((string) $lastRes, 'error')) { $tu('tu_u2', $sj['tool'], $sj['in']); exit; } $say('Station : ' . $lastRes); exit; }
+if (str_starts_with($question, 'Outil {')) { if ($lastRes !== null) { $say('Outil : ' . $lastRes); exit; } $sj = json_decode(substr($question, 6), true); $tu('tu_ou', $sj['tool'], $sj['in']); exit; }
 if (str_starts_with($question, 'Stock {')) { if ($lastRes !== null) { $say('Stock : ' . $lastRes); exit; } $tu('tu_st', 'stock_movement', json_decode(substr($question, 6), true)); exit; }
 if (str_contains($question, 'Joins fichier')) { if ($lastRes !== null) { $say('Joint : ' . $lastRes); exit; } preg_match('/note=(\w+) file=(\w+)/', $question, $jm); $tu('tu_nf', 'add_note_file', ['noteId' => $jm[1] ?? '', 'fileId' => $jm[2] ?? '']); exit; }
 if (preg_match('/Relis fichier=(\w+)/', $question, $rm)) { if ($last['role'] === 'user' && is_array($last['content'] ?? null) && isset($last['content'][0]['tool_use_id'])) { $c = $last['content'][0]['content'] ?? ''; $say('Relu : ' . (is_array($c) ? implode(',', array_column($c, 'type')) : $c)); exit; } $tu('tu_ra', 'read_attachment', ['fileId' => $rm[1]]); exit; }

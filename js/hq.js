@@ -58,16 +58,16 @@ ACTIONS["form-del"] = el => confirmBox("Supprimer ce formulaire ? Pour une ancie
 /* ---------- page Headquarters ---------- */
 VIEWS.headquarters = {
   render() {
-    const tab = curTab("headquarters", "equipe"), ppl = rosterStaff(), due = expiryAll().filter(x => x.src === "staff" && x.date <= addDays(today(), exDays())), late = due.filter(x => x.date < today());
+    const tab = curTab("headquarters", "equipe"), ppl = staffShown().filter(p => p.function !== "hq"), due = expiryAll(staffShown()).filter(x => x.src === "staff" && x.date <= addDays(today(), exDays())), late = due.filter(x => x.date < today());
     const noLic = ppl.filter(p => ["engineer", "foreman", "lead"].includes(p.function) && !(p.licences || []).length);
-    return `<div class="hq-hero"><div><div class="hq-k">${esc(tr("Headquarters"))}</div><h1>${esc(settings().name || "my-145-station")}${settings().stationCode ? ` · ${esc(settings().stationCode)}` : ""}</h1>
-        <div class="hq-sub">${esc(tr("Personnel, licences et formations, échéances et formulaires approuvés de la station."))}</div></div>
+    return `<div class="hq-hero"><div><div class="hq-k">${esc(tr("Headquarters"))}</div><h1>${esc(settings().name || "my-145-station")}${stnMulti() ? "" : settings().stationCode ? ` · ${esc(settings().stationCode)}` : ""}</h1>
+        <div class="hq-sub">${esc(tr("Personnel, licences et formations, échéances et formulaires approuvés de la station."))}</div>${stnMulti() ? `<div class="hq-st">${stnPill()}</div>` : ""}</div>
         ${readOnly ? "" : `<div class="row-g wrap"><button class="btn" data-a="staff-form">${esc(tr("Ajouter une personne"))}</button><button class="btn" data-a="ex-staffdoc">${esc(tr("Formation / document"))}</button><button class="btn" data-a="form-form">${esc(tr("Ajouter un formulaire"))}</button></div>`}</div>
       <div class="pipeline"><div class="panel tile c-blue"><div class="lbl">${esc(tr("Personnel de la station"))}</div><div class="val">${ppl.length}</div></div>
         <div class="panel tile c-red ${late.length ? "alert" : ""}"><div class="lbl">${esc(tr("Échéances expirées"))}</div><div class="val">${late.length}</div><div class="note">${due.length - late.length} ${esc(tr("à venir"))} (${exDays()} ${esc(tr("jours"))})</div></div>
         <div class="panel tile c-yellow"><div class="lbl">${esc(tr("Sans licence encodée"))}</div><div class="val">${noLic.length}</div><div class="note">${esc(tr("Engineers, foremen, lead"))}</div></div>
         <div class="panel tile c-green"><div class="lbl">${esc(tr("Formulaires"))}</div><div class="val">${formsActive().length}</div></div></div>` +
-      tabs("headquarters", [["equipe", "Personnel et licences", ppl.length], ["matrice", "Qualifications"], ["echeances", "Échéances du personnel", due.length, late.length > 0], ["formation", "Formation station", indTodo().length], ["formulaires", "Formulaires", formsActive().length]]) +
-      ({ equipe: staffTeam, matrice: staffMatrix, echeances: () => exList(expiryAll().filter(x => x.src === "staff")), formation: inductionList, formulaires: formsList })[tab]();
+      (tab === "formation" || tab === "formulaires" ? "" : stfBar()) + tabs("headquarters", [["equipe", "Personnel et licences", ppl.length], ["matrice", "Qualifications"], ["echeances", "Échéances du personnel", due.length, late.length > 0], ["formation", "Formation station", indTodo().length], ["formulaires", "Formulaires", formsActive().length]]) +
+      ({ equipe: staffTeam, matrice: staffMatrix, echeances: () => exList(expiryAll(staffShown()).filter(x => x.src === "staff")), formation: inductionList, formulaires: formsList })[tab]();
   }
 };

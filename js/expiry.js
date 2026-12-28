@@ -13,9 +13,9 @@ const EX_SRC = { staff: ["Personnel", "info"], tools: ["Outillage", "good"], sto
 const exDays = () => Math.max(7, +settings().expiryDays || 60);
 const exLeft = d => Math.round((new Date(d) - new Date(today())) / 86400000);
 const exLevel = d => d < today() ? "bad" : exLeft(d) <= 30 ? "warn" : "info";
-function expiryAll() {
+function expiryAll(ppl) {   // ppl : autre liste de personnes (page Headquarters) ; sinon celles de la station
   const out = [];
-  if (typeof staffDates === "function") for (const x of staffActive().flatMap(staffDates)) out.push({ src: "staff", date: x.date, what: x.label, who: x.p.name, a: x.doc ? "sdoc-form" : "staff-open", attrs: `data-staff="${x.p.id}" data-id="${x.doc || x.p.id}"` });
+  if (typeof staffDates === "function") for (const x of (ppl || staffActive()).flatMap(staffDates)) out.push({ src: "staff", date: x.date, what: x.label, who: x.p.name, a: x.doc && canStaff() ? "sdoc-form" : "staff-open", attrs: `data-staff="${x.p.id}" data-id="${x.doc || x.p.id}"` });
   for (const t of S.tools) if (t.calRequired !== false && t.nextDue && !["retired", "lost"].includes(t.status)) out.push({ src: "tools", date: t.nextDue, what: tr("Étalonnage"), who: tLabel(t) + " · " + (t.name || ""), a: "tool-open", attrs: `data-id="${t.id}"` });
   if (typeof stLots === "function") for (const l of stLots()) if (l.cond === "S" && l.expires) out.push({ src: "stock", date: l.expires, what: "Shelf life", who: [l.pn, l.desc, stCode(l.locId)].filter(Boolean).join(" · "), a: "st-open", attrs: `data-pn="${esc(l.pn)}"` });
   if (typeof fleetTasks === "function") for (const x of fleetTasks(3650).filter(x => ["ct", "assurance", "doc", "entretien"].includes(x.kind))) { const v = S.vehicles.find(y => y.id === x.vid); out.push({ src: "vehicles", date: x.date, what: tr(x.label), who: v ? [v.fleetNo, v.plate].filter(Boolean).join(" · ") : "", a: "veh-open", attrs: `data-id="${x.vid}"` }); }
@@ -29,7 +29,7 @@ VIEWS.expirations = {
     const all = expiryAll(), lim = addDays(today(), exDays()), late = all.filter(x => x.date < today()), d30 = all.filter(x => x.date >= today() && exLeft(x.date) <= 30), soon = all.filter(x => x.date >= today() && x.date <= lim && exLeft(x.date) > 30);
     const tab = curTab("expirations", "alerte");
     return head("Expirations", `Licences, formations, badges, étalonnages, véhicules et documents de la station. Alerte à ${exDays()} jours (réglable dans Paramètres). Les données du personnel sont aussi suivies dans AMOS.`,
-      readOnly || !isOffice() ? "" : `<button class="btn" data-a="ex-staffdoc">Formation / document d'une personne</button><button class="btn primary" data-a="ex-form">Échéance de la station</button>`) +
+      readOnly || !isOffice() ? "" : `${isAdmin() ? `<button class="btn" data-a="ex-staffdoc">Formation / document d'une personne</button>` : ""}<button class="btn primary" data-a="ex-form">Échéance de la station</button>`) +
       `<div class="pipeline"><div class="panel tile c-red ${late.length ? "alert" : ""}"><div class="lbl">${esc(tr("Expirées"))}</div><div class="val">${late.length}</div></div>
         <div class="panel tile c-yellow"><div class="lbl">${esc(tr("Dans les 30 jours"))}</div><div class="val">${d30.length}</div></div>
         <div class="panel tile c-blue"><div class="lbl">${esc(tr("Dans les"))} ${exDays()} ${esc(tr("jours"))}</div><div class="val">${soon.length}</div></div></div>` +
@@ -47,7 +47,7 @@ function exList(list) {
 }
 /* ajouter une formation / un document à une personne : choisir la personne, puis la fiche document habituelle */
 ACTIONS["ex-staffdoc"] = () => {
-  const ppl = staffActive().slice().sort(staffSort);
+  const ppl = staffAll().sort(staffSort);
   const m = modal(`${mHead("Formation ou document d'une personne")}<form><div class="body"><div class="fields">${field("exs-p", "Personne", "", { type: "select", required: true, options: [["", "Choisir…"], ...ppl.map(p => [p.id, p.name])] })}</div>
     <div class="hint">${esc(tr("Licences, formations (Human Factors, EWIS…), badges, visas, examens : ils s'enregistrent sur la fiche Personnel."))}</div></div>
     <footer><button type="button" class="btn" data-close>Annuler</button><button class="btn primary">${esc(tr("Continuer"))}</button></footer></form>`);

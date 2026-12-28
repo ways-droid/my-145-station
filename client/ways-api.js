@@ -14,8 +14,12 @@
     const token = opts.token || '';
     const interval = opts.pollMs || 3000;
 
+    // Station ouverte (plusieurs stations) : envoyée avec chaque requête ; sans elle, le serveur ouvre la station principale.
+    const auth = () => { const h = { Authorization: 'Bearer ' + token }, st = opts.station && opts.station(); if (st) h['X-Station'] = st; return h; };
+    const lost = (r, d) => { if (r.status === 403 && d.station === false && opts.onStationLost) opts.onStationLost(); };
+
     async function req(method, path, body) {
-      const init = { method, headers: { Authorization: 'Bearer ' + token } };
+      const init = { method, headers: auth() };
       if (body !== undefined) {
         init.headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -28,6 +32,7 @@
       const r = await fetch(base + path, init);
       const data = await r.json().catch(() => ({}));
       if (r.status === 401 && opts.onUnauthorized) opts.onUnauthorized();
+      lost(r, data);
       if (!r.ok) { const e = new Error(data.error || ('Error ' + r.status)); e.status = r.status;
         /* 502 / 503 / 504 sans réponse de l'API : l'hébergement est momentanément indisponible (surcharge, mise à jour) ;
            traité comme une coupure réseau : la modification est gardée et renvoyée automatiquement */
@@ -233,7 +238,7 @@
         const fd = new FormData();
         fd.append('file', file, file.name);
         if (extra) Object.keys(extra).forEach(k => fd.append(k, extra[k]));
-        const r = await fetch(base + 'files', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+        const r = await fetch(base + 'files', { method: 'POST', headers: auth(), body: fd });
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || 'Envoi impossible');
         return d;
@@ -242,7 +247,7 @@
         const fd = new FormData();
         fd.append('file', file, file.name);
         if (extra) Object.keys(extra).forEach(k => fd.append(k, extra[k]));
-        const r = await fetch(base + path, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+        const r = await fetch(base + path, { method: 'POST', headers: auth(), body: fd });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || 'Envoi impossible');
         return d;

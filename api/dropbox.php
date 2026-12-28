@@ -251,7 +251,7 @@ function dbx_on_write($coll, $id, $data) {
     foreach ((array) ($data['docs'] ?? []) as $d) {
         if (empty($d['id']) || empty($d['file'])) continue;
         $need = empty($d['dbx']) ? (empty($d['dbxErr']) ? 'up' : null) : (isset($old[$d['id']]) && empty($d['dbxOld']) ? 'old' : null);
-        if ($need && !in_array([$id, $d['id']], $q, true)) $q[] = [$id, $d['id']];
+        if ($need && !in_array($e = [$id, $d['id'], st_cur()], $q, true) && (st_cur() !== '' || !in_array([$id, $d['id']], $q, true))) $q[] = $e;
     }
     if (count($q) !== $n) kv_set('dbx_queue', json_encode(array_slice($q, -500)));
 }
@@ -268,11 +268,11 @@ function dbx_tick($budget = 20) {
     $lock = (int) dbk('dbx_lock', '0'); if ($lock && now_ms() - $lock < 90000) return ['ok' => true, 'busy' => true];
     $found = 0; try { $found = dbx_watch_check(); } catch (Throwable $e) {}
     $q = json_decode(dbk('dbx_queue', '[]'), true) ?: []; if (!$q) return ['ok' => true, 'done' => 0, 'left' => 0, 'found' => $found];
-    kv_set('dbx_lock', (string) now_ms());
+    kv_set('dbx_lock', (string) now_ms()); $here = st_cur();
     $done = 0; $errs = [];
     try {
         while ($q && microtime(true) - $t0 < $budget) {
-            [$vid, $did] = array_shift($q);
+            [$vid, $did, $GLOBALS['STATION']] = array_shift($q) + [2 => ''];   // station du véhicule
             $r = get_doc('vehicles', $vid); if (!$r || $r['deleted']) continue;
             $v = json_decode($r['data'], true) ?: []; $changed = false;
             $k = null; foreach ((array) ($v['docs'] ?? []) as $i => $d) if (($d['id'] ?? '') === $did) $k = $i;
@@ -300,7 +300,7 @@ function dbx_tick($budget = 20) {
                     $d['dbxOld'] = true;
                 }
             } catch (RuntimeException $e) {
-                if ((int) $e->getCode() === 401 || (int) $e->getCode() >= 500 || (int) $e->getCode() === 429) { array_unshift($q, [$vid, $did]); $errs[] = $e->getMessage(); break; }
+                if ((int) $e->getCode() === 401 || (int) $e->getCode() >= 500 || (int) $e->getCode() === 429) { array_unshift($q, [$vid, $did, st_cur()]); $errs[] = $e->getMessage(); break; }
                 $d['dbxErr'] = mb_substr($e->getMessage(), 0, 300);
                 if (str_contains($e->getMessage(), 'not_found') && !empty($d['dbx'])) { $d['dbxOld'] = true; }   // déjà déplacé ou supprimé à la main
             }
@@ -317,6 +317,7 @@ function dbx_tick($budget = 20) {
             }
         }
     } finally {
+        $GLOBALS['STATION'] = $here;
         $rest = json_decode(dbk('dbx_queue', '[]'), true) ?: [];          // ajouts pendant le traitement
         foreach ($rest as $x) if (!in_array($x, $q, true)) $q[] = $x;
         kv_set('dbx_queue', json_encode($q)); kv_set('dbx_lock', '0');

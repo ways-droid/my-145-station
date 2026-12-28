@@ -221,7 +221,7 @@ function wa_identify($num) {
     foreach (wa_contacts() as $c) if ($c['num'] === $num) {
         if (($c['kind'] ?? '') === 'user') {
             $st = db()->prepare('SELECT * FROM ways_users WHERE id = ? AND active = 1'); $st->execute([$c['ref'] ?? '']);
-            if ($u = $st->fetch(PDO::FETCH_ASSOC)) return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']];
+            if ($u = $st->fetch(PDO::FETCH_ASSOC)) { $u = sysadmin_elevate($u); return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']]; }
             return null;   // compte désactivé
         }
     }
@@ -229,7 +229,7 @@ function wa_identify($num) {
         if (!is_array($p) || ($p['active'] ?? true) === false) continue;
         if (!in_array($num, wa_staff_nums($p), true)) continue;
         $name = (string) ($p['name'] ?? 'Staff');
-        if ($u = wa_user_by_email($p['email'] ?? '')) return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']];
+        if ($u = wa_user_by_email($p['email'] ?? '')) { $u = sysadmin_elevate($u); return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'user:' . $u['name']], 'role' => $u['role'], 'name' => $u['name']]; }
         $u = ['id' => 'staff:' . $sid, 'name' => $name, 'email' => (string) ($p['email'] ?? ''), 'role' => 'terrain'];
         return ['who' => ['kind' => 'session', 'user' => $u, 'label' => 'staff:' . $name], 'role' => 'terrain', 'name' => $name];
     }
@@ -353,7 +353,7 @@ function wa_transcribe($med) {
     $tmp = null; if (!$file) { $tmp = tempnam(sys_get_temp_dir(), 'stt'); file_put_contents($tmp, $bytes); $file = new CURLFile($tmp, $mime, "voice.$ext"); }
     try {
         [$res] = oai_post('audio/transcriptions', ['model' => stt_model(), 'file' => $file, 'response_format' => 'json',
-            'prompt' => 'Aviation line maintenance station (Part 145, Tel Aviv). Aircraft registrations like 9H-CAZ, 4X-EKA, flight numbers, ATA chapters, AMOS, CRS, shift, roster.']);
+            'prompt' => 'Aviation line maintenance station (Part 145, ' . implode(', ', array_filter(array_map(fn($x) => $x['name'] ?: $x['code'], st_list()))) . '). Aircraft registrations like 9H-CAZ, 4X-EKA, flight numbers, ATA chapters, AMOS, CRS, shift, roster.']);
     } finally { if ($tmp) @unlink($tmp); }
     $d = json_decode($res, true);
     return trim((string) ($d['text'] ?? ''));

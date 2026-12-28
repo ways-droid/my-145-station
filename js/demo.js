@@ -50,7 +50,7 @@ async function demoStaff() {
   for (const [name, fn, lic, nr, visaIn] of ppl) { const sid = dId("s"), row = pat[k++ % pat.length], days = {};
     for (let i = 1; i <= nd; i++) days[i] = { c: row[(i - 1) % row.length] };
     await save("roster", sid + "_" + ym, { staffId: sid, month: ym, days, demo: true });
-    await save("staff", sid, { name: name + " (sample)", function: fn, employer: "Example Technic", base: "TLV", email: "", phone: "", active: true, shift: pick(["day", "night"]),
+    await save("staff", sid, { name: name + " (sample)", function: fn, employer: "Example Technic", base: stnCode(), stations: stnIsMain() ? [] : [stnCode()], email: "", phone: "", active: true, shift: pick(["day", "night"]),
     licences: lic.map(cat => ({ cat, number: "EX." + cat + "." + String(1000 + Math.floor(Math.random() * 8999)), authority: "Example CAA", expires: addDays(today(), 400) })), ratings: r(nr),
     docs: [{ id: uid(), type: "visa", name: "Work visa (sample)", number: "EX-V", issued: dAgo(300), expires: addDays(today(), visaIn) }, { id: uid(), type: "ramp", name: "TLV", number: "EX-R", issued: dAgo(200), expires: addDays(today(), visaIn + 60) }],
     notes: "", demo: true }); }

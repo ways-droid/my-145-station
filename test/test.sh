@@ -112,9 +112,10 @@ R=$(curl -s -H "$HT" $U/docs/staff/s2); ok "terrain : collègue visible" "$R" 'A
 no "terrain : n° de licence masqué" "$R" 'IL.66.999'; no "terrain : documents masqués" "$R" 'V999'; no "terrain : téléphone masqué" "$R" '972 50 999'; no "terrain : notes masquées" "$R" 'privé'
 no "terrain : liste sans documents des autres" "$(curl -s -H "$HT" $U/docs/staff)" 'V999'
 no "terrain : changements sans documents des autres" "$(curl -s -H "$HT" "$U/changes?since=0&colls=staff")" 'V999'
-ok "terrain : personnel en lecture seule" "$(curl -s -H "$HT" -X PATCH -d '{"name":"X"}' $U/docs/staff/s1)" 'rôle'
+ok "terrain : personnel en lecture seule" "$(curl -s -H "$HT" -X PATCH -d '{"name":"X"}' $U/docs/staff/s1)" 'managed by Headquarters'
 ok "bureau : fiche complète" "$(curl -s -H "$B" $U/docs/staff/s2)" 'V999'
-ok "bureau : ajoute un document" "$(curl -s -H "$B" -X PATCH -d '{"docs":[{"id":"x2","type":"visa","number":"V999"},{"id":"x3","type":"ramp","name":"TLV","expires":"2027-02-01"}]}' $U/docs/staff/s2)" '"ok":true'
+ok "bureau : personnel en lecture seule" "$(curl -s -H "$B" -X PATCH -d '{"name":"X"}' $U/docs/staff/s2)" 'managed by Headquarters'
+ok "administrateur : ajoute un document" "$(curl -s -H "$A" -X PATCH -d '{"docs":[{"id":"x2","type":"visa","number":"V999"},{"id":"x3","type":"ramp","name":"TLV","expires":"2027-02-01"}]}' $U/docs/staff/s2)" '"ok":true'
 echo "> roster"
 ok "bureau : roster enregistré" "$(curl -s -H "$B" -X PUT -d '{"staffId":"s1","month":"2026-11","days":{"1":{"c":"D","note":"note-bureau"},"2":{"c":"C","start":"06:00","end":"18:00"}}}' $U/docs/roster/s1_2026-11)" '"ok":true'
 R=$(curl -s -H "$HT" $U/docs/roster/s1_2026-11); ok "terrain : roster visible" "$R" '"c":"D"'; no "terrain : remarques du bureau masquées" "$R" 'note-bureau'
@@ -151,16 +152,16 @@ ok "shift réactivé : modification permise" "$(curl -s -H "$HT" -X PATCH -d '{"
 ok "historique : réactivation tracée" "$(curl -s -H "$A" "$U/log?coll=handovers")" 'reopen'
 curl -s -H "$A" -X PATCH -d '{"function":"mechanic"}' $U/docs/staff/s1 >/dev/null; curl -s -H "$A" -X PATCH -d '{"reopenForemen":false}' $U/docs/settings/company >/dev/null
 echo "> droit Administrateur système (en plus de la fonction)"
-ok "bureau : n'octroie pas le droit Administrateur système" "$(curl -s -H "$B" -X PATCH -d '{"sysAdmin":true}' $U/docs/staff/s1)" 'administrateur'
+ok "bureau : n'octroie pas le droit Administrateur système" "$(curl -s -H "$B" -X PATCH -d '{"sysAdmin":true}' $U/docs/staff/s1)" 'managed by Headquarters'
 ok "admin : octroie le droit Administrateur système" "$(curl -s -H "$A" -X PATCH -d '{"sysAdmin":true}' $U/docs/staff/s1)" '"ok":true'
 R=$(curl -s -H "$HT" $U/auth/me); ok "sans double authentification : droit en attente" "$R" '"sysAdminPending":true'; ok "sans double authentification : rôle inchangé" "$R" '"role":"terrain"'
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["tfa:u2",json_encode(["on"=>true,"secret"=>"JBSWY3DPEHPK3PXP"])]);' $T/t.db
 R=$(curl -s -H "$HT" $U/auth/me); ok "avec double authentification : administrateur" "$R" '"role":"admin"'; ok "fonction gardée (rôle de base)" "$R" '"baseRole":"terrain"'
 ok "administrateur système : modifie les paramètres" "$(curl -s -H "$HT" -X PATCH -d '{"stationName":"Tel Aviv"}' $U/docs/settings/company)" '"ok":true'
-ok "bureau : ne change pas l'e-mail d'un administrateur système" "$(curl -s -H "$B" -X PATCH -d '{"email":"bea@example.test"}' $U/docs/staff/s1)" 'administrateur'
+ok "bureau : ne change pas l'e-mail d'un administrateur système" "$(curl -s -H "$B" -X PATCH -d '{"email":"bea@example.test"}' $U/docs/staff/s1)" 'managed by Headquarters'
 curl -s -H "$A" -X PATCH -d '{"sysAdmin":false}' $U/docs/staff/s1 >/dev/null
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("DELETE FROM ways_kv WHERE k = ?")->execute(["tfa:u2"]);' $T/t.db
-ok "bureau : n'octroie pas la fonction Headquarters" "$(curl -s -H "$B" -X PATCH -d '{"function":"hq"}' $U/docs/staff/s1)" 'Headquarters'
+ok "bureau : n'octroie pas la fonction Headquarters" "$(curl -s -H "$B" -X PATCH -d '{"function":"hq"}' $U/docs/staff/s1)" 'managed by Headquarters'
 ok "admin : octroie la fonction Headquarters" "$(curl -s -H "$A" -X PATCH -d '{"function":"hq"}' $U/docs/staff/s1)" '"ok":true'
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("REPLACE INTO ways_kv VALUES (?,?)")->execute(["tfa:u2",json_encode(["on"=>true,"secret"=>"JBSWY3DPEHPK3PXP"])]);' $T/t.db
 R=$(curl -s -H "$HT" $U/auth/me); ok "Headquarters : droits administrateur" "$R" '"role":"admin"'; ok "Headquarters : signalé" "$R" '"hq":true'
@@ -260,8 +261,8 @@ ok "clé d'API : ne signe pas" "$(sgn ri1 000000 "$K")" 'signed-in person'
 ok "sans second facteur : pas de signature" "$(sgn ri1 000000)" 'two-factor'
 MS=$(curl -s -H "$HT" -X POST $U/auth/tfa/enable | jget secret); curl -s -H "$HT" -X POST -d "{\"code\":\"$(php $D/totp.php $MS)\"}" $U/auth/tfa/confirm >/dev/null; mc() { php $D/totp.php $MS; }
 ok "sans autorisation : pas de signature" "$(sgn ri1 $(mc))" 'not authorised'
-ok "terrain : ne s'autorise pas lui-même" "$(curl -s -H "$HT" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1)" 'rôle'
-curl -s -H "$B" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1 >/dev/null
+ok "terrain : ne s'autorise pas lui-même" "$(curl -s -H "$HT" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1)" 'managed by Headquarters'
+curl -s -H "$A" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1 >/dev/null
 rule() { curl -s -H "$HT" -X PATCH -d "$2" $U/docs/inspections/ri1 >/dev/null; ok "$1" "$(sgn ri1 $(mc))" "$3"; curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri1 >/dev/null; }
 rule "composant avec CoC seulement : pas accepté" '{"cert":"CoC"}' 'EASA Form 1 or equivalent'
 rule "point Not OK : pas accepté" '{"checks":{"pack":{"r":"nok","note":"Dent"}}}' 'cannot be accepted'
@@ -305,7 +306,7 @@ ok "outil accepté : signé" "$(sgn rt2 $(mc))" '"status":"accepted"'
 R=$(curl -s -H "$B" $U/docs/tools/tqr); ok "outil : en service" "$R" '"status":"service"'; ok "outil : nouvelle échéance" "$R" "\"nextDue\":\"$F\""; ok "outil : certificat repris une seule fois" "$(echo "$R" | grep -o '"number":"CAL-9"' | wc -l)" '^1$'
 echo "> stock de pièces (Parts Stock)"
 st() { curl -s -H "$1" -X POST -d "{\"op\":\"${4:-stocktest-$(date +%s%N)}\",${3#\{}" $U/stock/$2; }
-fnc() { curl -s -H "$B" -X PATCH -d "{\"function\":\"$1\"}" $U/docs/staff/s1 >/dev/null; }
+fnc() { curl -s -H "$A" -X PATCH -d "{\"function\":\"$1\"}" $U/docs/staff/s1 >/dev/null; }
 sdoc() { curl -s -H "$B" $U/docs/$1 | php -r '$n=0;$d=json_decode(stream_get_contents(STDIN),true)["docs"]; foreach($d as $x){$v=$x["data"]; if (($v[$argv[1]]??"")==$argv[2] && (count($argv)<4 || ($v[$argv[3]]??"")==$argv[4])) {echo $x["id"]; break;}}' "${@:2}"; }
 sfld() { curl -s -H "$B" $U/docs/stock/$1 | php -r '$v=json_decode(stream_get_contents(STDIN),true)["data"][$argv[1]]??""; echo is_array($v)?json_encode($v):$v;' $2; }
 FN0=$(curl -s -H "$B" $U/docs/staff/s1 | php -r 'echo json_decode(stream_get_contents(STDIN),true)["data"]["function"]??"";')
@@ -398,12 +399,12 @@ ok "bureau : type d'appareil" "$(curl -s -H "$B" -X PUT -d '{"maker":"Boeing","c
 ok "terrain : lit les types" "$(curl -s -H "$HT" $U/docs/actypes)" 'RB211'
 ok "terrain : ne modifie pas un type" "$(curl -s -H "$HT" -X PATCH -d '{"name":"x"}' $U/docs/actypes/at1)" 'rôle'
 ok "historique : type nommé" "$(curl -s -H "$A" "$U/log?coll=actypes")" "Type d'appareil B747"
-ok "bureau : Type Ratings détaillés" "$(curl -s -H "$B" -X PUT -d '{"name":"Tech TR","function":"engineer","typeRatings":[{"t":"B747","m":"-400","e":"RR RB211","lic":"E+I","crs":true},{"t":"B777","m":"","e":"","lic":"E","crs":false}],"ratings":{"B777":"E"}}' $U/docs/staff/str)" '"ok":true'
+ok "administrateur : Type Ratings détaillés" "$(curl -s -H "$A" -X PUT -d '{"name":"Tech TR","function":"engineer","typeRatings":[{"t":"B747","m":"-400","e":"RR RB211","lic":"E+I","crs":true},{"t":"B777","m":"","e":"","lic":"E","crs":false}],"ratings":{"B777":"E"}}' $U/docs/staff/str)" '"ok":true'
 ok "ratings recalculé (avec CRS seulement)" "$(curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B747":"E+I"}'
 ok "terrain : voit les Type Ratings" "$(curl -s -H "$HT" $U/docs/staff/str)" '"crs":false'
-ok "patch : ratings suit les Type Ratings" "$(curl -s -H "$B" -X PATCH -d '{"typeRatings":[{"t":"B777","lic":"E+F","crs":true}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B777":"E+F"}'
-ok "approval général compté dans ratings" "$(curl -s -H "$B" -X PATCH -d '{"typeRatings":[{"t":"B747","m":"-400","lic":"I","crs":true},{"t":"B767","lic":"I","crs":true}],"approvals":[{"code":"E","label":"EASA","types":["B747"]}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B747":"I+E","B767":"I"}'
-ok "Type Rating : catégorie maison gardée" "$(curl -s -H "$B" -X PATCH -d '{"typeRatings":[{"t":"B777","lic":"E+RUN-UP","crs":true}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B777":"E+RUN-UP"}'
+ok "patch : ratings suit les Type Ratings" "$(curl -s -H "$A" -X PATCH -d '{"typeRatings":[{"t":"B777","lic":"E+F","crs":true}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B777":"E+F"}'
+ok "approval général compté dans ratings" "$(curl -s -H "$A" -X PATCH -d '{"typeRatings":[{"t":"B747","m":"-400","lic":"I","crs":true},{"t":"B767","lic":"I","crs":true}],"approvals":[{"code":"E","label":"EASA","types":["B747"]}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B747":"I+E","B767":"I"}'
+ok "Type Rating : catégorie maison gardée" "$(curl -s -H "$A" -X PATCH -d '{"typeRatings":[{"t":"B777","lic":"E+RUN-UP","crs":true}]}' $U/docs/staff/str >/dev/null; curl -s -H "$B" $U/docs/staff/str)" '"ratings":{"B777":"E+RUN-UP"}'
 echo "> charge sheet"
 ok "bureau : ligne de Charge Sheet" "$(curl -s -H "$B" -X PUT -d '{"date":"2026-11-19","company":"MT","reg":"9H-ABC","rotation":"261119-9HABC-MT01","type":"TLV Rotation","workType":"PFSC (MT Transit 767)","qty":1,"price":2735}' $U/docs/chargeLines/cl1)" '"ok":true'
 ok "terrain : Charge Sheet invisible" "$(curl -s -H "$HT" $U/docs/chargeLines)" '"docs":\[\]'
@@ -1122,6 +1123,73 @@ ok "le client voit son premier admin" "$(php -r '$p=new PDO("sqlite:".$argv[1]);
 no "le premier admin n'est pas chez Challenge" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT GROUP_CONCAT(name) FROM ways_users")->fetchColumn();' $T/t.db)" 'Dan Delta'
 ok "console : pas de suspension de sa propre équipe" "$(curl -s -H "$OP" -H "$W" -X PATCH -d '{"status":"suspended"}' $U/platform/orgs/ways)" 'cannot suspend'
 ok "console : réglages du portail" "$(curl -s -H "$OP" -H "$W" $U/platform/settings)" '"portalEnabled":false'
+# --- plusieurs stations dans l'organisme (api/station.php) ---
+echo "> plusieurs stations"
+L="X-Station: LGG"; G="X-Station: CGN"; say() { curl -s "${@:2}" -X POST -d "$(php -r 'echo json_encode(["text"=>$argv[1]]);' "$1")" $U/assistant/say; }
+ok "une seule station au départ" "$(curl -s -H "$A" $U/auth/me)" '"station":"TLV","mainStation":{"code":"TLV"[^}]*},"stations":\[{"code":"TLV"[^]{]*}\]'
+ok "station : refusée au bureau" "$(curl -s -H "$B" -X PUT -d '{"name":"Liège"}' $U/docs/stations/LGG)" 'Only Headquarters'
+ok "station : code IATA exigé" "$(curl -s -H "$A" -X PUT -d '{"name":"Liège"}' $U/docs/stations/Liege)" '3 or 4 letters'
+ok "station : nom exigé" "$(curl -s -H "$A" -X PUT -d '{"name":" "}' $U/docs/stations/LGG)" 'a name'
+ok "station : fuseau vérifié" "$(curl -s -H "$A" -X PUT -d '{"name":"Liège","timeZone":"Europe/Liege"}' $U/docs/stations/LGG)" 'Unknown time zone'
+ok "station : la principale n'a pas de fiche" "$(curl -s -H "$A" -X PUT -d '{"name":"Tel Aviv"}' $U/docs/stations/TLV)" 'main station'
+ok "station LGG créée" "$(curl -s -H "$A" -X PUT -d '{"name":"Liège","icao":"ebLG","timeZone":"Europe/Brussels"}' $U/docs/stations/LGG)" '"ok":true'
+ok "station CGN créée" "$(curl -s -H "$A" -X PUT -d '{"name":"Cologne","timeZone":"Europe/Berlin"}' $U/docs/stations/CGN)" '"ok":true'
+ok "code de la station principale verrouillé" "$(curl -s -H "$A" -X PATCH -d '{"stationCode":"BRU"}' $U/docs/settings/company)" 'can no longer be changed'
+# chacun sa station : Marc à Liège seulement, Bea mobile (Tel Aviv et Liège)
+curl -s -H "$A" -X PUT -d '{"name":"Bea Bureau","email":"bea@example.test","function":"engineer","stations":["TLV","lgg","LGG"]}' $U/docs/staff/sbea >/dev/null
+ok "stations cochées, sans doublon" "$(curl -s -H "$A" $U/docs/staff/sbea)" '"stations":\["TLV","LGG"\]'
+ok "station inconnue refusée dans une fiche" "$(curl -s -H "$A" -X PATCH -d '{"stations":["XXX"]}' $U/docs/staff/s1)" 'Unknown or closed station'
+ok "bureau mobile : ne coche pas de station" "$(curl -s -H "$B" -X PATCH -d '{"stations":["CGN"]}' $U/docs/staff/sbea)" 'managed by Headquarters'
+curl -s -H "$A" -X PATCH -d '{"function":"mechanic","sysAdmin":false,"stations":["LGG"]}' $U/docs/staff/s1 >/dev/null
+R=$(curl -s -H "$HT" $U/auth/me); ok "une seule station : connecté directement à Liège" "$R" '"station":"LGG"'; no "une seule station : pas d'autre choix" "$R" '"code":"CGN"\|"code":"TLV","name":"[^"]*","main"'
+ok "mobile : Tel Aviv et Liège au choix" "$(curl -s -H "$B" $U/auth/me)" '"stations":\[{"code":"TLV"[^}]*},{"code":"LGG"[^}]*}\]'
+ok "administrateur : toutes les stations" "$(curl -s -H "$A" $U/auth/me)" '"code":"CGN"'
+R=$(curl -s -H "$HT" -H "X-Station: TLV" $U/docs/handovers); ok "station refusée à qui n'y est pas" "$R" 'do not have access to station TLV'; ok "station refusée : signalé au navigateur" "$R" '"station":false'
+ok "mobile : pas d'accès à une station non cochée" "$(curl -s -H "$B" -H "$G" $U/docs/tools)" 'do not have access'
+# données séparées
+curl -s -H "$B" -X PUT -d '{"plate":"TLV-VAN"}' $U/docs/vehicles/vst >/dev/null
+ok "même identifiant dans deux stations" "$(curl -s -H "$B" -H "$L" -X PUT -d '{"plate":"LGG-VAN"}' $U/docs/vehicles/vst)" '"ok":true'
+ok "véhicule de Tel Aviv intact" "$(curl -s -H "$B" $U/docs/vehicles/vst)" 'TLV-VAN'; ok "véhicule de Liège" "$(curl -s -H "$HT" $U/docs/vehicles/vst)" 'LGG-VAN'
+R=$(curl -s -H "$HT" $U/docs/vehicles); no "liste : rien de Tel Aviv à Liège" "$R" 'TLV-VAN\|1-TER-001'
+ok "clients communs aux stations" "$(curl -s -H "$B" -H "$L" $U/docs/clients)" 'Grâce-Hollogne'
+ok "personnel commun aux stations" "$(curl -s -H "$HT" $U/docs/staff)" 'Autre Personne'
+R=$(curl -s -H "$B" -H "$L" "$U/changes?since=0&colls=vehicles,staff,settings"); ok "mises à jour : noms simples" "$R" '"coll":"vehicles","id":"vst"'; no "mises à jour : rien d'une autre station" "$R" 'TLV-VAN\|vehicles@'
+ok "suppression limitée à sa station" "$(curl -s -H "$B" -H "$L" -X DELETE $U/docs/vehicles/vst; curl -s -H "$B" $U/docs/vehicles/vst)" 'TLV-VAN'
+# réglages : communs ou de la station
+R=$(curl -s -H "$A" -H "$L" $U/docs/settings/company); ok "réglages de Liège : code et fuseau" "$R" '"stationCode":"LGG".*"timeZone":"Europe/Brussels"'; ok "réglages communs partagés" "$R" 'Station Test'
+curl -s -H "$A" -H "$L" -X PATCH -d '{"gustKt":33,"stationName":"Liège Airport","phone":"+32 4 000"}' $U/docs/settings/company >/dev/null
+R=$(curl -s -H "$A" $U/docs/settings/company); no "réglage de Liège absent de Tel Aviv" "$R" '"gustKt":33\|Liège Airport'; ok "réglage commun modifié depuis Liège" "$R" '+32 4 000'; ok "code principal intact" "$R" '"stationCode":"TLV"'
+ok "nom de la station mis à jour" "$(curl -s -H "$A" $U/docs/stations/LGG)" 'Liège Airport'
+# personnel mobile : jours déjà pris ailleurs
+curl -s -H "$B" -X PUT -d '{"staffId":"sbea","month":"2027-03","days":{"4":{"c":"D"},"5":{"c":"OFF"}}}' $U/docs/roster/sbea_2027-03 >/dev/null
+R=$(curl -s -H "$B" -H "$L" "$U/stations/roster?month=2027-03"); ok "mobile : jour déjà planifié à Tel Aviv" "$R" '"sbea":{"4":\[{"st":"TLV","c":"D"}\]}'
+# numéros et Notion
+no "Notion : rien d'écrit pour une station sans page choisie" "$(curl -s -H "$A" -H "$L" $U/notion/status)" '"parent":"[^"]'
+# notes d'équipe par station
+curl -s -H "$B" -H "$L" -X PUT -d '{"title":"Note Liège","body":"x","team":true}' $U/docs/notes/nlgg >/dev/null
+no "note d'équipe de Liège absente de Tel Aviv" "$(curl -s -H "$A" $U/docs/notes)" 'Note Liège'; ok "note d'équipe visible à Liège" "$(curl -s -H "$HT" $U/docs/notes)" 'Note Liège'
+# sauvegarde : tout, avec la station
+R=$(curl -s -H "$A" -H "$L" -X PUT -d '{"title":"Pushback LGG"}' $U/docs/situations/sst; curl -s -H "$A" $U/export); ok "sauvegarde : données de chaque station" "$R" '"situations@LGG"'
+ok "restauration d'une autre station" "$(curl -s -H "$A" -X POST -d '{"tires@LGG":[{"id":"tst","ref":"T1"}]}' $U/import; curl -s -H "$HT" $U/docs/tires)" '"tst"'
+(php -S 127.0.0.1:8770 "$D/anthropic-mock.php" >/dev/null 2>&1 &); sleep 0.5
+curl -s -H "$A" -X POST -d '{"cap":500}' $U/assistant/config >/dev/null   # le plafond a été atteint exprès plus haut
+# Huginn : change de station, dans la limite des droits de la personne
+R=$(say 'Station LGG : {"tool":"create_record","in":{"collection":"needs","data":{"title":"Torque wrench","status":"asked"}}}' -H "$B"); ok "Huginn travaille dans une autre station" "$R" '"st":"LGG"'
+ok "Huginn : besoin créé à Liège" "$(curl -s -H "$B" -H "$L" $U/docs/needs)" 'Torque wrench'; no "Huginn : rien à Tel Aviv" "$(curl -s -H "$B" $U/docs/needs)" 'Torque wrench'
+ok "Huginn : station non cochée refusée" "$(say 'Station CGN : {"tool":"search_records","in":{"collection":"needs"}}' -H "$B")" "pas accès à la station CGN"
+ok "Huginn : fiche staff refusée au bureau" "$(say 'Outil {"tool":"update_record","in":{"collection":"staff","id":"s2","changes":{"phone":"999"}}}' -H "$B")" 'managed by Headquarters'
+say 'Outil {"tool":"update_record","in":{"collection":"staff","id":"s2","changes":{"stations":["CGN","LGG"]}}}' -H "$A" >/dev/null; ok "Huginn : un administrateur affecte une personne" "$(curl -s -H "$A" $U/docs/staff/s2)" '"stations":\["CGN","LGG"\]'
+say 'Outil {"tool":"create_record","in":{"collection":"stations","data":{"code":"BRU","name":"Brussels","timeZone":"Europe/Brussels"}}}' -H "$A" >/dev/null; ok "Huginn : un administrateur crée une station" "$(curl -s -H "$A" $U/docs/stations/BRU)" 'Brussels'
+# WhatsApp : la station choisie reste ouverte pour les messages suivants
+wa "$(wamsg 32475123456 wamid.ST1 'Station LGG : {\"tool\":\"search_records\",\"in\":{\"collection\":\"needs\"}}')" >/dev/null; sleep 2
+wa "$(wamsg 32475123456 wamid.ST2 'Outil {\"tool\":\"create_record\",\"in\":{\"collection\":\"needs\",\"data\":{\"title\":\"WA need\",\"status\":\"asked\"}}}')" >/dev/null; sleep 2
+ok "WhatsApp : message suivant dans la station choisie" "$(curl -s -H "$B" -H "$L" $U/docs/needs)" 'WA need'; no "WhatsApp : rien à Tel Aviv" "$(curl -s -H "$B" $U/docs/needs)" 'WA need'
+pkill -f "127.0.0.1:8770" || true
+# fermeture et suppression
+ok "fermeture refusée : quelqu'un n'a que cette station" "$(curl -s -H "$A" -X PATCH -d '{"active":false}' $U/docs/stations/LGG)" 'only has station LGG'
+ok "suppression refusée : du personnel y est affecté" "$(curl -s -H "$A" -X DELETE $U/docs/stations/CGN)" 'assigned to CGN'
+ok "station vide supprimée" "$(curl -s -H "$A" -X DELETE $U/docs/stations/BRU)" '"ok":true'
+curl -s -H "$A" -X PATCH -d '{"stations":[]}' $U/docs/staff/s1 >/dev/null; ok "rien de coché = station principale" "$(curl -s -H "$HT" $U/auth/me)" '"station":"TLV"'
 # garde-fou : toute requête SQL passe par db() (TenantPDO) → aucune connexion PDO ouverte ailleurs
 no "aucune connexion SQL hors db()" "$(grep -ln 'new PDO(' $D/../api/*.php | grep -v install.php)" 'php'
 echo "> sécurité de la connexion"

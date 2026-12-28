@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= état & stockage ======================= */
-const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "inspections", "stock", "stockTx", "stockLocs", "stockParts", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
+const COLS = ["staff", "stations", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "inspections", "stock", "stockTx", "stockLocs", "stockParts", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
 const S = { settings: {}, loaded: {}, slow: false };
 COLS.forEach(c => S[c] = []);
 let db = null, assets = null, downloads = null, userCap = null, mode = "loading", readOnly = false;
@@ -337,7 +337,7 @@ function loginGate() {
 }
 async function connectServer() {
   if (!window.WaysAPI) await loadScript("client/ways-api.js");
-  const mk = (token, onUnauthorized) => WaysAPI({ base: "api/", token, methodOverride: true, onUnauthorized, onStatus: st => { if (st === "offline" && !S.offline) { S.offline = true; render(); } else if (st === "online" && S.offline) { S.offline = false; render(); } },
+  const mk = (token, onUnauthorized) => WaysAPI({ base: "api/", token, methodOverride: true, onUnauthorized, station: () => STN.cur, onStationLost: stnLost, onStatus: st => { if (st === "offline" && !S.offline) { S.offline = true; render(); } else if (st === "online" && S.offline) { S.offline = false; render(); } },
     onQueue: n => { if (S.pending !== n) { S.pending = n; render(); } }, onSync: offSynced });
   let configured = false;
   try { configured = !!(await apiPublic("GET", "auth/status")).configured; lsSet("st-configured", configured ? "1" : ""); } catch (e) { if (!e.status) configured = lsGet("st-configured") === "1"; }
@@ -346,20 +346,21 @@ async function connectServer() {
     /* session expirée (8 h) pendant l'utilisation : retour à l'écran de connexion */
     const mkS = t => mk(t, () => { if (lsGet(SESSION_LS) === t) { lsSet(SESSION_LS, ""); lsSet("st-expired", "1"); location.reload(); } });
     if (token) { const api = mkS(token);
-      try { const me = await api.call("GET", "auth/me"); ME = me.user; API = api; SBX = me.sandbox || null; if (typeof SESS !== "undefined") SESS = me.session || null; lsSet(ME_LS, JSON.stringify(ME)); return api; }
+      try { const me = await api.call("GET", "auth/me"); ME = me.user; API = api; SBX = me.sandbox || null; if (typeof SESS !== "undefined") SESS = me.session || null; lsSet(ME_LS, JSON.stringify(ME)); await stnConnect(me); return api; }
       catch (e) { const old = (() => { try { return JSON.parse(lsGet(ME_LS)); } catch { return null; } })();
-        if (!e.status && old) { ME = old; API = api; S.offline = true; return api; }   // pas de réseau : on continue avec la copie locale
+        if (!e.status && old) { ME = old; API = api; S.offline = true; await stnConnect(null); return api; }   // pas de réseau : on continue avec la copie locale
         lsSet(SESSION_LS, ""); } }
     const r = await loginGate();
-    lsSet(SESSION_LS, r.token); ME = r.user; lsSet(ME_LS, JSON.stringify(ME)); if (ME && ME.sysAdminPending) setTimeout(() => toast(tr("Droit Administrateur système en attente : activez la double authentification (Sécurité) puis reconnectez-vous.")), 1500); API = mkS(r.token); if (typeof SESS !== "undefined") SESS = { since: Date.now(), expires: Date.now() + (r.hours || 8) * 3600000 }; return API;
+    lsSet(SESSION_LS, r.token); ME = r.user; lsSet(ME_LS, JSON.stringify(ME)); if (ME && ME.sysAdminPending) setTimeout(() => toast(tr("Droit Administrateur système en attente : activez la double authentification (Sécurité) puis reconnectez-vous.")), 1500); API = mkS(r.token); if (typeof SESS !== "undefined") SESS = { since: Date.now(), expires: Date.now() + (r.hours || 8) * 3600000 };
+    await stnConnect(await API.call("GET", "auth/me").catch(() => null), true); return API;
   }
   /* connexion par code pas encore configurée : clé d'accès provisoire */
   let key = lsGet(KEY_LS), msg = "";
   for (;;) {
     if (!key) key = await keyGate(msg);
     const api = mk(key);
-    try { await api.list("settings"); API = api; lsSet(KEY_LS, key); ME = { name: "Clé d'accès", role: "admin", key: true }; return api; }
-    catch (e) { if (!e.status && lsGet(KEY_LS) === key) { API = api; ME = { name: "Clé d'accès", role: "admin", key: true }; S.offline = true; return api; } msg = /autoris|401/i.test(e.message) ? "Clé d'accès refusée." : "Le serveur ne répond pas. Vérifiez la connexion puis réessayez."; key = ""; }
+    try { await api.list("settings"); API = api; lsSet(KEY_LS, key); ME = { name: "Clé d'accès", role: "admin", key: true }; await stnConnect(await api.call("GET", "auth/me").catch(() => null)); return api; }
+    catch (e) { if (!e.status && lsGet(KEY_LS) === key) { API = api; ME = { name: "Clé d'accès", role: "admin", key: true }; S.offline = true; await stnConnect(null); return api; } msg = /autoris|401/i.test(e.message) ? "Clé d'accès refusée." : "Le serveur ne répond pas. Vérifiez la connexion puis réessayez."; key = ""; }
   }
 }
 /* Adaptateurs : même interface que les capacités claude.ai utilisées par l'application */
@@ -389,7 +390,7 @@ async function init() {
   if (SERVER) {
     try {
       const api = await connectServer();
-      if (api.offline) api.offline((ME.key ? "key" : ME.id || ME.email) + (SBX ? ":sbx" : ""));   // environnement de test : copie locale et file d'attente à part
+      if (api.offline) api.offline((ME.key ? "key" : ME.id || ME.email) + (SBX ? ":sbx" : "") + (stnIsMain() ? "" : "@" + stnCode()));   // environnement de test, autre station : copie locale et file d'attente à part
       db = serverDb(api); assets = serverAssets(api);
       offSw();
       if (typeof aiStart === "function") aiStart();
@@ -470,7 +471,7 @@ function renderNav() {
   const badgeTip = { flotte: n => `${plural(n, "panne")} en cours (onglet Pannes)`, etalonnage: n => `${n} tool${n > 1 ? "s" : ""}: calibration overdue or due within ${dueUrgent()} days`, stock: n => `${n} lot${n > 1 ? "s" : ""}: shelf life expired or ending within ${dueUrgent()} days`,
     besoins: n => `${plural(n, "besoin")} à approuver`, situations: n => `${plural(n, "situation")} ouverte(s) à ramener à la normale`, expirations: n => `${plural(n, "échéance")} expirée(s)`, consignes: n => `${plural(n, "consigne")} à lire et signer` };
   document.getElementById("nav").innerHTML =
-    `<a href="#dashboard" class="brand-wrap" aria-label="Tableau de bord"><span class="logo-tile">${logoSvg()}</span><span><span class="brand">my<i>-</i>145<i>-</i>station</span><span class="brand-sub">${esc([settings().stationCode, settings().name].filter(Boolean).join(" · "))}</span></span></a>` +
+    `<a href="#dashboard" class="brand-wrap" aria-label="Tableau de bord"><span class="logo-tile">${logoSvg()}</span><span><span class="brand">my<i>-</i>145<i>-</i>station</span><span class="brand-sub">${esc([settings().stationCode, settings().name].filter(Boolean).join(" · "))}</span></span></a>` + (stnMine().length > 1 ? `<div class="stn-nav">${stnPill()}</div>` : "") +
     `<button class="nav-fold" data-a="nav-fold" aria-expanded="${!navFolded()}" title="${navFolded() ? "Show the menu" : "Hide the menu"}"><span class="nf-d">${navFolded() ? "»" : "« Hide menu"}</span><span class="nf-p">${navFolded() ? "☰ Menu" : "▲ Hide"}</span></button>` +
     
     `<div class="lang-switch theme-switch" role="group" aria-label="Thème"><button data-a="set-theme" data-t="light" class="${curTheme() === "light" ? "on" : ""}" aria-pressed="${curTheme() === "light"}">☀ Clair</button><button data-a="set-theme" data-t="dark" class="${curTheme() === "dark" ? "on" : ""}" aria-pressed="${curTheme() === "dark"}">☾ Sombre</button></div>` + a11yHtml() +
@@ -594,7 +595,7 @@ function tabs(routeKey, list) {
 }
 const curTab = (routeKey, def) => UI.tab[routeKey] || def;
 function head(title, sub, actions, lead) {
-  return `<div class="topline"><button class="msg-btn" data-a="toast-log" title="${esc(tr("Messages système des 3 derniers jours"))}">${esc(tr("Messages"))} <b data-toast-n>${toastLog().length}</b></button>${typeof profilePill === "function" && SERVER && ME ? profilePill() : ""}</div><div class="head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${lead ? `<div class="actions lead-acts">${lead}</div>` : ""}<div class="actions">${actions || ""}</div></div>`;
+  return `<div class="topline"><button class="msg-btn" data-a="toast-log" title="${esc(tr("Messages système des 3 derniers jours"))}">${esc(tr("Messages"))} <b data-toast-n>${toastLog().length}</b></button>${stnPill()}${typeof profilePill === "function" && SERVER && ME ? profilePill() : ""}</div><div class="head"><div><h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${lead ? `<div class="actions lead-acts">${lead}</div>` : ""}<div class="actions">${actions || ""}</div></div>`;
 }
 const dis = () => readOnly ? "disabled" : "";
 function searchBar(placeholder, filters) {

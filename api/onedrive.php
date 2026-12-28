@@ -50,6 +50,8 @@ function od_graph($method, $path, $body = null, $ctype = 'application/json') {
     if ($st >= 400 || !is_array($d)) throw new RuntimeException('OneDrive : ' . (string) ($d['error']['message'] ?? "erreur HTTP $st"));
     return $d;
 }
+/* une autre station que la principale range ses scans dans son propre dossier (LGG/2026-11/…) */
+function od_station($rel) { $c = st_cur(); return $c === '' || $rel === $c || str_starts_with($rel, "$c/") ? $rel : trim("$c/$rel", '/'); }
 /* dossier d'un avion du shift : <racine>/<AAAA-MM>/<AAAA-MM-JJ> Day|Night/<IMMAT> */
 function od_item_folder(array $it) {
     $ho = (string) ($it['ho'] ?? ''); $date = substr($ho, 0, 10); $sh = function_exists('shift_name') && preg_match(SHIFT_ID_RE, $ho) ? shift_name($ho) : (substr($ho, 11) === 'night' ? 'Night' : 'Day');
@@ -87,7 +89,7 @@ function onedrive_routes($route, $parts, $method, $who, $role) {
             $it = json_decode($r['data'], true) ?: [];
             if (($it['kind'] ?? '') !== 'visit') fail(400, 'Les scans se rangent par avion du shift.');
             $name = od_seg(pathinfo((string) $f['name'], PATHINFO_FILENAME)) . (($e = strtolower(pathinfo((string) $f['name'], PATHINFO_EXTENSION))) !== '' ? '.' . od_seg($e) : '');
-            $rel = od_item_folder($it) . '/' . gmdate('His') . ' ' . $name;
+            $rel = od_station(od_item_folder($it)) . '/' . gmdate('His') . ' ' . $name;
             $d = od_graph('PUT', 'root:/' . od_enc(od_full($rel)) . ':/content?@microsoft.graph.conflictBehavior=rename', file_get_contents($f['tmp_name']), 'application/octet-stream');
             $file = ['name' => (string) ($d['name'] ?? $name), 'url' => (string) ($d['webUrl'] ?? ''), 'id' => (string) ($d['id'] ?? ''), 'path' => $rel, 'at' => gmdate('c'), 'by' => (string) ($GLOBALS['ME_NAME'] ?: $who['label'])];
             $it['scans'] = array_slice(array_merge((array) ($it['scans'] ?? []), [$file]), -100);
@@ -95,7 +97,7 @@ function onedrive_routes($route, $parts, $method, $who, $role) {
             out(['ok' => true, 'file' => $file]);
         }
         if ($act === 'list' && $method === 'POST') {
-            $b = body_json(); $p = od_full((string) ($b['path'] ?? ''));
+            $b = body_json(); $b['path'] = od_station((string) ($b['path'] ?? '')); $p = od_full($b['path']);
             $d = od_graph('GET', 'root:/' . od_enc($p) . ':/children?$top=200&$select=name,folder,file,webUrl,size,lastModifiedDateTime');
             $items = []; foreach ((array) ($d['value'] ?? []) as $x) $items[] = ['name' => (string) ($x['name'] ?? ''), 'folder' => isset($x['folder']), 'url' => (string) ($x['webUrl'] ?? ''), 'size' => (int) ($x['size'] ?? 0), 'at' => (string) ($x['lastModifiedDateTime'] ?? '')];
             out(['path' => od_rel((string) ($b['path'] ?? '')), 'items' => $items]);

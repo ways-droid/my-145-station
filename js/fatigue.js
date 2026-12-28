@@ -75,13 +75,13 @@ const fatSpan = x => x.spans.map(s => { const n = Math.round((Date.parse(fatYMD(
 /* onglet Roster → Fatigue */
 function rosterFatigue() {
   const ym = UI.rmonth, from = ym + "-01", to = `${ym}-${pad(ymDays(ym))}`, cfg = fatCfg(), idx = fatIdx();
-  const ppl = rosterStaff().sort(staffSort);
+  const ppl = rosterPpl(ym).sort(staffSort);
   const rows = ppl.map(p => { const ds = fatPerson(p.id, from, to, idx), al = ds.filter(x => x.alerts.length);
     const rests = ds.map(x => x.rest).filter(r => r != null && r < 48);
     return { p, ds, al, work: ds.filter(x => x.work).length, nights: ds.filter(x => x.night).length, h: ds.reduce((a, x) => a + x.h, 0), on: ds.reduce((a, x) => a + x.on, 0), minRest: rests.length ? Math.min(...rests) : null }; });
   const soon = [], t0 = today(), t1 = addDays(t0, 14);
   for (const p of ppl) for (const x of fatPerson(p.id, t0, t1, idx)) for (const a of x.alerts) soon.push({ p, d: x.date, a });
-  return `<div class="panel"><div class="pad hint">${esc(tr("Calcul automatique depuis le roster et les shifts : le service suit l'équipe du roster, prolongée si le dernier avion affecté part après la fin du shift. « Sur avion » va de l'arrivée du premier avion affecté au départ du dernier, temps entre deux avions compris."))}
+  return `<div class="panel">${ppl.some(p => stnOf(p).length > 1) ? `<div class="banner warn">Mobile staff: only the duties planned at ${esc(stnCode())} are counted here. Days worked in another station are not included.</div>` : ""}<div class="pad hint">${esc(tr("Calcul automatique depuis le roster et les shifts : le service suit l'équipe du roster, prolongée si le dernier avion affecté part après la fin du shift. « Sur avion » va de l'arrivée du premier avion affecté au départ du dernier, temps entre deux avions compris."))}
       ${esc(tr("Seuils"))} : ${esc(tr("service"))} ≤ ${cfg.maxDuty} h · ${esc(tr("repos"))} ≥ ${cfg.minRest} h · ≤ ${cfg.maxDays} ${esc(tr("jours d'affilée"))} · ≤ ${cfg.maxNights} ${esc(tr("nuits d'affilée"))} · ≤ ${cfg.max7} h ${esc(tr("sur 7 jours"))}${isAdmin() ? ` · <a href="#parametres">${esc(tr("modifier"))}</a>` : ""}.</div></div>
     ${soon.length ? `<div class="banner bad"><b>${esc(tr("À corriger dans les 14 prochains jours"))}</b><br>${soon.slice(0, 12).map(x => `${fmtDate(x.d)} · <b>${esc(x.p.name)}</b> : ${esc(x.a)}`).join("<br>")}${soon.length > 12 ? `<br>… +${soon.length - 12}` : ""}</div>` : `<div class="banner good">${esc(tr("Aucune alerte de fatigue dans les 14 prochains jours."))}</div>`}
     <div class="panel"><div class="tablewrap"><table><thead><tr><th>Nom</th><th class="r">${esc(tr("Jours travaillés"))}</th><th class="r">${esc(tr("Nuits"))}</th><th class="r">${esc(tr("Heures de service"))}</th><th class="r">${esc(tr("Heures sur avion"))}</th><th class="r">${esc(tr("Repos le plus court"))}</th><th>${esc(tr("Alertes"))}</th></tr></thead><tbody>

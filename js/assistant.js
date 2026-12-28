@@ -15,14 +15,18 @@ const AI_OPEN = { staff: "staff-open", vehicles: "veh-open", tools: "tool-open",
 /* beaucoup d'actions (ex. 40 fiches modifiées) : un résumé repliable et « Tout annuler » plutôt que 40 cartes */
 function aiActions(list, mi) {
   list = list || []; if (list.length <= 4) return list.map((a, ai) => aiActionCard(a, mi, ai)).join("");
-  const live = list.map((a, ai) => [a, ai]).filter(([a]) => !["delete", "stock"].includes(a.op) && a.state !== "undone");
+  const live = list.map((a, ai) => [a, ai]).filter(([a]) => !["delete", "stock"].includes(a.op) && a.state !== "undone" && !aiElse(a));
   const dels = list.map((a, ai) => [a, ai]).filter(([a]) => a.op === "delete");
   return `<div class="ai-act done-ok"><div class="ai-act-t">✓ ${list.length - dels.length} ${esc(tr("modifications"))}${list.length - dels.length - live.length ? ` · ${list.length - dels.length - live.length} ${esc(tr("annulées"))}` : ""}</div>
     <details><summary class="small">${esc(tr("Voir le détail"))}</summary><div class="stack-s" style="margin-top:6px">${list.map((a, ai) => a.op === "delete" ? "" : aiActionCard(a, mi, ai)).join("")}</div></details>
     ${live.length ? `<div class="row-g"><button class="btn sm" data-ai-undoall="${mi}">${esc(tr("Tout annuler"))}</button></div>` : ""}</div>${dels.map(([a, ai]) => aiActionCard(a, mi, ai)).join("")}`;
 }
 /* ce que Huginn a fait (créé / modifié : déjà enregistré, avec « Annuler ») ou propose (suppression : à confirmer) */
+/* action faite dans une autre station que celle ouverte : elle s'ouvre et s'annule là-bas, sinon on toucherait la mauvaise station */
+const aiElse = a => a.st && a.st !== stnCode() && STN_SCOPED.has(a.coll) ? a.st : "";
 function aiActionCard(a, mi, ai) {
+  const el = aiElse(a);
+  if (el && a.state !== "undone" && !["stock", "setting", "whatsapp"].includes(a.op)) return `<div class="ai-act done-ok"><div class="ai-act-t">📍 ${esc(el)} · ${esc(tr(a.op === "create" ? "Créé" : a.op === "delete" ? "Supprimer" : a.op === "deleted" ? "Supprimé" : "Modifié"))} : ${esc(a.label)}</div><div class="small muted">Open station ${esc(el)} to see or undo this.</div></div>`;
   const open = AI_OPEN[a.coll] && a.state !== "undone" && a.op !== "delete" && a.op !== "deleted" ? `<button class="btn sm" data-a="${AI_OPEN[a.coll]}" data-id="${esc(a.id)}">${esc(tr("Ouvrir"))}</button>` : "";
   if (a.op === "delete") {
     const st = a.state === "done" ? `<span class="chip">${esc(tr("Supprimé"))}</span>` : a.state === "skip" ? `<span class="chip">${esc(tr("Gardé"))}</span>` : "";
@@ -160,7 +164,7 @@ function aiRender() {
     aiMark(mi, ai, "undone", `(J'ai annulé ce que tu avais fait sur ${a.label}.)`); aiRender(); });
   p.querySelectorAll("[data-ai-undoall]").forEach(x => x.onclick = () => confirmBox(tr("Annuler toutes les modifications faites par Huginn dans cette réponse ?"), async () => {
     const mi = +x.dataset.aiUndoall, acts = TH.view[mi].actions; let n = 0;
-    for (let ai = acts.length - 1; ai >= 0; ai--) { const a = acts[ai]; if (["delete", "stock"].includes(a.op) || a.state === "undone") continue;
+    for (let ai = acts.length - 1; ai >= 0; ai--) { const a = acts[ai]; if (["delete", "stock"].includes(a.op) || a.state === "undone" || aiElse(a)) continue;
       try { await aiUndo(a); a.state = "undone"; n++; await aiMark(mi, ai, "undone", ""); } catch (e) { toast(tr(e.message || "Erreur")); break; } }
     API.call("POST", "assistant/mark", { i: mi, a: -1, state: "note", note: `(J'ai annulé ${n} de tes modifications.)` }).catch(() => {});
     toast(`${n} ${tr("modifications annulées")}`); aiRender(); }, tr("Tout annuler")));

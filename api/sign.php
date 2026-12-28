@@ -43,7 +43,10 @@ function sign_row_hash($r) { return hash('sha256', implode('|', [$r['prev_hash']
 
 /* un fichier joint à une fiche signée ne s'efface plus */
 function sign_file_locked($fid) {
-    foreach (array_keys(SIGN_DOCS) as $c) foreach (coll_docs($c) as $d) if (!empty($d['signs']) && in_array($fid, sign_file_ids($d), true)) return true;
+    foreach (st_all_keys() as $st) if (st_with($st, function () use ($fid) {   // toutes les stations
+        foreach (array_keys(SIGN_DOCS) as $c) foreach (coll_docs($c) as $d) if (!empty($d['signs']) && in_array($fid, sign_file_ids($d), true)) return true;
+        return false;
+    })) return true;
     return false;
 }
 function sign_doc($coll, $id) { $r = get_doc($coll, $id); return ($r && !$r['deleted']) ? (json_decode($r['data'], true) ?: []) : null; }
@@ -136,8 +139,9 @@ const INSP_CHECKS = [
 const INSP_NA = ['type', 'caps', 'shelf', 'adllp', 'store', 'acc', 'found', 'func'];          // points qui peuvent être « sans objet »
 const INSP_DECISION = ['accept' => 'accepted', 'quarantine' => 'quarantine', 'reject' => 'rejected'];
 
-/* n° donné par le serveur : <préfixe>-<année>-<suite>, jamais réutilisé (inspections RI, lots de stock ST) */
+/* n° donné par le serveur : <préfixe>-<année>-<suite> (autre station que la principale : <préfixe>-<CODE>-<année>-<suite>), jamais réutilisé (inspections RI, lots de stock ST) */
 function doc_number($pre, $coll) {
+    if (st_cur() !== '') $pre .= '-' . st_cur();
     if (sbx_id()) return "$pre-TEST-" . strtoupper(bin2hex(random_bytes(2)));
     $y = gmdate('Y'); $k = strtolower($pre) . "_$y"; $pdo = db();
     $up = $pdo->prepare('UPDATE ways_meta SET v = v + 1 WHERE k = ?'); $up->execute([$k]);

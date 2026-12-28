@@ -19,6 +19,7 @@
 //  GET    files/{id}                    lecture d'un fichier
 //  DELETE files/{id}                    suppression d'un fichier
 //  GET|POST sign/{coll}/{id}            signature numérique (voir api/sign.php)
+//  GET    stations/roster               personnel mobile planifié ailleurs (voir api/station.php)
 //  POST   stock/{mouvement}             stock de pièces (voir api/stock.php)
 
 require __DIR__ . '/lib.php';
@@ -63,6 +64,7 @@ try {
     sbx_guard($route, $parts, $method);   // hors transaction (MySQL valide implicitement toute transaction sur un CREATE)
     $role = role_of($who);
     $pdo  = db();
+    st_init($route, $role);                              // station de la requête (en-tête X-Station) : api/station.php
     platform_routes($route, $parts, $method, $who);   // organismes (clé d'accès de la plateforme seulement)
     auth_private_routes($route, $parts, $method, $who);
     assistant_routes($route, $parts, $method, $who, $role);
@@ -78,15 +80,17 @@ try {
     sign_routes($route, $parts, $method, $who, $role);   // signature numérique
     stock_routes($route, $parts, $method, $who, $role);   // stock de pièces
 
+    station_routes($route, $parts, $method);
+
     // ---------- Documents ----------
-    if ($route === 'docs' && kv_get('roster_sync_v') !== '3' && !(function_exists('sbx_id') && sbx_id())) { kv_set('roster_sync_v', '3'); try { roster_resync_all(); } catch (Throwable $e) { error_log('roster resync: ' . $e->getMessage()); } }
+    if ($route === 'docs' && st_cur() === '' && kv_get('roster_sync_v') !== '3' && !(function_exists('sbx_id') && sbx_id())) { kv_set('roster_sync_v', '3'); try { roster_resync_all(); } catch (Throwable $e) { error_log('roster resync: ' . $e->getMessage()); } }
     if ($route === 'docs') {
         $coll = check_coll($parts[1] ?? '');
         $id   = isset($parts[2]) ? check_id(rawurldecode($parts[2])) : null;
 
         if ($id === null && $method === 'GET') {
             $docs = [];
-            foreach (sbx_rows($coll) as $r) { $o = perm_out($role, doc_out($coll, $r['id'], $r)); if ($o && $o['data'] !== null) $docs[] = $o; }
+            foreach (coll_rows($coll) as $r) { $o = perm_out($role, doc_out($coll, $r['id'], $r)); if ($o && $o['data'] !== null) $docs[] = $o; }
             out(['rev' => current_rev(), 'docs' => $docs]);
         }
         if ($id === null) fail(405, 'Méthode non permise');
@@ -134,15 +138,12 @@ try {
     // ---------- Changements (polling) ----------
     if ($route === 'changes' && $method === 'GET') {
         $since = max(0, (int) ($_GET['since'] ?? 0));
-        $colls = array_filter(explode(',', $_GET['colls'] ?? ''));
+        $colls = array_values(array_filter(explode(',', $_GET['colls'] ?? '')));
         foreach ($colls as $c) check_coll($c);
-        $sql = 'SELECT coll, id, data, rev, updated_at, deleted FROM ways_docs WHERE rev > ?';
-        $args = [$since];
-        if ($colls) {
-            $sql .= ' AND coll IN (' . implode(',', array_fill(0, count($colls), '?')) . ')';
-            $args = array_merge($args, $colls);
-        }
-        $sql .= ' ORDER BY rev LIMIT 2000';
+        if (!$colls) $colls = collections();
+        $phys = st_changes_colls($colls);   // noms tels qu'ils sont rangés pour la station en cours
+        $sql = 'SELECT coll, id, data, rev, updated_at, deleted FROM ways_docs WHERE rev > ? AND coll IN (' . implode(',', array_fill(0, count($phys), '?')) . ') ORDER BY rev LIMIT 2000';
+        $args = array_merge([$since], $phys);
         $st = $pdo->prepare($sql);
         $st->execute($args);
         $changes = [];
@@ -150,8 +151,9 @@ try {
         $n = 0;
         $rows = $st->fetchAll(); $n0 = count($rows);
         foreach ($rows as $r) $max = max($max, (int) $r['rev']);
-        $rows = sbx_changes($since, $colls, $rows);
-        foreach ($rows as $r) { $n++; $max = max($max, (int) $r['rev']); if ($o = perm_out($role, doc_out($r['coll'], $r['id'], $r))) $changes[] = $o; }
+        $rows = sbx_changes($since, $phys, $rows);
+        foreach ($rows as $r) $max = max($max, (int) $r['rev']);
+        foreach (st_changes_view($rows, $colls) as $r) { $n++; $max = max($max, (int) $r['rev']); if ($o = perm_out($role, doc_out($r['coll'], $r['id'], $r))) $changes[] = $o; }
         $more = $n0 === 2000;
         out(['rev' => $more ? $max : max($max, current_rev()), 'more' => $more, 'changes' => $changes]);
     }
@@ -180,15 +182,20 @@ try {
         $all = body_json();
         $n = 0;
         $pdo->beginTransaction();
+        $here = st_cur();
         foreach ($all as $coll => $docs) {
+            [$coll, $st] = st_split($coll);   // « collection@CODE » = données d'une autre station (export)
             check_coll($coll);
+            if ($st !== '' && (!preg_match(ST_CODE_RE, $st) || !in_array($coll, array_merge(ST_SCOPED, ['settings']), true))) fail(400, "Collection inconnue : $coll@$st");
+            $GLOBALS['STATION'] = $st !== '' ? $st : $here;
             if (!is_array($docs)) fail(400, "Format invalide pour $coll");
             foreach ($docs as $key => $doc) {
                 if (!is_array($doc)) continue;
                 $id = array_is_list($docs) ? ($doc['id'] ?? null) : $key;
                 if ($id === null) fail(400, "Document sans id dans $coll");
                 unset($doc['id']);
-                write_doc($coll, check_id((string) $id), $doc, $user);
+                if ($st !== '' && $coll === 'settings') store_doc("settings@$st", check_id((string) $id), $doc, $user);
+                else write_doc($coll, check_id((string) $id), $doc, $user);
                 $n++;
             }
         }
@@ -197,8 +204,10 @@ try {
     }
     if ($route === 'export' && $method === 'GET') {
         if (!is_office($role)) deny();
-        $res = [];
+        $res = []; $mayM = in_array(st_main_code(), $GLOBALS['ST_ALLOWED'], true);   // les stations que la personne peut ouvrir
         foreach ($pdo->query('SELECT coll, id, data FROM ways_docs WHERE deleted = 0 ORDER BY coll, id') as $r) {
+            [$c, $st] = st_split($r['coll']);
+            if ($st !== '' ? !in_array($st, $GLOBALS['ST_ALLOWED'], true) && $role !== 'admin' : !$mayM && in_array($c, ST_SCOPED, true)) continue;
             $res[$r['coll']][$r['id']] = json_decode($r['data'], true);
         }
         header('Content-Disposition: attachment; filename="station-export-' . date('Ymd-His') . '.json"');

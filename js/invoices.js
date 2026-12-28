@@ -100,7 +100,7 @@ ACTIONS["inv-new"] = () => {
     const b = billCfg(), ls = invFreeLines(cid, mo), d = today(), due = iso(new Date(Date.now() + (+b.terms || 0) * 864e5));
     const lines = ls.map(l => ({ chargeLineId: l.id, rotation: l.rotation || "", reg: l.reg || "", date: l.date, type: l.type, workType: l.workType || "", description: l.description || "", qty: +l.qty || 0, unit: l.unit || "", price: +l.price || 0, amount: chAmount(l), hDone: l.hDone, hIncl: l.hIncl, files: (l.files || []).slice() }));
     const cur = (ls.find(l => l.currency) || {}).currency || b.currency, rate = +b.vatRate || 0;
-    const id = await save("invoices", null, Object.assign({ kind: "invoice", status: "draft", date: d, due, month: mo, clientId: cid, currency: cur, vatRate: rate, vatNote: rate ? "" : b.vatNote || "", notes: "", lines }, invTotals(lines, rate)));
+    const id = await save("invoices", null, Object.assign({ kind: "invoice", station: stnCode(), status: "draft", date: d, due, month: mo, clientId: cid, currency: cur, vatRate: rate, vatNote: rate ? "" : b.vatNote || "", notes: "", lines }, invTotals(lines, rate)));
     closeModal(); toast("Draft created"); ACTIONS["inv-open"]({ dataset: { id } });
   };
 };
@@ -115,11 +115,13 @@ function invBlocksHtml(i, edit) {
           ${edit ? `<td><button type="button" class="x" data-inrm="${esc(l.chargeLineId || "")}" title="Remove from this invoice (stays in the Charge Sheet)">×</button></td>` : ""}</tr>`).join(""); }).join("")}
     </tbody></table></div>`;
 }
+/* les factures sont communes, mais leurs lignes viennent du Charge Sheet d'une station */
+const invSt = i => i.station || stnMainCode();
 ACTIONS["inv-open"] = el => {
   const i = S.invoices.find(x => x.id === el.dataset.id); if (!i) return;
   const c = i.client || client(i.clientId) || {}, draft = i.status === "draft", ed = canBill() && draft;
   const m = modal(`${mHead(`${i.kind === "credit" ? "Credit note" : "Invoice"} ${esc(i.number || "(draft)")}`)}<div class="body stack">
-    <div class="row-sb wrap"><div><b>${esc(chCode(client(i.clientId)) || "")}</b> ${esc(c.name || "")}<div class="small muted">${esc(clientAddr(c))}${c.vat ? " · VAT " + esc(c.vat) : ""}</div></div>
+    <div class="row-sb wrap"><div><b>${esc(chCode(client(i.clientId)) || "")}</b> ${esc(c.name || "")}${stnMulti() ? ` <span class="chip sm">${esc(invSt(i))}</span>` : ""}<div class="small muted">${esc(clientAddr(c))}${c.vat ? " · VAT " + esc(c.vat) : ""}</div></div>
       <div><span class="chip ${invOverdue(i) ? "bad" : INV_ST[i.status]?.[1] || ""}">${invOverdue(i) ? "Overdue" : INV_ST[i.status]?.[0]}</span>${i.issued ? `<div class="small muted">Issued by ${esc(i.issued.by)} · ${esc(fmtDT(i.issued.at))}</div>` : ""}${i.paid ? `<div class="small muted">Paid ${esc(fmtDate(i.paid.date || i.paid.at.slice(0, 10)))}${i.paid.ref ? " · " + esc(i.paid.ref) : ""}</div>` : ""}${i.creditOf ? `<div class="small">Cancels ${esc(S.invoices.find(x => x.id === i.creditOf)?.number || "")}</div>` : ""}${i.creditedBy ? `<div class="small">Cancelled by credit note ${esc(S.invoices.find(x => x.id === i.creditedBy)?.number || "")}</div>` : ""}</div></div>
     ${ed ? `<div class="fields">${field("iv-date", "Invoice date", i.date, { type: "date" })}${field("iv-due", "Due date", i.due, { type: "date" })}${field("iv-cur", "Currency", i.currency, { type: "currency" })}${field("iv-rate", "VAT rate (%)", i.vatRate, { cls: "mono" })}
       ${field("iv-vatnote", "VAT mention (when 0%)", i.vatNote || "", { wide: true })}${field("iv-notes", "Note on the invoice (PO number, contract…)", i.notes || "", { wide: true })}</div>`
@@ -141,6 +143,7 @@ ACTIONS["inv-open"] = el => {
     else if (b.hasAttribute("data-ivsave")) { await patch("invoices", i.id, form()); closeModal(); toast("Draft saved"); }
     else if (b.hasAttribute("data-ivdel")) confirmBox("Delete this draft? The Charge Sheet lines become free to invoice again.", async () => { await remove("invoices", i.id); closeModal(); });
     else if (b.hasAttribute("data-ivissue")) {
+      if (invSt(i) !== stnCode()) return err(`This invoice bills work done at ${stnName(invSt(i))}: open that station to issue it (its Charge Sheet lines are marked at the same time).`);
       const f = form(), bc = billCfg();
       if (!lines.length) return err("An invoice needs at least one line.");
       if (!f.date || !f.due) return err("Fill in the invoice and due dates.");
@@ -165,7 +168,7 @@ ACTIONS["inv-open"] = el => {
     else if (b.hasAttribute("data-ivunpaid")) { await patch("invoices", i.id, { status: "issued", paid: null }); closeModal(); }
     else if (b.hasAttribute("data-ivcredit")) confirmBox(`Create a credit note cancelling <b>${esc(i.number)}</b>? It is created as a draft; when you issue it, the Charge Sheet lines become free to invoice again.`, async () => {
       const neg = (i.lines || []).map(l => Object.assign({}, l, { qty: -l.qty, amount: -l.amount }));
-      const id = await save("invoices", null, Object.assign({ kind: "credit", status: "draft", date: today(), due: today(), month: i.month, clientId: i.clientId, currency: i.currency, vatRate: i.vatRate, vatNote: i.vatNote, notes: `Credit note for invoice ${i.number}`, creditOf: i.id, lines: neg }, invTotals(neg, i.vatRate)));
+      const id = await save("invoices", null, Object.assign({ kind: "credit", station: i.station || stnMainCode(), status: "draft", date: today(), due: today(), month: i.month, clientId: i.clientId, currency: i.currency, vatRate: i.vatRate, vatNote: i.vatNote, notes: `Credit note for invoice ${i.number}`, creditOf: i.id, lines: neg }, invTotals(neg, i.vatRate)));
       closeModal(); ACTIONS["inv-open"]({ dataset: { id } }); }, "Create");
   });
 };
