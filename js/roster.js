@@ -68,8 +68,10 @@ function cellShifts(x, p) {
   const best = plan.slice().sort((p1, p2) => (Math.min(e0, p2.b) - Math.max(s0, p2.a)) - (Math.min(e0, p1.b) - Math.max(s0, p1.a)))[0];
   return [best.k];
 }
-const toAssign = date => rosterStaff().filter(p => rcode(rcell(p.id, date)?.c).k === "pending");
-const onShift = (date, sh) => rosterStaff().filter(p => cellShifts(rcell(p.id, date), p).includes(sh));
+/* lignes du roster d'un mois : le personnel de la station, et ceux qui y ont encore des jours planifiés (partis depuis dans une autre station) */
+const rosterPpl = ym => staffAll().filter(p => p.function !== "hq" && (inStation(p) || Object.keys(rosterDoc(p.id, ym)?.days || {}).length > 0));
+const toAssign = date => rosterPpl(ymOf(date)).filter(p => rcode(rcell(p.id, date)?.c).k === "pending");
+const onShift = (date, sh) => rosterPpl(ymOf(date)).filter(p => cellShifts(rcell(p.id, date), p).includes(sh));
 const rated = (p, t) => !!(p.ratings || {})[t];
 const hasI = (p, t) => ratingHas(p, t, "I");
 const anyI = p => Object.keys(p.ratings || {}).some(t => hasI(p, t));
@@ -81,7 +83,7 @@ function coverage(date) {
     out.push({ sh, t: "I", n: ppl.filter(anyI).length, total: ppl.length }); }
   return out;
 }
-const planned = date => rosterStaff().some(p => rcell(p.id, date));
+const planned = date => rosterPpl(ymOf(date)).some(p => rcell(p.id, date));
 function rosterGaps(days = 7) {
   const out = [];
   for (let i = 0; i < days; i++) { const d = addDays(today(), i); if (!planned(d)) continue;
@@ -114,7 +116,7 @@ VIEWS.roster = {
   }
 };
 function rosterMonth() {
-  const ym = UI.rmonth, ppl = rosterStaff().sort(staffSort), ed = rosterEd();
+  const ym = UI.rmonth, ppl = rosterPpl(ym).sort(staffSort), ed = rosterEd();
   if (!S.staff.length) return `<div class="panel pad">Ajoutez d'abord les personnes dans <a href="#personnel">Personnel</a>.</div>`;
   const months = UI.r2 ? [ym, ymAdd(ym, 1)] : [ym];
   const dates = months.flatMap(mm => Array.from({ length: ymDays(mm) }, (_, i) => `${mm}-${pad(i + 1)}`)), wd = d => new Date(d + "T12:00:00").getDay();
@@ -132,7 +134,7 @@ function rosterMonth() {
     ${fridayOff() ? `<label class="small row-g">${esc(tr("Vendredi"))} <input type="range" id="r-fri" min="0" max="100" step="5" value="${UI.rfri}" style="width:110px" aria-label="${esc(tr("Intensité du moucheté du vendredi"))}"></label>` : ""}</div>`;
   return `${bar}${view}<div class="panel"><div class="tablewrap rwrap"><table class="roster ${brush != null ? "painting" : ""}" style="--fri-a:${(UI.rfri / 100 * 0.6).toFixed(3)}"><thead><tr><th class="rname">Nom</th>${dates.map(d => `<th class="${dayCls(d)}${mcls(d)} ${d === today() ? "today" : ""}"${mcls(d) ? ` title="${esc(MONTHS[+d.slice(5, 7) - 1])}"` : ""}><span>${["S", "M", "T", "W", "T", "F", "S"][wd(d)]}</span>${+d.slice(8)}${mcls(d) ? `<em class="rmlbl">${esc(MONTHS[+d.slice(5, 7) - 1].slice(0, 3))}</em>` : ""}</th>`).join("")}</tr></thead><tbody>
     ${ppl.map(p => `<tr><th class="rname"><a href="#" data-a="staff-open" data-id="${p.id}">${esc(p.name)}</a> <span class="ctr-tag ${contractOf(p)}" title="${esc(CONTRACT_LBL[contractOf(p)])}">${contractOf(p) === "employee" ? "EMP" : "CTR"}</span><div class="muted small">${esc([STAFF_FN[p.function], Object.entries(p.ratings || {}).map(([t, l]) => t.replace(/^B/, "") + " " + l).join(" · ")].filter(Boolean).join(" · "))}</div></th>
-      ${dates.map(d => { const x = rcell(p.id, d), c = x ? rcode(x.c) : null; const fa = (fat[p.id] || {})[d], fs = typeof fsCover === "function" ? fsCover(p.id, d) : [], fsT = typeof fsTOf === "function" ? fsTOf(p.id, d) : null, du = x && x.duty ? x.duty : fs.length || fsT ? "fm" : ""; return `<td class="rc${fs.length ? " rfs" : ""} ${c ? "rc-" + c.col : ""}${x && ["D", "N", "E"].includes(x.c) && contractOf(p) === "employee" ? " remp" : ""}${du ? " rd-" + du : ""} ${UI.rcol ? dayCls(d) : ""}${mcls(d)} ${d === today() ? "today" : ""}${fa ? " rfat" : ""}" data-rc="${p.id}|${d}" title="${esc([c && !fsT ? (du && c.k === "away" && typeof DUTY !== "undefined" ? DUTY[du].l + " · " + c.c : tr(c.l)) + (x.note && isOffice() ? " · " + x.note : "") : "", du && typeof DUTY !== "undefined" && !(c && c.k === "away") && !fs.length && !fsT ? DUTY[du].l : "", x && (rcode(x.c).k === "custom" || x.c.length > 4 || ["D", "N", "E"].includes(x.c)) ? cellTxt(x, p) + (["D", "N", "E"].includes(x.c) ? " · " + CONTRACT_LBL[contractOf(p)] : "") : "", ...(fsT ? ["FS T · travel day of a Flying Spanner (billed to the customer)", fsSummary(fsT)] : []), ...fs.map(fsSummary), ...(fa || []).map(a => "⚠ " + a)].filter(Boolean).join("\n"))}">${fsT ? `<span title="FS T">FS T</span>` : cellHtml(x)}${x && x.note ? "<i class=\"rnote\"></i>" : ""}${fs.length ? `<i class="rfs-tag" aria-label="Flying Spanner">FS</i>` : ""}</td>`; }).join("")}</tr>`).join("")}
+      ${dates.map(d => { const x = rcell(p.id, d), c = x ? rcode(x.c) : null; const fa = (fat[p.id] || {})[d], fs = typeof fsCover === "function" ? fsCover(p.id, d) : [], fsT = typeof fsTOf === "function" ? fsTOf(p.id, d) : null, els = stnElse(p.id, d), du = x && x.duty ? x.duty : fs.length || fsT ? "fm" : ""; return `<td class="rc${fs.length ? " rfs" : ""} ${c ? "rc-" + c.col : ""}${x && ["D", "N", "E"].includes(x.c) && contractOf(p) === "employee" ? " remp" : ""}${du ? " rd-" + du : ""} ${UI.rcol ? dayCls(d) : ""}${mcls(d)} ${d === today() ? "today" : ""}${fa ? " rfat" : ""}${els.length && c && c.k !== "off" ? " r-clash" : ""}" data-rc="${p.id}|${d}" title="${esc([c && !fsT ? (du && c.k === "away" && typeof DUTY !== "undefined" ? DUTY[du].l + " · " + c.c : tr(c.l)) + (x.note && isOffice() ? " · " + x.note : "") : "", du && typeof DUTY !== "undefined" && !(c && c.k === "away") && !fs.length && !fsT ? DUTY[du].l : "", x && (rcode(x.c).k === "custom" || x.c.length > 4 || ["D", "N", "E"].includes(x.c)) ? cellTxt(x, p) + (["D", "N", "E"].includes(x.c) ? " · " + CONTRACT_LBL[contractOf(p)] : "") : "", ...(fsT ? ["FS T · travel day of a Flying Spanner (billed to the customer)", fsSummary(fsT)] : []), ...fs.map(fsSummary), ...(fa || []).map(a => "⚠ " + a), ...els.map(o => `${c && c.k !== "off" ? "⚠ Also planned at" : "Planned at"} ${stnName(o.st)}: ${o.c}`)].filter(Boolean).join("\n"))}">${fsT ? `<span title="FS T">FS T</span>` : cellHtml(x) || (els.length ? `<span class="r-else">${esc(els[0].st)}</span>` : "")}${x && x.note ? "<i class=\"rnote\"></i>" : ""}${fs.length ? `<i class="rfs-tag" aria-label="Flying Spanner">FS</i>` : ""}</td>`; }).join("")}</tr>`).join("")}
     ${covRows}<tr class="rcov"><th class="rname small">D/N à affecter</th>${dates.map((d, i) => { const k = cov[i] ? toAssign(d).length : 0; return `<td class="${k ? "todo" : ""}">${k || ""}</td>`; }).join("")}</tr></tbody></table></div><div class="pad hint">Couverture : nombre de personnes présentes qualifiées sur le type, par équipe. En rouge : personne de qualifié (ou personne avec I pour signer les 4X-). Les autorisations de signer restent dans AMOS.</div></div>`;
 }
 function rosterToday() {
@@ -141,7 +143,7 @@ function rosterToday() {
     return `<div class="panel pad stack"><h3>${esc(shDefK(sh).name)} shift (${minHm(shDefK(sh).a)}-${minHm(shDefK(sh).b)} LT)</h3>${ppl.map(p => { const x = rcell(p.id, d); return `<div class="list-row click" data-a="staff-open" data-id="${p.id}"><span><b>${esc(p.name)}</b><div class="muted small">${esc(STAFF_FN[p.function] || "")}</div></span><span>${ratingChips(p)} ${rcode(x.c).k === "custom" ? `<span class="chip">${esc(cellTxt(x))}</span>` : ""}</span></div>`; }).join("") || `<div class="muted">Personne de prévu.</div>`}
       <div class="row-g wrap">${cov.filter(x => x.sh === sh).map(x => `<span class="chip ${x.n ? "good" : "bad"}">${x.t === "I" ? "I (4X-)" : esc(x.t)} : ${x.n}</span>`).join("")}</div></div>`; };
   const pend = toAssign(d).sort(staffSort);
-  const away = rosterStaff().map(p => [p, rcell(p.id, d)]).filter(([, x]) => x && !cellShifts(x).length && rcode(x.c).k !== "pending").sort((a, b) => staffSort(a[0], b[0]));
+  const away = rosterPpl(ymOf(d)).map(p => [p, rcell(p.id, d)]).filter(([, x]) => x && !cellShifts(x).length && rcode(x.c).k !== "pending").sort((a, b) => staffSort(a[0], b[0]));
   return `${pend.length ? `<div class="banner warn">${plural(pend.length, "personne")} en D/N aujourd'hui, équipe à affecter : ${pend.map(p => esc(p.name)).join(", ")}</div>` : ""}<div class="grid2 grid-even">${shiftKeys().map(list).join("")}</div>${away.length ? `<div class="panel pad stack" style="margin-top:16px"><h3>Hors équipe aujourd'hui</h3>${away.map(([p, x]) => `<div class="list-row"><span>${esc(p.name)}</span><span class="rcode rc-${rcode(x.c).col}">${esc(x.c)}</span><span class="muted small">${esc(tr(rcode(x.c).l))}</span></div>`).join("")}</div>` : ""}`;
 }
 function rosterCodes() {
@@ -248,6 +250,7 @@ document.addEventListener("pointerover", e => {
 document.addEventListener("pointerup", async () => {
   if (!rPaint) return; const keys = [...rPaint]; rPaint = null; rRow = rFrom = null; const x = brushCell();
   if (rHoldEnd) { rHoldEnd = false; setTimeout(rHoldOff, 0); }
+  if (x && rcode(x.c).k !== "off") { const cl = keys.filter(k => stnElse(...k.split("|")).length); if (cl.length) toast(`Already planned in another station on ${cl.length} of these days (orange frame).`); }
   await rosterSet(keys.map(k => { const [sid, d] = k.split("|"); const old = rcell(sid, d); return [sid, d, x ? Object.assign({}, x, old && old.c === x.c ? { start: old.start || x.start, end: old.end || x.end } : {}, old?.note ? { note: old.note } : {}, old?.duty ? { duty: old.duty } : {}) : null]; }));
 });
 document.addEventListener("click", e => {
@@ -291,7 +294,7 @@ ACTIONS["roster-copy"] = () => {
   }, "Reprendre");
 };
 ACTIONS["roster-export"] = async () => {
-  const ym = UI.rmonth, n = ymDays(ym), ppl = rosterStaff().sort(staffSort);
+  const ym = UI.rmonth, n = ymDays(ym), ppl = rosterPpl(ym).sort(staffSort);
   try { await loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"); } catch { toast("Export Excel indisponible pour l'instant."); return; }
   const dates = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
   const rows = [[tr("Nom"), tr("Fonction"), tr("Licences"), ...acTypes(), ...dates.map(d => +d.slice(8))]];

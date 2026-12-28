@@ -55,7 +55,17 @@ const canSign = (p, ac, rule) => trQualif(p, ac, rule).some(r => r.crs !== false
 const ratingsOf = (list, appr = []) => { const o = {}; for (const r of list) if (r.t && r.crs !== false) { const h = new Set([...(o[r.t] || "").split("+"), ...trLic(r), ...apprFor({ approvals: appr }, r.t)]); const ord = [...condCats().filter(c => c.on === "rating").map(c => c.code), ...h]; o[r.t] = [...new Set(ord)].filter(c => c && h.has(c)).join("+"); }
   return Object.fromEntries(Object.entries(o).filter(([, l]) => l)); };
 const staff = id => S.staff.find(p => p.id === id);
-const staffActive = () => S.staff.filter(p => p.active !== false);
+/* le Personnel est commun à toutes les stations : staffAll = tout l'organisme ; staffActive = les personnes de la station ouverte
+   (roster, équipes, listes de choix). Une fiche ne se modifie que par Headquarters ou un administrateur système (vérifié par le serveur). */
+const staffAll = () => S.staff.filter(p => p.active !== false);
+const staffActive = () => staffAll().filter(p => inStation(p));
+const canStaff = () => isAdmin() && !readOnly;
+/* filtre de station des listes du Personnel : la station ouverte, ou toutes pour Headquarters et administrateur */
+const stfSt = () => !stnMulti() ? "*" : UI.stf || (isAdmin() ? "*" : stnCode());
+const stfHas = p => stfSt() === "*" || inStation(p, stfSt());
+const staffShown = () => staffAll().filter(stfHas);
+const stfBar = () => !stnMulti() ? "" : `<div class="toolbar stf-bar"><div class="seg" role="group" aria-label="Station">${[["*", "All stations"], ...stnAll().filter(x => x.active || S.staff.some(p => inStation(p, x.code))).map(x => [x.code, x.code])].map(([k, l]) => `<button data-a="stf-st" data-id="${esc(k)}" class="${stfSt() === k ? "on" : ""}" title="${esc(k === "*" ? "Staff of every station" : stnName(k))}">${esc(l)}</button>`).join("")}</div></div>`;
+ACTIONS["stf-st"] = el => { UI.stf = el.dataset.id; render(true); };
 /* Headquarters (training manager…) : pas dans le roster ni dans les équipes de la station */
 const rosterStaff = () => staffActive().filter(p => p.function !== "hq");
 const fnRank = p => { const i = STAFF_FN_ORDER.indexOf(p.function); return i < 0 ? 99 : i; };
@@ -68,35 +78,35 @@ function staffDates(p) {
   for (const d of p.docs || []) if (d.expires && !d.old) out.push({ p, date: d.expires, label: (SDOC_TYPES[d.type] || d.type) + (d.name ? " · " + d.name : "") + (d.acType ? " · " + d.acType : ""), doc: d.id });
   return out;
 }
-const staffDue = (days = 60) => staffActive().flatMap(staffDates).filter(x => x.date <= addDays(today(), days)).sort((a, b) => a.date.localeCompare(b.date));
+const staffDue = (days = 60, list = staffActive()) => list.flatMap(staffDates).filter(x => x.date <= addDays(today(), days)).sort((a, b) => a.date.localeCompare(b.date));
 const nextDate = p => staffDates(p).sort((a, b) => a.date.localeCompare(b.date))[0];
 const ratingChips = p => staffTR(p).filter(r => r.t && r.lic).map(r => `<span class="chip sm ${r.crs === false ? "muted" : ""}" title="${esc(r.crs === false ? tr("Qualifié, sans autorisation compagnie (CRS)") : tr("Autorisation compagnie (CRS)"))}"><b>${esc(trName(r))}</b> ${esc(r.lic)}${r.crs === false ? " · " + esc(tr("sans CRS")) : ""}</span>`).join(" ");
 
 VIEWS.personnel = {
   render() {
-    const tab = curTab("personnel", "equipe"), due = staffDue(60), late = due.filter(x => x.date < today()).length;
-    return head("Personnel", `${plural(staffActive().length, "personne")} · licences, qualifications et documents`,
-      isOffice() ? `<button class="btn primary" data-a="staff-form" ${dis()}>Ajouter une personne</button>` : "") +
-      tabs("personnel", [["equipe", "Équipe", staffActive().length], ["matrice", "Qualifications"], ["echeances", "Échéances", due.length, late > 0], ["formation", "Formation station", typeof indTodo === "function" ? indTodo().length : 0], ["approvals", "Approvals et licences"]]) +
+    const tab = curTab("personnel", "equipe"), all = staffShown(), due = staffDue(60, all), late = due.filter(x => x.date < today()).length;
+    return head("Personnel", `${plural(all.length, "personne")} · licences, qualifications et documents`,
+      isAdmin() ? `<button class="btn primary" data-a="staff-form" ${dis()}>Ajouter une personne</button>` : "") + (tab === "formation" || tab === "approvals" ? "" : stfBar()) +
+      tabs("personnel", [["equipe", "Équipe", all.length], ["matrice", "Qualifications"], ["echeances", "Échéances", due.length, late > 0], ["formation", "Formation station", typeof indTodo === "function" ? indTodo().length : 0], ["approvals", "Approvals et licences"]]) +
       (["matrice", "formation", "approvals"].includes(tab) ? s => `<div class="avi">${s}</div>` : s => s)(({ equipe: staffTeam, matrice: staffMatrix, echeances: staffDueList, formation: () => inductionList(), approvals: () => condPanel() })[tab]());
   }
 };
 function staffTeam() {
   const q = UI.q.toLowerCase(), f = UI.filter;
-  const rows = S.staff.filter(p => (f === "anciens" ? p.active === false : p.active !== false) && (f === "tous" || f === "anciens" || p.function === f)
+  const rows = S.staff.filter(p => stfHas(p) && (f === "anciens" ? p.active === false : p.active !== false) && (f === "tous" || f === "anciens" || p.function === f)
     && (!q || [p.name, STAFF_FN[p.function], p.employer, licText(p), Object.keys(p.ratings || {}).join(" ")].join(" ").toLowerCase().includes(q))).sort(staffSort);
-  const used = STAFF_FN_ORDER.filter(k => S.staff.some(p => p.function === k));
-  const filt = [["tous", "Tous"], ...used.map(k => [k, STAFF_FN[k]]), ...(S.staff.some(p => p.active === false) ? [["anciens", "Anciens"]] : [])];
+  const used = STAFF_FN_ORDER.filter(k => S.staff.some(p => stfHas(p) && p.function === k));
+  const filt = [["tous", "Tous"], ...used.map(k => [k, STAFF_FN[k]]), ...(S.staff.some(p => stfHas(p) && p.active === false) ? [["anciens", "Anciens"]] : [])];
   return `<div class="panel">${searchBar("Rechercher un nom, une licence, un type d'avion…", filt)}
-    <div class="tablewrap"><table><thead><tr><th>Nom</th><th>Fonction</th><th>Licences</th><th>Qualifications</th><th>Prochaine échéance</th></tr></thead><tbody>
+    <div class="tablewrap"><table><thead><tr><th>Nom</th><th>Fonction</th>${stnMulti() ? "<th>Stations</th>" : ""}<th>Licences</th><th>Qualifications</th><th>Prochaine échéance</th></tr></thead><tbody>
     ${rows.map(p => { const n = nextDate(p); return `<tr class="click" data-a="staff-open" data-id="${p.id}"><td><b>${esc(p.name)}</b>${demoTag(p)}${p.sysAdmin ? ` <span class="chip sm info" title="${esc(tr("Administrateur système"))}">${esc(tr("Admin système"))}</span>` : ""}<div class="muted small">${esc(p.employer || "")}</div></td>
-      <td>${esc(STAFF_FN[p.function] || p.function || "—")}</td><td class="mono">${esc(licText(p) || "—")}</td><td>${ratingChips(p) || `<span class="muted">—</span>`}</td>
+      <td>${esc(STAFF_FN[p.function] || p.function || "—")}</td>${stnMulti() ? `<td>${stnChips(p)}</td>` : ""}<td class="mono">${esc(licText(p) || "—")}</td><td>${ratingChips(p) || `<span class="muted">—</span>`}</td>
       <td>${n ? dueChip(n.date, 60) + `<div class="muted small">${esc(n.label)}</div>` : `<span class="muted">—</span>`}</td></tr>`; }).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty">${S.staff.length ? "Personne ne correspond." : "Aucune personne pour l'instant."}</div>`}</div></div>`;
 }
 /* tableau croisé personnes × types d'avion, comme les colonnes du roster */
 function staffMatrix() {
-  const types = acTypes(), rows = staffActive().sort(staffSort);
+  const types = acTypes(), rows = staffShown().sort(staffSort);
   if (!types.length) return `<div class="panel pad">Aucun type d'avion défini. Ajoutez-les dans <a href="#avions">Avions</a> > Types d'appareils.</div>`;
   const cnt = t => rows.filter(p => (p.ratings || {})[t]).length;
   return `<div class="panel"><div class="tablewrap"><table class="matrix"><thead><tr><th>Nom</th><th>Fonction</th><th>Licences</th>${types.map(t => `<th class="c">${esc(t)}</th>`).join("")}</tr></thead><tbody>
@@ -108,20 +118,20 @@ function staffMatrix() {
     </tbody></table></div><div class="pad hint">E = licence EASA · I = approbation israélienne (requise pour signer les avions 4X- en Israël) · F = licence FAA. Comptés : les Type Ratings avec autorisation compagnie (CRS) ; « sans CRS » = qualifié sans l'autorisation. Le détail (modèle, moteur) s'affiche au survol. La validation des travaux reste dans AMOS.</div></div>`;
 }
 function staffDueList() {
-  const all = staffActive().flatMap(staffDates).sort((a, b) => a.date.localeCompare(b.date)), lim = addDays(today(), 90);
+  const all = staffShown().flatMap(staffDates).sort((a, b) => a.date.localeCompare(b.date)), lim = addDays(today(), 90);
   const rows = all.filter(x => x.date <= lim);
   return `<div class="panel"><div class="pad hint">Échéances des 90 prochains jours (et dépassées) : licences et documents en cours.</div>
     <div class="tablewrap"><table><thead><tr><th>Échéance</th><th>Personne</th><th>Document</th></tr></thead><tbody>
-    ${rows.map(x => `<tr class="click" data-a="${x.doc ? "sdoc-form" : "staff-open"}" data-staff="${x.p.id}" data-id="${x.doc || x.p.id}"><td>${dueChip(x.date, 60)}</td><td><b>${esc(x.p.name)}</b></td><td>${esc(x.label)}</td></tr>`).join("")}
+    ${rows.map(x => `<tr class="click" data-a="${x.doc && canStaff() ? "sdoc-form" : "staff-open"}" data-staff="${x.p.id}" data-id="${x.doc || x.p.id}"><td>${dueChip(x.date, 60)}</td><td><b>${esc(x.p.name)}</b></td><td>${esc(x.label)}</td></tr>`).join("")}
     </tbody></table>${rows.length ? "" : `<div class="empty">Rien dans les 90 prochains jours.</div>`}</div></div>`;
 }
 
 /* ---- fiche ---- */
 function openStaff(id) {
   const p = staff(id); if (!p) return;
-  const ed = isOffice() && !readOnly, docs = (p.docs || []).slice().sort((a, b) => (a.old - b.old) || (a.expires || "9").localeCompare(b.expires || "9"));
+  const ed = canStaff(), docs = (p.docs || []).slice().sort((a, b) => (a.old - b.old) || (a.expires || "9").localeCompare(b.expires || "9"));
   modal(`${mHead(esc(p.name))}<div class="body stack">
-    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}<span class="chip ctr-chip ${typeof contractOf === "function" ? contractOf(p) : ""}">${p.contract === "employee" ? "Employee" : "Contractor"}</span>${p.recvAuth ? `<span class="chip good">Receiving inspection</span>` : ""}${p.active === false ? `<span class="chip">Ne fait plus partie de la station</span>` : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
+    <div class="row-g wrap"><span class="chip info">${esc(STAFF_FN[p.function] || p.function || "—")}</span>${typeof indChip === "function" && p.function !== "hq" ? `<button class="linkbtn" data-a="ind-open" data-id="${p.id}">${indChip(p.id)}</button>` : ""}<span class="chip ctr-chip ${typeof contractOf === "function" ? contractOf(p) : ""}">${p.contract === "employee" ? "Employee" : "Contractor"}</span>${p.recvAuth ? `<span class="chip good">Receiving inspection</span>` : ""}${p.active === false ? `<span class="chip">No longer with the company</span>` : ""}${stnMulti() ? stnChips(p) + (stnOf(p).length > 1 ? ` <span class="chip good">Mobile</span>` : "") : ""}${p.shift ? `<span class="chip">${esc(SHIFT_LBL[p.shift] || p.shift)}</span>` : ""}</div>
     <dl class="kv sm">${[["Employeur", p.employer], ["Station de base", p.base], ["E-mail", p.email], ["Téléphone", p.phone], ["Nationalité", p.nationality]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     <div class="avi"><h3>Licences</h3>${(p.licences || []).length ? `<table class="small"><tbody>${p.licences.map(l => `<tr><td class="mono"><b>${esc(l.cat)}</b></td><td class="mono">${esc(l.number || "")}</td><td>${esc(l.authority || "")}</td><td>${l.expires ? dueChip(l.expires, 60) : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="muted">Aucune licence enregistrée.</div>`}
     <h3>Type Ratings</h3><div>${ratingChips(p) || `<span class="muted">Aucune.</span>`}</div>
@@ -130,6 +140,7 @@ function openStaff(id) {
     ${docs.length ? `<table class="small"><tbody>${docs.map(d => `<tr class="${ed ? "click" : ""} ${d.old ? "muted" : ""}" ${ed ? `data-a="sdoc-form" data-staff="${p.id}" data-id="${d.id}"` : ""}><td><b>${esc(SDOC_TYPES[d.type] || d.type)}</b><div class="muted">${esc([d.name, d.acType, d.number ? "n° " + d.number : ""].filter(Boolean).join(" · "))}</div></td>
       <td>${d.old ? "Ancien" : d.expires ? dueChip(d.expires, 60) : ""}</td><td class="r">${d.file ? `<a class="btn sm" href="${esc(blobUrl(d.file))}" target="_blank" rel="noopener" data-stop>Fichier</a>` : ""}</td></tr>`).join("")}</tbody></table>` : `<div class="muted">${p.docs ? "Aucun document." : "Documents visibles par le bureau et par la personne elle-même."}</div>`}
     ${p.notes ? `<h3>Notes</h3><div class="pre">${esc(p.notes)}</div>` : ""}
+    ${ed || readOnly ? "" : `<div class="hint">Staff records and licences are managed by Headquarters or a system administrator.</div>`}
   </div><footer><button class="btn" data-close>Fermer</button>${ed ? `<button class="btn primary" data-a="staff-form" data-id="${p.id}">Modifier</button>` : ""}</footer>`, "lg");
 }
 ACTIONS["staff-open"] = el => openStaff(el.dataset.staff || el.dataset.id);
@@ -141,14 +152,17 @@ const licRow = (l = {}) => `<div class="row-g lic-row"><select class="l-cat">${[
 ACTIONS["lic-add"] = el => el.closest("form").querySelector(".lic-list").insertAdjacentHTML("beforeend", licRow());
 ACTIONS["lic-del"] = el => el.closest(".lic-row").remove();
 ACTIONS["staff-form"] = el => {
+  if (!canStaff()) return el.dataset.id ? openStaff(el.dataset.id) : undefined;
   const p = staff(el.dataset.id) || { function: "engineer", active: true, ratings: {}, licences: [] };
-  const isNew = !p.id;
+  const isNew = !p.id, sts = isNew ? [stnCode()] : stnOf(p);
   const m = modal(`${mHead(isNew ? "Nouvelle personne" : esc(p.name))}<form><div class="body stack"><div class="fields">
     ${field("st-name", "Nom et prénom", p.name, { required: true, autofocus: true })}${field("st-fn", "Fonction", p.function, { type: "select", options: Object.entries(STAFF_FN).filter(([k]) => k !== "hq" || isAdmin() || p.function === "hq") })}
     ${field("st-contract", "Contract", p.contract || "contractor", { type: "select", options: [["contractor", "Contractor"], ["employee", "Employee"]] })}${field("st-emp", "Employeur", p.employer, { ph: "Challenge Technic, sous-traitant…" })}${field("st-base", "Station de base", p.base, { ph: "TLV, LGG…", cls: "mono" })}
     ${field("st-email", "E-mail (le même que son compte, pour qu'il voie sa fiche)", p.email, { type: "email" })}${field("st-phone", "Téléphone", p.phone)}
     ${field("st-nat", "Nationalité", p.nationality)}${field("st-shift", "Horaire habituel", p.shift || "", { type: "select", options: [["", "—"], ...Object.entries(SHIFT_LBL)] })}
   </div>
+  ${SERVER ? `<div class="st-stations"><h3>Stations</h3><div class="row-g wrap">${stnAll().filter(x => x.active || sts.includes(x.code)).map(x => `<label class="chk line"><input type="checkbox" class="st-stn" value="${esc(x.code)}" ${sts.includes(x.code) ? "checked" : ""}> <b class="mono">${esc(x.code)}</b> <span class="small">${esc(x.name)}${x.active ? "" : " (closed)"}</span></label>`).join("")}</div>
+    <div class="hint">One station: the person is connected to it directly. Several: the person is mobile and chooses the station to open. Headquarters and system administrators open every station. New stations are added in Settings > Stations.</div></div>` : ""}
   <div class="avi stack"><div><div class="row-sb"><h3>Licences</h3><button type="button" class="btn sm" data-a="lic-add">Ajouter une licence</button></div><div class="lic-list stack">${(p.licences || []).map(licRow).join("")}</div></div>
   <div><div class="row-sb"><h3>Type Ratings</h3><button type="button" class="btn sm" data-a="trr-add">${esc(tr("Ajouter un Type Rating"))}</button></div>
     ${acTypes().length ? `<div class="hint">${esc(tr("Type, modèle et moteur viennent de la base Types d'appareils (Avions). Cochez ses approvals pour chaque Type Rating (liste dans l'onglet Approvals et licences), et CRS si la compagnie l'autorise à signer : il peut avoir le type sur sa licence sans l'autorisation."))}</div>` : `<div class="hint">Ajoutez d'abord les types dans Avions > Types d'appareils.</div>`}
@@ -162,7 +176,7 @@ ACTIONS["staff-form"] = el => {
   ${isAdmin() ? `<div class="hint">${esc(tr("Fonction Headquarters (training manager…) : mêmes droits qu'un administrateur, avec la double authentification activée. Pas dans le roster de la station."))}</div>` : ""}
   ${isAdmin() ? `<label class="chk sysadm"><input type="checkbox" id="st-sysadm" ${p.sysAdmin ? "checked" : ""}> <b>${esc(tr("Administrateur système"))}</b> <span class="muted small">${esc(tr("— gère tout le système, en plus de sa fonction. Son compte (même e-mail) doit avoir la double authentification activée."))}</span></label>`
     : p.sysAdmin ? `<div class="small"><span class="chip info">${esc(tr("Administrateur système"))}</span></div>` : ""}
-  ${isNew ? "" : `<label class="chk"><input type="checkbox" id="st-gone" ${p.active === false ? "checked" : ""}> Ne fait plus partie de la station <span class="muted small">(fiche gardée, sortie des listes et des échéances)</span></label>`}
+  ${isNew ? "" : `<label class="chk"><input type="checkbox" id="st-gone" ${p.active === false ? "checked" : ""}> No longer with the company <span class="muted small">(fiche gardée, sortie des listes et des échéances)</span></label>`}
   </div><footer>${isNew ? "" : `<div class="left"><button type="button" class="btn danger" data-a="staff-del" data-id="${p.id}" ${dis()}>Supprimer</button></div>`}
   <button type="button" class="btn" data-close>Annuler</button><button class="btn primary" ${dis()}>Enregistrer</button></footer></form>`, "lg");
   m.querySelector("form").onsubmit = async e => {
@@ -174,8 +188,11 @@ ACTIONS["staff-form"] = el => {
     const ratings = ratingsOf(typeRatings, approvals);
     const licences = [...m.querySelectorAll(".lic-row")].map(r => ({ cat: r.querySelector(".l-cat").value, number: r.querySelector(".l-num").value.trim(), authority: r.querySelector(".l-auth").value.trim(), expires: r.querySelector(".l-exp").value }));
     const gone = m.querySelector("#st-gone")?.checked;
+    const stns = [...m.querySelectorAll(".st-stn:checked")].map(i => i.value);
+    if (SERVER && !stns.length) { toast("Tick at least one station."); return; }
     const data = Object.assign(strip(p), { name: val("st-name"), function: val("st-fn"), contract: val("st-contract"), employer: val("st-emp"), base: val("st-base").toUpperCase(), email: val("st-email").toLowerCase(), phone: val("st-phone"),
       nationality: val("st-nat"), shift: val("st-shift"), notes: val("st-notes"), typeRatings, approvals, ratings, licences, recvAuth: m.querySelector("#st-recv").checked, active: !gone, docs: p.docs || [] });
+    if (SERVER) { if (stns.length === 1 && stns[0] === stnMainCode()) delete data.stations; else data.stations = stns; }   // seulement la principale = rien à noter
     if (isAdmin()) data.sysAdmin = !!m.querySelector("#st-sysadm")?.checked;
     const id = await save("staff", p.id, data);
     toast("Fiche enregistrée"); openStaff(id);
@@ -210,10 +227,11 @@ const gaRow = (a = {}) => { const all = !(a.types || []).length, types = atUniq(
   <button type="button" class="x" data-a="ga-del" aria-label="${esc(tr("Retirer"))}">×</button></div>`; };
 ACTIONS["ga-add"] = el => el.closest("form").querySelector(".ga-list").insertAdjacentHTML("beforeend", gaRow());
 ACTIONS["ga-del"] = el => el.closest(".ga-row").remove();
-ACTIONS["staff-del"] = el => confirmBox("Supprimer cette fiche et ses documents ? Pour quelqu'un qui quitte la station, cochez plutôt « Ne fait plus partie de la station ».", () => remove("staff", el.dataset.id));
+ACTIONS["staff-del"] = el => confirmBox("Supprimer cette fiche et ses documents ? Pour quelqu'un qui quitte la station, cochez plutôt « No longer with the company ».", () => remove("staff", el.dataset.id));
 
 /* ---- documents d'une personne (même principe que les documents des véhicules) ---- */
 ACTIONS["sdoc-form"] = el => {
+  if (!canStaff()) return openStaff(el.dataset.staff);
   const p = staff(el.dataset.staff); if (!p) return;
   const d = (p.docs || []).find(x => x.id === el.dataset.id) || { type: "visa", issued: today() };
   const isNew = !d.id;

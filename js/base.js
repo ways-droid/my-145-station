@@ -101,12 +101,12 @@ VIEWS.parametres = {
   render() {
     const s = settings();
     const demo = COLS.reduce((a, c) => a + S[c].filter(x => x.demo).length, 0);
-    return head("Paramètres", "Organisation, station, utilisateurs et services reliés") + sbxCardShell() + usersCardShell() + (typeof lockCardShell === "function" ? lockCardShell() : "") + (typeof dbxCardShell === "function" ? dbxCardShell() : "") + (typeof waCardShell === "function" ? waCardShell() : "") + (typeof fr24CardShell === "function" ? fr24CardShell() : "") + (typeof notionCardShell === "function" ? notionCardShell() : "") + (typeof odCardShell === "function" ? odCardShell() : "") + (typeof aiCardShell === "function" ? aiCardShell() : "") +
+    return head("Paramètres", "Organisation, station, utilisateurs et services reliés") + stnCard() + sbxCardShell() + usersCardShell() + (typeof lockCardShell === "function" ? lockCardShell() : "") + (typeof dbxCardShell === "function" ? dbxCardShell() : "") + (typeof waCardShell === "function" ? waCardShell() : "") + (typeof fr24CardShell === "function" ? fr24CardShell() : "") + (typeof notionCardShell === "function" ? notionCardShell() : "") + (typeof odCardShell === "function" ? odCardShell() : "") + (typeof aiCardShell === "function" ? aiCardShell() : "") +
     `<form class="panel ${isAdmin() ? "" : "hidden"}" id="f-set" style="max-width:820px"><div class="pad stack"><h3>Organisation</h3><div class="fields">
       ${field("s-name", "Nom de l'organisation (Part 145)", s.name)}${field("s-approval", "N° d'agrément Part 145", s.approval, { ph: "XX.145.0000" })}
       ${field("s-vat", "N° d'entreprise / TVA", s.vat)}${field("s-email", "E-mail", s.email)}${field("s-phone", "Téléphone", s.phone)}
       ${field("s-address", "Adresse du siège", s.address, { wide: true })}
-    </div><h3>Station</h3><div class="fields">
+    </div><h3>Station${stnMulti() ? ` · <span class="mono">${esc(stnCode())}</span>` : ""}</h3>${stnMulti() ? `<div class="hint">Code, name, time zone, Friday, end-of-shift checks, weather, NOTAM and induction points belong to this station. The other settings are shared by all stations.</div>` : ""}<div class="fields">
       ${field("s-station", "Code de la station (IATA)", s.stationCode, { ph: "TLV", cls: "mono" })}${field("s-stname", "Nom de la station", s.stationName, { ph: "Tel Aviv Ben Gurion" })}
       ${field("s-tz", "Fuseau horaire de la station (vide = déduit du code station)", s.timeZone, { ph: (typeof stationTz === "function" && stationTz()) || "Asia/Jerusalem" })}
       <label class="chk line wide"><input type="checkbox" id="s-fri" ${fridayOff() ? "checked" : ""}> Le vendredi est un jour de repos à la station (Shabbat) : vendredi moucheté dans le roster</label>
@@ -154,6 +154,8 @@ VIEWS.parametres = {
       document.querySelectorAll(".imp-grid .dropzone").forEach(dz => { dz.ondragover = e => { e.preventDefault(); dz.classList.add("over"); }; dz.ondragleave = () => dz.classList.remove("over");
         dz.ondrop = e => { e.preventDefault(); dz.classList.remove("over"); const f = e.dataTransfer.files[0]; if (!f) return; (/\.zip$/i.test(f.name) ? importZip : importJson)(f); }; }); }
     const f = document.getElementById("f-set");
+    if (S.stations.length) document.getElementById("s-station").readOnly = true;   // le code est la clé des données de la station
+    if (!stnIsMain()) document.getElementById("s-stname").required = true;
     document.getElementById("s-f-on").onchange = e => document.getElementById("s-f-limits").classList.toggle("hidden", !e.target.checked);
     f.onsubmit = async e => {
       e.preventDefault();

@@ -190,7 +190,7 @@ function auth_private_routes($route, $parts, $method, $who) {
     $isAdmin = $who['kind'] === 'key' || ($who['user']['role'] ?? '') === 'admin';
 
     if ($what === 'me' && $method === 'GET') {
-        out(['user' => $who['kind'] === 'session' ? user_out($who['user']) : ['id' => '', 'name' => 'Clé d\'accès', 'email' => '', 'role' => 'admin', 'active' => true], 'kind' => $who['kind'], 'configured' => login_configured(), 'platform' => platform_allowed($who),
+        out(['user' => $who['kind'] === 'session' ? user_out($who['user']) : ['id' => '', 'name' => 'Clé d\'accès', 'email' => '', 'role' => 'admin', 'active' => true], 'kind' => $who['kind'], 'configured' => login_configured(), 'platform' => platform_allowed($who)] + st_me() + [
              'sandbox' => function_exists('sbx_id') && sbx_id() ? ['since' => (int) $GLOBALS['SBX']['since']] : null,
              'session' => $who['kind'] === 'session' ? ['since' => (int) $who['user']['s_created'], 'expires' => (int) $who['user']['expires']] : null]);
     }

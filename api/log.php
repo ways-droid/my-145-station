@@ -74,7 +74,7 @@ function log_write($by, $kind, $coll, $id, $action, $label, $details = null, $pa
     try {
         log_tables();
         db()->prepare('INSERT INTO ways_log (id, at, by_name, by_kind, coll, doc_id, action, label, details, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([bin2hex(random_bytes(12)), now_ms(), mb_substr((string) $by, 0, 190), $kind, $coll, mb_substr((string) $id, 0, 190), $action, mb_substr((string) $label, 0, 250),
+            ->execute([bin2hex(random_bytes(12)), now_ms(), mb_substr((string) $by, 0, 190), $kind, st_coll($coll), mb_substr((string) $id, 0, 190), $action, mb_substr((string) $label, 0, 250),
                 $details === null ? null : mb_substr(json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 0, 6000), $parent]);
         if (random_int(1, 500) === 1) db()->prepare('DELETE FROM ways_log WHERE at < ?')->execute([now_ms() - LOG_KEEP_DAYS * 86400000]);
     } catch (Throwable $e) { error_log('WAYS log: ' . $e->getMessage()); }
@@ -121,14 +121,17 @@ function log_routes($route, $parts, $method, $who, $role) {
     }
     $w = []; $a = [];
     if (!empty($_GET['related']) && ($rid = trim((string) ($_GET['id'] ?? ''))) !== '') {   // la fiche + ce qui s'y rattache
-        $w[] = '((coll = ? AND doc_id = ?) OR parent = ?)'; array_push($a, (string) ($_GET['coll'] ?? ''), $rid, $rid);
+        $w[] = '((coll = ? AND doc_id = ?) OR parent = ?)'; array_push($a, st_coll((string) ($_GET['coll'] ?? '')), $rid, $rid);
         unset($_GET['coll'], $_GET['id']);
     }
+    /* la station en cours et ce qui est commun à l'organisme */
+    if (st_cur() !== '') { $w[] = "(coll NOT LIKE '%@%' OR coll LIKE ?)"; $a[] = '%@' . st_cur(); array_push($w, 'coll NOT IN (' . implode(',', array_fill(0, count(ST_SCOPED), '?')) . ')'); array_push($a, ...ST_SCOPED); }
+    else $w[] = "coll NOT LIKE '%@%'";
     foreach (['coll' => 'coll', 'id' => 'doc_id', 'by' => 'by_name', 'action' => 'action'] as $p => $col) {
         $v = trim((string) ($_GET[$p] ?? '')); if ($v === '') continue;
         if ($p === 'action' && $v === 'system') { $w[] = 'by_kind = ?'; $a[] = 'system'; continue; }
         if ($p === 'action' && $v === 'user') { $w[] = 'by_kind = ?'; $a[] = 'user'; continue; }
-        $w[] = "$col = ?"; $a[] = $v;
+        $w[] = "$col = ?"; $a[] = $p === 'coll' ? st_coll($v) : $v;
     }
     if (($v = (int) ($_GET['from'] ?? 0)) > 0) { $w[] = 'at >= ?'; $a[] = $v; }
     if (($v = (int) ($_GET['to'] ?? 0)) > 0) { $w[] = 'at <= ?'; $a[] = $v; }
@@ -136,12 +139,12 @@ function log_routes($route, $parts, $method, $who, $role) {
     if (($q = trim((string) ($_GET['q'] ?? ''))) !== '') { $w[] = '(LOWER(label) LIKE ? OR LOWER(by_name) LIKE ? OR LOWER(details) LIKE ?)'; $l = '%' . mb_strtolower($q) . '%'; array_push($a, $l, $l, $l); }
     if (empty($_GET['id']) && empty($_GET['coll']) && empty($_GET['related'])) {   // vue générale : collections que le rôle peut voir
         $hidden = array_values(array_filter(collections(), fn($c) => perm_view($role, $c, []) === null));
-        if ($hidden) { $w[] = 'coll NOT IN (' . implode(',', array_fill(0, count($hidden), '?')) . ')'; array_push($a, ...$hidden); }
+        if ($hidden) { $w[] = 'coll NOT IN (' . implode(',', array_fill(0, count($hidden), '?')) . ')'; array_push($a, ...array_map('st_coll', $hidden)); }
     }
     $lim = max(1, min(300, (int) ($_GET['limit'] ?? 100)));
     $sql = 'SELECT at, by_name, by_kind, coll, doc_id, action, label, details, parent FROM ways_log' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . " ORDER BY at DESC LIMIT $lim";
     $st = db()->prepare($sql); $st->execute($a);
-    $items = array_map(fn($r) => ['at' => (int) $r['at'], 'by' => $r['by_name'], 'kind' => $r['by_kind'], 'coll' => $r['coll'], 'id' => $r['doc_id'],
+    $items = array_map(fn($r) => ['at' => (int) $r['at'], 'by' => $r['by_name'], 'kind' => $r['by_kind'], 'coll' => st_split($r['coll'])[0], 'id' => $r['doc_id'],
         'action' => $r['action'], 'label' => $r['label'], 'details' => $r['details'] ? json_decode($r['details'], true) : null], $st->fetchAll());
     out(['items' => $items, 'more' => count($items) === $lim]);
 }

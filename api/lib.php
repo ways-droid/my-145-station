@@ -1,6 +1,7 @@
 <?php
 // Fonctions communes de l'API my-145-station
 require_once __DIR__ . '/tenant.php';
+require_once __DIR__ . '/station.php';   // plusieurs stations par organisme
 
 function cfg($key = null) {
     static $c = null;
@@ -75,19 +76,28 @@ function sysadmin_elevate($u) {
 // ajouté plus tard fonctionne sans devoir modifier config.php sur le serveur.
 const WAYS_COLLECTIONS = [
     'staff','roster','handovers','shiftItems','chargeLines','invoices','partMoves','inspections','stock','stockTx','stockLocs','stockParts','needs','situations','expiries','forms','contacts','instructions','induction','travel','hotels','aircraft','actypes','clients','products','vehicles','vehEvents','faults','driverLogs','tires','tools','labs',
-    'adminDocs','adminFolders','settings','notes','userPrefs','links',
+    'adminDocs','adminFolders','settings','notes','userPrefs','links','stations',
 ];
 function collections() {
     return array_values(array_unique(array_merge(WAYS_COLLECTIONS, (array) cfg('collections'))));
 }
 
-/* tous les documents (non supprimés) d'une collection, en tenant compte de l'environnement de test */
+/* toutes les lignes (non supprimées) d'une collection telle qu'elle est rangée : [id => row], couche de test comprise */
+function raw_rows($pc) {
+    if (function_exists('sbx_id') && sbx_id()) return sbx_rows($pc);
+    $rows = []; $st = db()->prepare('SELECT id, data, rev, updated_at, deleted FROM ways_docs WHERE coll = ? AND deleted = 0'); $st->execute([$pc]);
+    foreach ($st as $r) $rows[$r['id']] = $r;
+    return $rows;
+}
+/* les mêmes, vues de la station en cours (api/station.php) */
+function coll_rows($coll) {
+    $rows = raw_rows(st_coll($coll));
+    if ($coll === 'settings' && st_cur() !== '') $rows['company'] = ['id' => 'company'] + st_settings_row();
+    return $rows;
+}
+/* tous les documents (non supprimés) d'une collection, en tenant compte de la station et de l'environnement de test */
 function coll_docs($coll) {
-    if (function_exists('sbx_id') && sbx_id()) { $out = []; foreach (sbx_rows($coll) as $id => $r) $out[$id] = json_decode($r['data'], true) ?: []; return $out; }
-    $out = [];
-    $st = db()->prepare('SELECT id, data FROM ways_docs WHERE coll = ? AND deleted = 0');
-    $st->execute([$coll]);
-    foreach ($st as $r) $out[$r['id']] = json_decode($r['data'], true) ?: [];
+    $out = []; foreach (coll_rows($coll) as $id => $r) $out[$id] = json_decode($r['data'], true) ?: [];
     return $out;
 }
 
@@ -126,30 +136,40 @@ function deep_merge(array $base, array $patch) {
     return $base;
 }
 
-function get_doc($coll, $id) {
-    if (function_exists('sbx_id') && sbx_id() && ($r = sbx_get($coll, $id))) return $r;   // environnement de test
+/* un document, par le nom de collection tel qu'il est rangé */
+function raw_doc($pc, $id) {
+    if (function_exists('sbx_id') && sbx_id() && ($r = sbx_get($pc, $id))) return $r;   // environnement de test
     $st = db()->prepare('SELECT data, rev, updated_at, deleted FROM ways_docs WHERE coll = ? AND id = ?');
-    $st->execute([$coll, $id]);
+    $st->execute([$pc, $id]);
     return $st->fetch() ?: null;
 }
+function get_doc($coll, $id) {
+    if ($coll === 'settings' && $id === 'company' && st_cur() !== '') return st_settings_row();
+    return raw_doc(st_coll($coll), $id);
+}
 
-// Écrit un document (création ou remplacement). Retourne la révision.
+// Écrit un document de la station en cours (création ou remplacement). Retourne la révision.
 function write_doc($coll, $id, $data, $user, $deleted = 0) {
-    if (function_exists('sbx_id') && sbx_id()) return sbx_write($coll, $id, $data, $user, $deleted);   // test : couche à part, base principale intacte
-    $pdo = db();
+    if ($coll === 'settings' && $id === 'company' && st_cur() !== '' && !$deleted) return st_settings_write((array) $data, $user);
+    return store_doc(st_coll($coll), $id, $data, $user, $deleted);
+}
+/* le même, par le nom de collection tel qu'il est rangé */
+function store_doc($pc, $id, $data, $user, $deleted = 0) {
+    if (function_exists('sbx_id') && sbx_id()) return sbx_write($pc, $id, $data, $user, $deleted);   // test : couche à part, base principale intacte
+    $pdo = db(); $coll = st_split($pc)[0];
     $old = null;
     if (function_exists('log_doc_write') || in_array($coll, ['handovers', 'shiftItems'], true)) {   // historique des actions (api/log.php) ; shifts → roster
-        $s = $pdo->prepare('SELECT data, deleted FROM ways_docs WHERE coll = ? AND id = ?'); $s->execute([$coll, $id]);
+        $s = $pdo->prepare('SELECT data, deleted FROM ways_docs WHERE coll = ? AND id = ?'); $s->execute([$pc, $id]);
         if (($r = $s->fetch()) && !$r['deleted']) $old = json_decode($r['data'], true) ?: [];
     }
     $rev = next_rev();
     $json = json_encode((object) $data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $t = now_ms();
     $up = $pdo->prepare('UPDATE ways_docs SET data = ?, rev = ?, updated_at = ?, updated_by = ?, deleted = ? WHERE coll = ? AND id = ?');
-    $up->execute([$json, $rev, $t, $user, $deleted, $coll, $id]);
+    $up->execute([$json, $rev, $t, $user, $deleted, $pc, $id]);
     if ($up->rowCount() === 0) {
         $ins = $pdo->prepare('INSERT INTO ways_docs (coll, id, data, rev, updated_at, updated_by, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        $ins->execute([$coll, $id, $json, $rev, $t, $user, $deleted]);
+        $ins->execute([$pc, $id, $json, $rev, $t, $user, $deleted]);
     }
     if (function_exists('log_doc_write')) log_doc_write($coll, $id, $old, $deleted ? [] : (array) $data, $user, $deleted);
     if (in_array($coll, ['handovers', 'shiftItems'], true) && function_exists('shift_roster_sync')) shift_roster_sync($coll, $id, $old, $deleted ? [] : (array) $data, $user);   // le roster suit les personnes ajoutées aux shifts

@@ -16,7 +16,8 @@ const NOTION_API = 'https://api.notion.com/v1/';
 const NOTION_VERSION = '2022-06-28';
 
 function notion_token() { return (string) (kv_get('notion_token') ?? ''); }
-function notion_parent() { return (string) (kv_get('notion_parent') ?? ''); }
+/* page parente propre à chaque station : une station sans page choisie n'écrit rien dans Notion */
+function notion_parent() { return (string) (kv_get(st_kv('notion_parent')) ?? ''); }
 function notion_base() { $b = (string) (kv_get('notion_base') ?? ''); return $b !== '' ? rtrim($b, '/') . '/' : NOTION_API; }   // faux Notion des tests
 function notion_id($s) {   // identifiant de page depuis un lien Notion ou un identifiant (avec ou sans tirets)
     $s = strtolower(trim((string) $s));
@@ -171,7 +172,7 @@ function notion_routes($route, $parts, $method, $who, $role) {
         if (array_key_exists('parent', $b)) {
             $p = trim((string) $b['parent']) === '' ? '' : notion_id($b['parent']);
             if (trim((string) $b['parent']) !== '' && $p === '') fail(400, 'Lien de page Notion invalide');
-            kv_set('notion_parent', $p); log_event('settings', 'notion', 'update', 'Page Notion du handover : ' . ($p ?: 'aucune'));
+            kv_set(st_kv('notion_parent'), $p); log_event('settings', 'notion', 'update', 'Page Notion du handover : ' . ($p ?: 'aucune'));
         }
         out(['ok' => true, 'configured' => notion_token() !== '' && notion_parent() !== '', 'parent' => notion_parent()]);
     }
@@ -194,14 +195,14 @@ function notion_routes($route, $parts, $method, $who, $role) {
             $checks = array_slice(array_values(array_filter(array_map(fn($c) => mb_substr(trim((string) $c), 0, 200), (array) ($b['checks'] ?? [])))), 0, 40);
             $sr = get_doc('settings', 'company'); $set = $sr && !$sr['deleted'] ? (json_decode($sr['data'], true) ?: []) : [];
             // l'ancienne page de ce shift part à la corbeille, seulement si l'outil l'a créée sous la même page parente
-            $map = json_decode((string) (kv_get('notion_pages') ?? '{}'), true) ?: []; $replaced = false;
+            $map = json_decode((string) (kv_get(st_kv('notion_pages')) ?? '{}'), true) ?: []; $replaced = false;
             if (!empty($map[$hoId])) {
                 try { $old = notion_http('GET', 'pages/' . $map[$hoId]);
                     if (str_replace('-', '', (string) ($old['parent']['page_id'] ?? '')) === notion_parent() && empty($old['archived'])) { notion_http('PATCH', 'pages/' . $map[$hoId], ['archived' => true]); $replaced = true; }
                 } catch (RuntimeException $e) { /* déjà supprimée dans Notion : on recrée simplement */ }
             }
             [$url, $pid] = notion_write_handover($hoId, $h, $items, $crew, $checks, $set);
-            $map[$hoId] = $pid; kv_set('notion_pages', json_encode($map));
+            $map[$hoId] = $pid; kv_set(st_kv('notion_pages'), json_encode($map));
             $h['notion'] = ['url' => $url, 'at' => gmdate('c'), 'by' => (string) ($GLOBALS['ME_NAME'] ?: $who['label'])];
             write_doc('handovers', $hoId, $h, $who['label']);
             log_event('handovers', $hoId, 'update', 'Handover envoyé vers Notion');

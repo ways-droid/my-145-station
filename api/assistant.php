@@ -28,10 +28,11 @@ const AI_MAX_STEPS = 30;       // tours d'outils par question (sur l'ensemble de
 const AI_HIDDEN = ['settings', 'userPrefs'];
 const AI_NAME = 'Huginn';
 // collections que Huginn peut écrire (droits d'un employé Bureau, vérifiés par perm_write comme pour une personne)
-const AI_WRITABLE = ['staff', 'roster', 'handovers', 'shiftItems', 'chargeLines', 'partMoves', 'inspections', 'needs', 'situations', 'expiries', 'forms', 'contacts', 'instructions', 'travel', 'hotels', 'aircraft', 'actypes', 'clients', 'products', 'vehicles', 'vehEvents', 'faults', 'driverLogs', 'tires', 'tools', 'labs', 'adminDocs', 'adminFolders', 'notes', 'links'];
+const AI_WRITABLE = ['staff', 'stations', 'roster', 'handovers', 'shiftItems', 'chargeLines', 'partMoves', 'inspections', 'needs', 'situations', 'expiries', 'forms', 'contacts', 'instructions', 'travel', 'hotels', 'aircraft', 'actypes', 'clients', 'products', 'vehicles', 'vehEvents', 'faults', 'driverLogs', 'tires', 'tools', 'labs', 'adminDocs', 'adminFolders', 'notes', 'links'];
 const AI_MAX_WRITES = 25;   // jamais exposées telles quelles à l'assistant
 const AI_LABELS = [
-    'staff' => "personnel de la station (name, function, employer, email, phone, licences [{cat, number, expires}], typeRatings [{t: type (code de la base actypes), m: modèle ou vide = tous, e: moteur ou vide = tous, lic: E+I (E EASA, I approbation israélienne, F FAA), crs: true si autorisation compagnie de signer}] — approvals [{code, label, types: [] = tous les types}] = approvals généraux — ratings est recalculé, ne l'écris pas, docs [{type, number, expires}] = visas, permis de travail, badges, examens…)",
+    'staff' => "personnel de tout l'organisme, commun à toutes les stations, modifiable seulement par Headquarters ou un administrateur système (stations = codes des stations où la personne travaille, vide = station principale, plusieurs = personne mobile ; name, function, employer, email, phone, licences [{cat, number, expires}], typeRatings [{t: type (code de la base actypes), m: modèle ou vide = tous, e: moteur ou vide = tous, lic: E+I (E EASA, I approbation israélienne, F FAA), crs: true si autorisation compagnie de signer}] — approvals [{code, label, types: [] = tous les types}] = approvals généraux — ratings est recalculé, ne l'écris pas, docs [{type, number, expires}] = visas, permis de travail, badges, examens…)",
+    'stations' => 'autres stations de l\'organisme (id = code IATA, donne code à la création ; name, icao, timeZone ex. Europe/Brussels, active) ; la station principale est dans les réglages, pas ici. Créer ou modifier : Headquarters ou administrateur système',
     'roster' => "roster de la station, un document par personne et par mois (id <staffId>_<AAAA-MM>, staffId, month, days {jour du mois: {c = code, start, end, note}}). Codes : D jour 08-20, N nuit 20-08, D/N jour ou nuit à affecter, C horaire libre (start-end), T jour de voyage, TLV à la station sans shift, OJT/TRNG formation, OFF repos, UFC = Unforeseen Circumstances (imprévu : la personne ne vient pas, absente, pas un code de station), code de 3 lettres d'une autre station = détaché / Flying Spanner ; duty = cadre fm (Flying Spanner, noir ; « flight mech » = ancien nom de Flying Spanner, même chose) ou out (outstation, bleu) ; fiches des déplacements dans travel (kind duty : legs, hotels, taxis, out/back)",
     'handovers' => 'fiches de shift (id <date>-<clé du shift, ex. day|evening|night selon le découpage> : foreman, extra, checks Station Control, out/in = remise et reprise du shift)',
     'shiftItems' => 'lignes des shifts (ho = id du shift ; kind visit = avion : reg, acType, arr, dep UTC, crs, mech = staffIds, tasks = Tech Log [{text défaut/tâche, action, logPage, wo, techs [{id, h}], job (id of a Standard job de settings.company.jobTypes: Daily, Transit…, hours and price are fixed there, NEVER put h or mhrs on it), mhrs} ; sp = tâche spéciale non maintenance (ex. COMAT offload) : text + spDone ; chaque tâche que tu écris est marquée « encodée par Huginn – à vérifier » : une personne doit la valider avant la remise du shift, tu ne peux pas la valider toi-même], planned, done, mhrs = textes recalculés depuis tasks, atl = LogBook n° arrivée, open ; kind todo = travail non terminé ; kind equip = matériel : user, item, qty)',
@@ -99,11 +100,11 @@ function ai_colls($role) {
     return $out;
 }
 function ai_ctx() {
-    static $c = null; if ($c !== null) return $c;
+    static $memo = []; if (isset($memo[st_cur()])) return $memo[st_cur()];   // par station
     $c = ['clients' => [], 'vehicles' => []];
     foreach (coll_docs('clients') as $id => $d) $c['clients'][$id] = (string) ($d['name'] ?? '');
     foreach (coll_docs('vehicles') as $id => $d) $c['vehicles'][$id] = trim(($d['plate'] ?? '') . ' ' . ($d['model'] ?? ''));
-    return $c;
+    return $memo[st_cur()] = $c;
 }
 /* transfert de pièce sans immat : avion du shift qui a ce vol (n° d'arrivée ou « DEP … » dans les notes) autour de la date du vol */
 function pm_flt($f) { $x = preg_replace('/[\s-]+/', '', strtoupper((string) $f)); return preg_match('/^([A-Z0-9]{2})([A-Z]?)0*(\d{1,4}[A-Z]?)$/', $x, $m) ? $m[1] . $m[2] . $m[3] : $x; }
@@ -236,7 +237,10 @@ function ai_tools($role) {
         'date_to' => ['type' => 'string', 'description' => 'AAAA-MM-JJ inclus'],
         'where' => ['type' => 'object', 'description' => 'Égalités exactes sur des champs, ex. {"status":"in_service"}'],
     ];
+    $st = $GLOBALS['ST_ALLOWED'] ?? [];
     return [
+        ...(count($st) > 1 ? [['name' => 'use_station', 'description' => "Ouvre une autre station de l'organisme : tous les outils suivants (lecture et écriture : roster, shifts, stock, outillage, véhicules, voyages…) portent alors sur elle. Seulement une station que la personne peut ouvrir. Pour comparer plusieurs stations, ouvre-les l'une après l'autre. staff, clients et avions sont communs : pas besoin de changer de station pour eux.",
+         'input_schema' => ['type' => 'object', 'properties' => ['station' => ['type' => 'string', 'enum' => array_values($st)]], 'required' => ['station']]]] : []),
         ['name' => 'search_records', 'description' => "Cherche des fiches de l'outil, les plus récentes d'abord. Renvoie aussi le nombre total de correspondances.",
          'input_schema' => ['type' => 'object', 'properties' => $filters + ['limit' => ['type' => 'integer', 'description' => 'max 60, défaut 25']], 'required' => ['collection']]],
         ['name' => 'get_record', 'description' => "Fiche complète (toutes les lignes, tous les champs).",
@@ -337,6 +341,27 @@ function ai_tools($role) {
     ];
 }
 
+/* station ouverte et stations que la personne peut ouvrir */
+function ai_station_line($role) {
+    $l = st_list(); $n = fn($c) => trim($c . ' ' . ($l[$c]['name'] ?? '')); $here = st_code(); $al = $GLOBALS['ST_ALLOWED'] ?? [];
+    $o = array_diff($al, [$here]);
+    return 'Station ouverte : ' . $n($here) . ". Roster, shifts, stock, outillage, véhicules, voyages, besoins… sont ceux de cette station ; personnel, clients, avions et articles sont communs à l'organisme."
+        . ($o ? ' Cette personne peut aussi ouvrir : ' . implode(', ', array_map($n, $o)) . ' (use_station, quand la demande concerne une autre station). Dis de quelle station tu parles dès que ce n\'est pas ' . $here . ', et ne mélange jamais les données de deux stations.' : '')
+        . ($role === 'admin' ? " Fiches du personnel, licences et stations : tu peux les créer et les modifier pour cette personne ; les stations de travail d'une personne sont le champ stations de sa fiche." : " Fiches du personnel et licences : consultation seulement pour cette personne ; elles sont gérées par Headquarters ou un administrateur système.") . "\n\n";
+}
+/* change de station pour la suite de la question ; sur WhatsApp, le choix est retenu pour les messages suivants */
+function ai_use_station($who, $in) {
+    $al = $GLOBALS['ST_ALLOWED'] ?? []; $c = strtoupper(trim((string) ($in['station'] ?? '')));
+    if (!st_open($c, $al)) return ['error' => "Cette personne n'a pas accès à la station $c. Elle peut ouvrir : " . implode(', ', $al) . '.'];
+    $wa = ($GLOBALS['AI_VIA'] ?? '') === 'whatsapp'; if ($wa) kv_set('wa_st:' . ai_ukey($who), $c);
+    return ['ok' => true, 'station' => $c, 'name' => st_list()[$c]['name'] ?? '', 'timeZone' => ai_station_tz()->getName(), 'shifts' => implode(', ', shift_keys()),
+        'note' => $wa ? "Cette station reste ouverte pour les messages suivants." : "Valable pour cette question ; la page de la personne reste sur sa station."];
+}
+/* une proposition confirmée s'exécute dans la station où elle a été faite */
+function ai_confirm_station($who, $in) {
+    foreach (ai_confirm_list($who) as $x) if ($x['token'] === (string) ($in['token'] ?? '') && isset($x['st'])) return in_array($x['st'] !== '' ? $x['st'] : st_main_code(), $GLOBALS['ST_ALLOWED'] ?? [], true) ? $x['st'] : null;
+    return st_cur();
+}
 function ai_system($who, $role) {
     $set = [];
     $r = get_doc('settings', 'company'); if ($r && !$r['deleted']) $set = json_decode($r['data'], true) ?: [];
@@ -344,7 +369,7 @@ function ai_system($who, $role) {
     return "Tu es " . AI_NAME . ", collègue de l'équipe de " . ($set['name'] ?? 'la station') . " (station de maintenance en ligne, organisme Part 145), et tu travailles dans son outil de gestion de station avec les droits de la personne qui te parle (au plus ceux d'un employé du bureau). Tu parles à " . (isset($who['label']) ? preg_replace('/^(user|token):/', '', $who['label']) : 'un membre de l\'équipe') . " (rôle : $role).\n"
         . "Nous sommes le " . date('Y-m-d') . " (heure locale de la station ; les horaires des vols sont en UTC). Chaque heure que tu écris porte son repère : « Z » pour UTC (ex. 20:30Z), « LT » pour l'heure locale de la station (ex. 22:30 LT) ; ne donne jamais une heure sans repère. Réponds dans la langue de la question (toujours celle de la personne, quelle qu'elle soit), en anglais par défaut ; l'interface de l'outil est en anglais, comme un collègue : bref, concret, tutoiement si on te tutoie.\n\n"
         . (($GLOBALS['AI_VIA'] ?? '') === 'whatsapp' ? "Cette conversation passe par WhatsApp : réponses courtes, sans tableau ni titre (listes simples, *gras* WhatsApp). Pour une suppression, demande la confirmation ici (réponds « oui » pour confirmer) ; tout reste annulable depuis le panneau Huginn de l'outil. Tu ne peux pas écouter les messages vocaux.\n\n" : '')
-        . "Données consultables avec tes outils :\n" . implode("\n", $lines) . "\n\n"
+        . ai_station_line($role) . "Données consultables avec tes outils :\n" . implode("\n", $lines) . "\n\n"
         . "Repères : les données avion et maintenance (CRS, cartes de travail, traçabilité des pièces) sont dans AMOS, pas ici : si on te les demande, dis-le. Tu ne signes ni ne valides aucune maintenance.
 
 "
@@ -605,7 +630,7 @@ function ai_run($who, $role, $msgs) {
     $steps = count(array_filter(array_slice($msgs, $q), fn($m) => $m['role'] === 'assistant'));
     /* consigne figée pour toute la question : les blocs de réflexion renvoyés à l'API sont liés au début exact de la conversation
        (une consigne qui change en cours de route — suppression proposée, règle retenue — les rendrait invalides) */
-    $sys = ai_system($who, $role);
+    $sys = st_with($GLOBALS['AI_ST0'] ?? st_cur(), fn() => ai_system($who, $role));   // station du début de la question, même après use_station
     while (true) {
         $us = ai_usage();
         if ($us['usd'] >= ai_cap()) fail(429, 'Plafond mensuel de l\'assistant atteint (' . number_format(ai_cap(), 0, ',', ' ') . ' $). Un administrateur peut le relever dans Paramètres.');
@@ -635,19 +660,26 @@ function ai_run($who, $role, $msgs) {
         if (($d['stop_reason'] ?? '') !== 'tool_use' || !$uses) break;
         $results = [];
         foreach ($uses as $u) {
-            if ($u['name'] === 'remember') $r = ai_remember($who, (array) ($u['input'] ?? []));
+            $nAct = count($actions);
+            if ($u['name'] === 'use_station') $r = ai_use_station($who, (array) ($u['input'] ?? []));
+            elseif ($u['name'] === 'remember') $r = ai_remember($who, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'read_attachment') $r = ai_read_attachment((string) (($u['input'] ?? [])['fileId'] ?? ''));
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'fatigue_management') $r = ai_fatigue($who, $role, (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'stock_movement') $r = ai_stock($who, $role, (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
-            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file', 'prepare_inspection', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
+            elseif (in_array($u['name'], ['confirm_delete', 'confirm_action'], true)) { $cs = ai_confirm_station($who, (array) ($u['input'] ?? [])); $prev = st_cur();
+                if ($cs === null) $r = ['error' => "Cette personne n'a plus accès à la station de cette proposition."];
+                else { $GLOBALS['STATION'] = $cs; $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions); for ($k = $nAct; $k < count($actions); $k++) $actions[$k]['st'] = st_code(); $GLOBALS['STATION'] = $prev; } }
+            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'propose_share_note', 'add_note_file', 'add_part_file', 'prepare_inspection', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_whatsapp_message') $r = ai_wa_propose($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'whatsapp_send_file') { try { $r = wa_send_file_to_me($who, (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
             elseif (str_starts_with($u['name'], 'dropbox_') && !is_office($role)) $r = ['error' => "Le Dropbox de l'entreprise n'est pas accessible avec le rôle Terrain."];
             elseif (str_starts_with($u['name'], 'dropbox_')) { try { $r = ai_dropbox((string) $u['name'], (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
             else { try { $r = ai_tool($role, (string) $u['name'], (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
+            for ($k = $nAct; $k < count($actions); $k++) $actions[$k] += ['st' => st_code()];   // station de l'action : le navigateur ne l'annule que depuis celle-ci
+            if (is_array($r) && !empty($r['token'])) { $pc = ai_confirm_list($who); foreach ($pc as &$px) $px += $px['token'] === $r['token'] ? ['st' => st_cur()] : []; unset($px); kv_set('ai_confirm:' . ai_ukey($who), json_encode($pc, JSON_UNESCAPED_UNICODE)); }
             if (is_array($r) && isset($r['_blocks'])) { $results[] = ['type' => 'tool_result', 'tool_use_id' => $u['id'], 'content' => $r['_blocks']]; continue; }
             $j = json_encode($r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             if (strlen($j) > 60000) $j = mb_substr($j, 0, 60000) . '… (tronqué : affinez la recherche)';
@@ -707,7 +739,18 @@ function ai_say($who, $role, $b) { out(ai_say_core($who, $role, $b)); }
 /* un tour de conversation (question ou reprise) ; renvoie ['ok', 'more'] ou le fil à jour. $via = « whatsapp » pour l'étiquette */
 function ai_say_core($who, $role, $b, $via = null) {
     $GLOBALS['ME_UID'] = notes_uid($who); $GLOBALS['ME_NAME'] = (string) ($who['user']['name'] ?? ''); $GLOBALS['ME_EMAIL'] = mb_strtolower(trim((string) ($who['user']['email'] ?? '')));   // notes : celles de la personne + celles de l'équipe
-    $t = ai_thread_load($who);
+    if ($via === 'whatsapp') {   // pas de page ouverte : dernière station demandée ici, sinon la sienne
+        $uid = (string) ($who['user']['id'] ?? '');
+        $GLOBALS['ST_ALLOWED'] = st_allowed($role, str_starts_with($uid, 'staff:') ? (coll_docs('staff')[substr($uid, 6)] ?? null) : me_staff());
+        if (!$GLOBALS['ST_ALLOWED']) throw new RuntimeException('Your station is closed. Contact Headquarters.');
+        if (!st_open((string) (kv_get('wa_st:' . ai_ukey($who)) ?? ''), $GLOBALS['ST_ALLOWED'])) st_open(st_home($GLOBALS['ST_ALLOWED']), $GLOBALS['ST_ALLOWED']);
+    }
+    $t = ai_thread_load($who); $GLOBALS['AI_ST0'] = st_cur();
+    if (!empty($b['resume']) && isset($t['pending']['st'])) {   // suite d'une question : la station où Huginn en était
+        $mc = st_main_code(); $al = $GLOBALS['ST_ALLOWED'] ?? [];
+        if (in_array($t['pending']['st0'] ?: $mc, $al, true)) $GLOBALS['AI_ST0'] = $t['pending']['st0'];
+        st_open($t['pending']['st'] ?: $mc, $al);
+    }
     if (!empty($b['resume'])) {
         if (empty($t['pending'])) return ['ok' => true] + ai_view_out($t);
         $msgs = $t['pending']['msgs'];
@@ -727,7 +770,7 @@ function ai_say_core($who, $role, $b, $via = null) {
     catch (Throwable $e) { $t['view'][] = ['role' => 'bot', 'err' => true, 'text' => $e->getMessage(), 'at' => now_ms()]; unset($t['pending']); ai_thread_save($who, $t); throw $e; }
     $acc = $t['pending'] ?? ['text' => '', 'actions' => []];
     $acc['text'] = trim($acc['text'] . "\n\n" . $r['text']); $acc['actions'] = array_merge($acc['actions'], $r['actions']);
-    if (!empty($r['more'])) { $t['pending'] = ['msgs' => $r['messages']] + $acc; ai_thread_save($who, $t); return ['ok' => true, 'more' => true]; }
+    if (!empty($r['more'])) { $t['pending'] = ['msgs' => $r['messages'], 'st' => st_cur(), 'st0' => $GLOBALS['AI_ST0']] + $acc; ai_thread_save($who, $t); return ['ok' => true, 'more' => true]; }
     unset($t['pending']);
     /* la réponse est remise : les suppressions proposées pendant cette question ont bien été montrées à la personne */
     $pc = ai_confirm_list($who); $ch = false;
@@ -787,6 +830,7 @@ function ai_natural_id($coll, array $data) {
         if (!$s || $s['deleted']) return ['error' => 'Roster : staffId inconnu, vérifie-le avec search_records sur staff.'];
         return ['id' => $sid . '_' . $m];
     }
+    if ($coll === 'stations') return ['id' => strtoupper(trim((string) ($data['code'] ?? '')))];
     if ($coll === 'handovers') {
         $d = (string) ($data['date'] ?? ''); $sh = (string) ($data['shift'] ?? '');
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !in_array($sh, shift_keys(), true)) return ['error' => 'Passation : date (AAAA-MM-JJ) et shift (' . implode('|', shift_keys()) . ') obligatoires.'];
@@ -1098,8 +1142,10 @@ function ai_stock($who, $role, $in, &$actions) {
 }
 function ai_write($who, $role, $tool, $in, &$actions) {
     if (!in_array($tool, ['confirm_delete', 'confirm_action'], true) && count(array_filter($actions, fn($a) => !in_array($a['op'] ?? '', ['delete', 'deleted'], true))) >= AI_MAX_WRITES) return ['error' => 'Trop de modifications pour une seule demande : fais une pause et demande à l\'utilisateur de continuer.'];
-    $wrole = $role === 'admin' ? 'bureau' : $role;                 // Huginn a les droits d'un employé Bureau
     $coll = $tool === 'add_vehicle_document' ? 'vehicles' : (string) ($in['collection'] ?? '');
+    if (in_array($tool, ['confirm_delete', 'confirm_action'], true)) foreach (ai_confirm_list($who) as $x) if ($x['token'] === (string) ($in['token'] ?? '')) $coll = (string) $x['coll'];
+    /* Huginn a les droits d'un employé Bureau ; personnel et stations : ceux de la personne (Headquarters ou administrateur système), avec les garde-fous de perm_write */
+    $wrole = $role === 'admin' && !in_array($coll, ['staff', 'stations'], true) ? 'bureau' : $role;
     if ($tool === 'propose_share_note') $coll = 'notes';
     if ($coll === 'roster' && in_array($tool, ['create_record', 'update_record'], true)) return ['error' => "Le roster ne se modifie qu'en mode édition : utilise propose_roster_changes (ou propose_roster_import pour un fichier) et demande la permission."];
     if ($tool === 'add_part_file') {   // photo / pièce jointe ajoutée à un transfert de pièce (même contrôle qu'une modification)
