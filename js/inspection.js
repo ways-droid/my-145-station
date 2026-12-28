@@ -13,7 +13,7 @@ const RI_CHECK = {
   pack: ["Physical", "Item and packaging in good condition, no damage"],
   type: ["Physical", "Packaging suited to the part (ATA 300, ESD protection)"],
   caps: ["Physical", "Plugs and caps fitted, openings and connectors protected"],
-  ident: ["Physical", "P/N and S/N or batch on the part match the documents"],
+  ident: ["Physical", "The part matches its documents: same P/N, same S/N or batch"],
   qty: ["Physical", "Quantity matches the order and the delivery note"],
   shelf: ["Physical", "Shelf life checked and not expired"],
   store: ["Physical", "Storage conditions and life limits known and recorded"],
@@ -26,7 +26,7 @@ const RI_CHECK = {
   supplier: ["Documents", "Supplier accepted under company procedures"],
   sup: ["Documents", "No sign of a suspected unapproved part"],
   acc: ["Physical", "Accessories and case complete"],
-  tident: ["Physical", "Tool number and S/N on the tool match the certificate"],
+  tident: ["Physical", "The tool matches its certificate: same tool number, same S/N"],
   calcert: ["Calibration", "Calibration certificate present, complete and legible"],
   calstd: ["Calibration", "Laboratory accepted, results traceable to a recognised standard (145.A.40(b))"],
   calres: ["Calibration", "Results within tolerance over the range we use"],
@@ -80,7 +80,7 @@ const riFromMove = m => ({ moveId: m.id, pn: m.pn || "", desc: m.desc || "", ser
 /* pre-filled from the tooling register: tool back from the laboratory */
 const riFromTool = t => ({ cls: "tool", toolId: t.id, pn: t.toolNo || "", desc: t.name || "", serial: t.serial || "", supplier: labName(t.job?.labId || t.defaultLabId), dn: t.job?.ref || "", location: t.location || "", calDate: "", calDue: "", calResult: "conforme" });
 /* new inspection after a signed one: same part, checks to be done again */
-const riFromPrev = d => { const c = strip(d); for (const k of ["signs", "no", "status", "decision", "reason", "checks", "by", "byUid", "at", "date"]) delete c[k]; return Object.assign(c, { prevId: d.id }); };
+const riFromPrev = d => { const c = strip(d); for (const k of ["signs", "ai", "no", "status", "decision", "reason", "checks", "by", "byUid", "at", "date"]) delete c[k]; return Object.assign(c, { prevId: d.id }); };
 
 const riFiles = l => l.map(f => `<a class="btn sm" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener">${/^image\//.test(f.mime || "") ? "🖼" : "📄"} ${esc(f.name || "Document")}</a>`).join("");
 ACTIONS["ri-open"] = async el => { const d = await waitFind("inspections", el.dataset.id); if (!d) return; if (d.status === "draft" && !readOnly) riForm(d); else riView(d); };
@@ -109,6 +109,7 @@ function riForm(d0) {
   const d = Object.assign({ cls: "component", unit: "EA", qty: 1, date: today(), cert: "EASA Form 1" }, d0), files = [...(d.files || [])], ck = Object.assign({}, d.checks);
   const sel = (o, empty) => [["", empty || "—"], ...o.map(x => [x, x])];
   const m = modal(`${mHead(d.id ? `<span class="mono">${esc(d.no || "")}</span> ${riChip(d)}` : "New receiving inspection")}<form class="ri-form"><div class="body">
+    ${d.ai ? `<div class="banner info">Huginn read the documents and filled in this draft. Compare every field with the original document before you sign.</div>` : ""}
     <h3>1. Item</h3><div class="fields">
     ${field("ri-cls", "Class (145.A.42)", d.cls, { type: "select", options: Object.entries(RI_CLS).map(([k, v]) => [k, v[0]]) })}${field("ri-date", "Inspection date", d.date, { type: "date", required: true })}
     <label class="f" data-for="tool">Tool *<select id="ri-tool"><option value="">Choose…</option>${S.tools.filter(t => t.id === d.toolId || (!t.out && t.calRequired !== false && ["lab", "us", "service"].includes(tStatus(t)))).sort((a, b) => (tStatus(b) === "lab") - (tStatus(a) === "lab") || String(tLabel(a)).localeCompare(String(tLabel(b)))).map(t => `<option value="${t.id}" ${t.id === d.toolId ? "selected" : ""}>${esc(tLabel(t))} · ${esc(t.name || "")}${tStatus(t) === "lab" ? " (at the lab)" : ""}</option>`).join("")}</select></label>
@@ -120,7 +121,7 @@ function riForm(d0) {
     ${field("ri-sup", "Supplier", d.supplier)}${field("ri-amos", "AMOS ref. (order)", d.amosRef, { cls: "mono" })}${field("ri-dn", "Delivery note / AWB", d.dn, { cls: "mono" })}
     ${field("ri-crem", "Certificate remarks (limitations, AD, work order)", d.certRemarks, { type: "textarea", wide: true })}</div>
     <div class="fields" data-for="tool">${field("ri-calno", "Certificate No.", d.certNo, { cls: "mono" })}${field("ri-caldate", "Calibration date", d.calDate, { type: "date" })}${field("ri-caldue", "Next calibration due", d.calDue, { type: "date" })}
-    ${field("ri-calres", "Result on the certificate", d.calResult || "conforme", { type: "select", options: Object.entries(T_RESULT).map(([k, v]) => [k, tr(v[0])]) })}${field("ri-lab", "Laboratory", d.supplier)}</div>
+    ${field("ri-calres", "Result on the certificate", d.calResult ?? "conforme", { type: "select", options: [["", "—"], ...Object.entries(T_RESULT).map(([k, v]) => [k, tr(v[0])])] })}${field("ri-lab", "Laboratory", d.supplier)}</div>
     <div class="row-g wrap ri-files"></div>
     <h3>3. Checks</h3><div class="ri-checks"></div>
     <h3>4. Decision</h3><div class="stack-s">${Object.keys(RI_DEC).map(k => `<label class="chk line"><input type="radio" name="ri-dec" value="${k}" ${d.decision === k ? "checked" : ""}> <span data-dec="${k}"></span></label>`).join("")}</div>

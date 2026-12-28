@@ -40,7 +40,7 @@ const AI_LABELS = [
     'actypes' => "types d'appareils, base en arbre (maker = fabricant, code ex. B747, name, models [{name ex. -400, engines [..]}])",
     'hotels' => 'hôtels du personnel (name, address, contact, phone, email, rate, currency)',
     'partMoves' => 'Parts Transfers de la station (dir in|out, kind, status prep = In preparation | onboard = On board | offloaded = Offloaded | sent = expédié par transporteur | received = Received, reçue par le magasinier | cancel ; onboardAt/onboardBy, offloadedAt/offloadedBy, receivedAt/receivedBy à remplir avec le statut, aog, pn, desc, serial, qty, cond, cert, certNo, amosRef, from, to, reg = avion, flight + fltDate = vol qui transporte la pièce, aircraftFromShift = avion du shift reconnu par le vol, carrier, awb, eta, files = photos et pièces jointes {fileId, name}) ; le stock reste dans AMOS',
-    'inspections' => 'Part Receiving Inspection, contrôle à la réception d\'une pièce (EASA 145.A.42). Tu peux préparer le brouillon, par ex. depuis la photo d\'un Form 1 : cls component|standard|material|tool (tool = outil revenu d\'étalonnage : toolId, pn = toolNo, desc = name, serial, supplier = laboratoire, certNo, cert = Calibration certificate, calDate, calDue, calResult conforme|ajuste|non_conforme), pn, desc, serial, batch, qty, unit, cert (EASA Form 1|FAA 8130-3|TCCA Form One|CAAI Form 1|CoC|Other), certNo, certDate, certOrg = organisme émetteur et n° d\'agrément, certStatus = case 11, certRemarks = case 12, spec, supplier, amosRef, dn = bon de livraison, reg, date AAAA-MM-JJ, expires, moveId = transfert lié, files [{id: fileId, name, mime}]. no et status sont donnés par le serveur. Jamais checks, decision ni reason, et jamais de signature : une personne autorisée contrôle, décide et signe. Une fiche signée est verrouillée',
+    'inspections' => 'Part Receiving Inspection, contrôle à la réception d\'une pièce (EASA 145.A.42). Brouillon depuis un document (photo ou PDF d\'un Form 1, 8130-3, CoC, certificat d\'étalonnage) : toujours prepare_inspection. Champs : cls component|standard|material|tool (tool = outil revenu d\'étalonnage : toolId, pn = toolNo, desc = name, serial, supplier = laboratoire, certNo, cert = Calibration certificate, calDate, calDue, calResult conforme|ajuste|non_conforme), pn, desc, serial, batch, qty, unit, cert (EASA Form 1|FAA 8130-3|TCCA Form One|CAAI Form 1|CoC|Other), certNo, certDate, certOrg = organisme émetteur et n° d\'agrément, certStatus = case 11, certRemarks = case 12, spec, supplier, amosRef, dn = bon de livraison, reg, date AAAA-MM-JJ, expires, moveId = transfert lié. no et status sont donnés par le serveur. Jamais checks, decision ni reason, et jamais de signature : une personne autorisée contrôle, décide et signe. Une fiche signée est verrouillée',
     'needs' => 'Station Needs, besoins de la station (title, cat tooling|consumable|equipment|it|ppe|office|other, qty, unit, prio low|normal|urgent|aog, reason, by = staffId demandeur, neededBy, toolId, supplier, ref, cost, currency, status asked|approved|ordered|received|refused, history [{at, by, status, note}]) ; approuver/refuser/commander = Station Lead ou bureau',
     'situations' => "situations anormales à ramener à la normale (kind toolLoan|toolBorrow|equipment|facility|vehicle|staff|other, title, toolId, party = à qui / de qui, contact, by = staffId, since, dueBack, status open|closed, showInShift = affichée dans la page Shift, history [{at, by, text}], closedAt, closeNote)",
     'expiries' => 'échéances de la station hors personnel, outillage et véhicules (title, cat approval|airport|insurance|gse|safety|contract|training|other, expires, ref, issuer, owner = staffId responsable du renouvellement, notes)',
@@ -247,6 +247,16 @@ function ai_tools($role) {
           'required' => ['vehicleId', 'fileId', 'docType']]],
         ['name' => 'add_part_file', 'description' => "Joint un fichier (fileId, ex. une photo reçue sur WhatsApp : « Fichier joint : … · fileId … ») à un transfert de pièce (partMoves). Utilise-le pour toute photo ou pièce jointe d'un transfert (pas update_record).",
          'input_schema' => ['type' => 'object', 'properties' => ['partMoveId' => ['type' => 'string'], 'fileId' => ['type' => 'string']], 'required' => ['partMoveId', 'fileId']]],
+        ['name' => 'prepare_inspection', 'description' => "Prépare (ou complète, avec id) le brouillon d'une réception de pièce ou d'outil (Part Receiving Inspection) à partir de ce que tu as LU sur ses documents, et y joint les fichiers. Une fiche par pièce : si le certificat couvre plusieurs lignes ou plusieurs S/N, un appel par ligne. Ne donne que les champs lisibles : laisse de côté ce qui est illisible ou absent, ne devine jamais un caractère. Le résultat dit ce qui manque, les différences avec le transfert attendu ou la fiche existante, et les transferts possibles : transmets-le à la personne. Cases du Form 1 / 8130-3 : 1 autorité, 3 = certNo, 4 = certOrg, 5 = work order / commande, 7 = desc, 8 = pn, 9 = qty, 10 = serial, 11 = certStatus, 12 = certRemarks ; date de signature 13e ou 14e = certDate ; n° d'agrément 13c ou 14c, à ajouter à certOrg.",
+         'input_schema' => ['type' => 'object', 'properties' => [
+            'id' => ['type' => 'string', 'description' => 'brouillon existant à compléter (autre photo de la même pièce, plaque, bon de livraison)'],
+            'fileIds' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'fileId de chaque document ou photo de cette pièce'],
+            'moveId' => ['type' => 'string', 'description' => 'transfert de pièce attendu (partMoves), si connu'],
+            'cls' => ['type' => 'string', 'enum' => ['component', 'standard', 'material', 'tool'], 'description' => 'component = pièce avec Form 1 ou équivalent ; standard = pièce standard avec CoC ; material = consommable / matière ; tool = outil revenu d\'étalonnage'],
+            'cert' => ['type' => 'string', 'enum' => AI_INSP_CERT], 'certStatus' => ['type' => 'string', 'enum' => AI_INSP_CSTAT],
+            'toolId' => ['type' => 'string', 'description' => 'outil du registre tools (cls tool)'], 'calResult' => ['type' => 'string', 'enum' => ['conforme', 'ajuste', 'non_conforme']],
+            'qty' => ['type' => 'number']] + array_fill_keys(AI_INSP_DATES, ['type' => 'string', 'description' => 'AAAA-MM-JJ']) + array_fill_keys(AI_INSP_TEXT, ['type' => 'string']),
+          'required' => ['fileIds']]],
         ['name' => 'aircraft_check', 'description' => "Where is an aircraft now, by registration (short \"CAZ\" = 9H-CAZ accepted): live position (ground / airborne, altitude, speed, distance from the station) and its current, last and next flight with scheduled / estimated / actual times, gate and delay, merged from Flightradar24, ADS-B Exchange and AeroDataBox, each value with its source. Use it for \"where is CAZ?\", \"when does 4X-ICA land?\", \"what is the next flight of 9H-CAH?\".",
          'input_schema' => ['type' => 'object', 'properties' => ['reg' => ['type' => 'string', 'description' => 'registration, full or short (CAZ)']], 'required' => ['reg']]],
         ['name' => 'flight_status', 'description' => "Live status of one or more flights by flight number (Flightradar24, ADS-B Exchange as a fallback): airborne / landed / departed / not departed yet, take-off and landing times, ETA, and the delay against the planned local times of the matching Travel leg. Use it for any question about a delay, an ETA or where a flight or a traveller is (\"is my flight late?\", \"has LH766 landed?\"). travelId = check every flight leg of a Travel record. With a RapidAPI key subscribed to AeroDataBox, also the official schedule: scheduled / estimated / actual times, terminal, gate, status.",
@@ -341,6 +351,7 @@ function ai_system($who, $role) {
         . "- Fichier joint plus tôt : il reste disponible toute la conversation. S'il n'est plus sous tes yeux (import par lots, question suivante), relis-le avec read_attachment (fileId du « Fichier joint ») ; ne demande jamais à la personne de le renvoyer." . (($rf = ai_recent_files()) ? " Fichiers joints de cette conversation : " . implode(' ; ', array_map(fn($id, $n) => "$n · fileId $id", array_keys($rf), $rf)) . "." : '') . "\n"
         . "- Fichier joint (photo, capture d'écran, PDF, Excel, Word, CSV) : lis-le et utilise-le pour la question. Exemples station : page de Tech Log ou de LogBook (immatriculation, défauts, actions, LogPage n°, WO n°) → propose de remplir le Tech Log de l'avion dans le shift ; planning de vols ou liste de rotations → propose les avions du shift (ARR/DEP UTC) ; roster officiel Excel → propose_roster_import ; liste de formations → propose les mises à jour. Montre ce que tu as lu et demande avant d'écrire si ce n'est pas demandé clairement. Les données aviation restent en anglais.\n"
         . "- Planning de vols (capture d'écran Oracle « Aircraft and Crew Management » ou autre diagramme de Gantt) : une ligne par immatriculation (colonne de gauche), axe du temps en haut (jours puis heures ; « Profile time zone GMT » = heures en UTC). Chaque barre de vol porte « STN HH:MM » au départ, le n° de vol au milieu, « HH:MM STN » à l'arrivée, et sous la barre « HH:MM-HH:MM » et « DEP-ARR » (ex. 21:00-07:30 TLV-LGG). Les blocs gris ou colorés sans n° de vol (WEEKLY MAINTENANCE, AOG, BOROSCOPE INSPECTION, A/C NOT AVAILABLE, SPARE, FREIGHTER CONVERSION) ne sont pas des vols : mets-les en note de la rotation concernée. Lis les petits textes dans les tuiles en pleine résolution. Pour la station (" . ai_station_tz()->getName() . ") : une rotation = une barre qui ARRIVE à la station, puis la barre suivante de la même immatriculation qui en REPART (vol, heure). Date de chaque heure = jour de l'axe au-dessus ; un vol qui passe minuit arrive le lendemain. Fais propose_rotations avec toutes les rotations de la période (heures UTC), montre le tableau qu'il renvoie et attends « oui » avant confirm_action. Si un texte est illisible ou ambigu, dis-le plutôt que d'inventer.\n"
+        . "- Document de pièce ou d'outil (EASA Form 1, FAA 8130-3, TCCA Form One, CAAI Form 1, CoC, bon de livraison, étiquette ou plaque d'une pièce, certificat d'étalonnage) : lis-le case par case, dans les tuiles en pleine résolution pour les P/N, S/N et n° de certificat (attention à 0/O, 1/I, 5/S, 8/B). Donne ce que tu as lu (P/N, description, S/N ou batch, quantité, n° et date du certificat, organisme et agrément, statut case 11, remarques case 12), dis clairement ce qui est illisible, coupé, vide ou non signé, et demande une meilleure photo si une donnée utile manque. Si on te demande de préparer la réception, ou si une réception est déjà en cours pour cette pièce : prepare_inspection. Sans consigne, propose-le en une question. Si tu as aussi une photo de la pièce ou de sa plaque, compare ses P/N et S/N avec le document et signale toute différence en premier. Tu lis seulement : tu ne dis jamais qu'un certificat est authentique, qu'une pièce est acceptable ou que la vérification est faite ; une personne autorisée compare la pièce à ses documents, répond aux contrôles, décide et signe dans Receiving Inspection.\n"
         . "- Fichier joint sans consigne et document de véhicule : identifie ce que c'est (contrôle technique, carte verte, certificat d'immatriculation, contrat de leasing…), lis les informations utiles (plaque, VIN, dates, organisme, n°, défauts), retrouve le véhicule avec search_records (collection vehicles, par plaque ou VIN) et range-le avec add_vehicle_document. "
         . "Si le véhicule n'est pas trouvé ou s'il y a plusieurs candidats, si le type est incertain, ou si ce n'est pas un document de véhicule, explique ce que tu as lu et demande quoi faire. Pour un contrôle technique, la date d'expiration est la date limite du prochain contrôle.\n"
         . "- Quand on te corrige ou qu'on t'explique une façon de faire de l'entreprise, retiens-la avec remember (règle générale, jamais de détail personnel). Ce qui se dit dans une conversation reste privé entre toi et cette personne.\n"
@@ -445,11 +456,29 @@ function ai_office_text($path, $mime, $name) {
 /* grande image (capture d'écran d'un planning, tableau…) : Claude la réduit à ~1,15 Mpx et les petits textes deviennent illisibles.
    On ajoute donc des tuiles en pleine résolution ; chaque tuile reprend la bande de gauche (immatriculations) et la bande du haut
    (axe des dates et heures) de l'image, pour qu'une barre lue dans une tuile garde sa ligne et son heure. */
-function ai_image_tiles($path, $name) {
+/* photo de téléphone : l'orientation EXIF est ignorée par le modèle (Form 1 lu couché) et l'API limite la taille d'une image.
+   Renvoie null si l'image peut partir telle quelle, sinon l'image redressée (im) et sa version réduite en JPEG (jpg). */
+const AI_IMG_MAX = 3500000;      // octets envoyés par image
+function ai_photo_fix($path, $mime) {
+    if (!function_exists('imagecreatefromstring')) return null;
+    $info = @getimagesize($path); if (!$info) return null;
+    [$w, $h] = $info;
+    $o = $mime === 'image/jpeg' && function_exists('exif_read_data') ? (int) (@exif_read_data($path)['Orientation'] ?? 1) : 1;
+    $turn = [3 => 180, 6 => -90, 8 => 90][$o] ?? 0;
+    if (!$turn && filesize($path) <= AI_IMG_MAX && max($w, $h) <= 7900) return null;
+    if ($w * $h > 60000000) return null;
+    @ini_set('memory_limit', '640M');
+    $im = @imagecreatefromstring((string) file_get_contents($path)); if (!$im) return null;
+    if ($turn) { $r = imagerotate($im, $turn, 0); imagedestroy($im); if (!$r) return null; $im = $r; }
+    $k = 2400 / max(imagesx($im), imagesy($im)); $s = $k < 1 ? imagescale($im, (int) round(imagesx($im) * $k), (int) round(imagesy($im) * $k)) : $im;
+    ob_start(); imagejpeg($s, null, 88); $jpg = (string) ob_get_clean(); if ($s !== $im) imagedestroy($s);
+    return ['im' => $im, 'jpg' => $jpg];
+}
+function ai_image_tiles($path, $name, $src = null) {
     if (!function_exists('imagecreatefromstring')) return [];
-    $info = @getimagesize($path); if (!$info) return [];
+    $info = $src ? [imagesx($src), imagesy($src)] : @getimagesize($path); if (!$info) return [];
     [$W, $H] = $info; if ($W * $H <= 1400000 && max($W, $H) <= 1600) return [];
-    $src = @imagecreatefromstring((string) file_get_contents($path)); if (!$src) return [];
+    $src = $src ?: @imagecreatefromstring((string) file_get_contents($path)); if (!$src) return [];
     $L = (int) max(60, min(170, round($W * 0.03))); $T = (int) max(50, min(200, round($H * 0.12)));
     $cw = 1000; $ch = 720; $ov = 80;
     $cols = (int) max(1, ceil(($W - $L - $ov) / ($cw - $ov))); $rows = (int) max(1, ceil(($H - $T - $ov) / ($ch - $ov)));
@@ -485,7 +514,11 @@ function ai_file_blocks($files, $expand) {
             if ($meta['size'] > AI_FILE_MAX) { $blocks[] = ['type' => 'text', 'text' => "$label (trop volumineux pour être lu : 15 Mo maximum)"]; continue; }
             $data = base64_encode(file_get_contents("$dir/$id"));
             if ($mime === 'application/pdf') $blocks[] = ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => $data]];
-            elseif (in_array($mime, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) { $blocks[] = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $mime, 'data' => $data]]; foreach (ai_image_tiles("$dir/$id", (string) $meta['name']) as $b) $blocks[] = $b; }
+            elseif (in_array($mime, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+                $fix = ai_photo_fix("$dir/$id", $mime);   // photo de téléphone : remise droite et allégée (l'original n'est pas touché)
+                $blocks[] = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $fix ? 'image/jpeg' : $mime, 'data' => $fix ? base64_encode($fix['jpg']) : $data]];
+                foreach (ai_image_tiles("$dir/$id", (string) $meta['name'], $fix['im'] ?? null) as $b) $blocks[] = $b;
+            }
             elseif (preg_match('/\.xlsx$/i', (string) $meta['name']) && ($rs = rx_summary("$dir/$id", (string) $meta['name'], $id)) !== null) { $blocks[] = ['type' => 'text', 'text' => $rs]; continue; }
             elseif (($txt = ai_office_text("$dir/$id", $mime, (string) $meta['name'])) !== null && trim($txt) !== '') $blocks[] = ['type' => 'document', 'source' => ['type' => 'text', 'media_type' => 'text/plain', 'data' => mb_substr($txt, 0, 150000)], 'title' => mb_substr((string) $meta['name'], 0, 200)];
             else { $blocks[] = ['type' => 'text', 'text' => "$label (format non lisible : envoyez un PDF, une photo, un Excel, un Word ou un CSV)"]; continue; }
@@ -591,7 +624,7 @@ function ai_run($who, $role, $msgs) {
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
-            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
+            elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file', 'prepare_inspection', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_whatsapp_message') $r = ai_wa_propose($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'whatsapp_send_file') { try { $r = wa_send_file_to_me($who, (array) ($u['input'] ?? [])); } catch (Throwable $e) { $r = ['error' => $e->getMessage()]; } }
             elseif (str_starts_with($u['name'], 'dropbox_') && !is_office($role)) $r = ['error' => "Le Dropbox de l'entreprise n'est pas accessible avec le rôle Terrain."];
@@ -929,6 +962,79 @@ function ai_save_flight($who, $role, $in, &$actions) {
     return $old ? ai_write($who, $role, 'update_record', ['collection' => 'travel', 'id' => $id, 'changes' => $d], $actions)
         : ai_write($who, $role, 'create_record', ['collection' => 'travel', 'data' => $d], $actions);
 }
+/* réception d'une pièce ou d'un outil : brouillon rempli avec ce que Huginn a lu sur les documents. Il ne répond jamais aux contrôles
+   (insp_write le refuse aussi) ; une valeur déjà saisie par une personne n'est pas remplacée, la différence est signalée. */
+const AI_INSP_CERT = ['EASA Form 1', 'FAA 8130-3', 'TCCA Form One', 'CAAI Form 1', 'CoC', 'Other'];      // comme RI_CERT (js/inspection.js)
+const AI_INSP_CSTAT = ['New', 'Overhauled', 'Repaired', 'Inspected/Tested', 'Modified', 'Other'];         // comme RI_CSTAT
+const AI_INSP_DATES = ['certDate', 'expires', 'calDate', 'calDue'];
+const AI_INSP_TEXT = ['pn', 'desc', 'serial', 'batch', 'unit', 'certNo', 'certOrg', 'certRemarks', 'spec', 'supplier', 'amosRef', 'dn', 'reg'];
+function ai_insp_same($k, $a, $b) {
+    if ($k === 'qty') return (float) $a === (float) $b;
+    $n = fn($x) => preg_replace(in_array($k, ['pn', 'serial', 'batch', 'certNo', 'amosRef', 'dn', 'reg'], true) ? '/[\s\-.\/]+/' : '/\s+/', '', mb_strtoupper((string) $x));
+    return $n($a) === $n($b);
+}
+function ai_prepare_inspection($who, $role, $in, &$actions) {
+    $v = [];
+    foreach (AI_INSP_TEXT as $k) if (trim((string) ($in[$k] ?? '')) !== '') $v[$k] = mb_substr(trim((string) $in[$k]), 0, $k === 'certRemarks' ? 2000 : 200);
+    foreach (['pn', 'serial', 'batch', 'reg'] as $k) if (isset($v[$k])) $v[$k] = mb_strtoupper($v[$k]);
+    foreach (AI_INSP_DATES as $k) if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) ($in[$k] ?? ''), $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) $v[$k] = $m[0];
+    foreach (['cls' => ['component', 'standard', 'material', 'tool'], 'cert' => AI_INSP_CERT, 'certStatus' => AI_INSP_CSTAT, 'calResult' => ['conforme', 'ajuste', 'non_conforme']] as $k => $l) if (in_array($in[$k] ?? null, $l, true)) $v[$k] = $in[$k];
+    if ((float) ($in['qty'] ?? 0) > 0) $v['qty'] = (float) $in['qty'];
+    $doc = function ($coll, $id) { $r = $id !== '' ? get_doc($coll, $id) : null; return $r && !$r['deleted'] ? (json_decode($r['data'], true) ?: []) : null; };
+    $files = [];
+    foreach ((array) ($in['fileIds'] ?? []) as $fid) {
+        $fid = preg_replace('/[^a-f0-9]/', '', (string) $fid); $st = db()->prepare('SELECT name, mime FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$f) return ['error' => 'fileId inconnu : utilise celui indiqué dans « Fichier joint ».'];
+        $files[$fid] = ['id' => $fid, 'name' => (string) $f['name'], 'mime' => (string) $f['mime']];
+    }
+    $id = (string) ($in['id'] ?? ''); $old = $id !== '' ? $doc('inspections', $id) : null; $diff = []; $notes = [];
+    if ($id !== '' && !$old) return ['error' => 'Inspection introuvable : retrouve-la avec search_records (collection inspections).'];
+    if ($old && !empty($old['signs'])) return ['error' => 'Cette inspection est signée, donc verrouillée. La personne peut ouvrir une inspection de suivi dans Receiving Inspection.'];
+    $cls = $v['cls'] ?? $old['cls'] ?? (($v['cert'] ?? '') === 'CoC' ? 'standard' : 'component');
+    if ($cls === 'tool') {   // l'outil vient du registre : jamais recopié du certificat
+        $tid = (string) ($in['toolId'] ?? $old['toolId'] ?? ''); $t = $doc('tools', $tid);
+        if (!$t) { $hit = []; foreach (coll_docs('tools') as $i => $x) if ((isset($v['pn']) && ai_insp_same('pn', $v['pn'], $x['toolNo'] ?? '')) || (isset($v['serial']) && ($x['serial'] ?? '') !== '' && ai_insp_same('serial', $v['serial'], $x['serial']))) $hit[$i] = $x;
+            if (count($hit) !== 1) return ['error' => 'Outil non trouvé avec certitude dans le registre : demande lequel et donne toolId.', 'possible_tools' => array_map(fn($i, $x) => ['toolId' => $i, 'toolNo' => $x['toolNo'] ?? '', 'name' => $x['name'] ?? '', 'serial' => $x['serial'] ?? ''], array_keys(array_slice($hit, 0, 8, true)), array_slice($hit, 0, 8, true))];
+            $tid = (string) array_key_first($hit); $t = $hit[$tid]; }
+        foreach (['serial' => 'serial', 'pn' => 'toolNo'] as $k => $tk) if (isset($v[$k]) && !ai_insp_same($k, $v[$k], $t[$tk] ?? '')) $diff[] = ['field' => $k, 'document' => $v[$k], 'tooling_register' => (string) ($t[$tk] ?? '')];
+        $v = array_diff_key($v, array_flip(['batch', 'expires', 'reg', 'certDate', 'certOrg', 'certStatus', 'certRemarks', 'spec', 'amosRef']));
+        $v = ['toolId' => $tid, 'pn' => (string) ($t['toolNo'] ?? ''), 'desc' => (string) ($t['name'] ?? ''), 'serial' => (string) ($t['serial'] ?? ''), 'qty' => 1, 'unit' => 'EA', 'cert' => 'Calibration certificate', 'location' => (string) ($t['location'] ?? '')] + $v;
+    } else { unset($v['calDate'], $v['calDue'], $v['calResult']); }
+    $v['cls'] = $cls;
+    $same = fn($d, $k) => isset($v[$k]) && trim((string) ($d[$k] ?? '')) !== '' && ai_insp_same($k, $v[$k], $d[$k]);
+    if (!$old) foreach (coll_docs('inspections') as $i => $d) {   // deuxième photo de la même pièce : on complète, on ne crée pas de doublon
+        if (!$same($d, 'pn') || !($same($d, 'serial') || $same($d, 'batch') || $same($d, 'certNo'))) continue;
+        if (empty($d['signs'])) { if ($same($d, 'serial') || $same($d, 'batch') || !isset($v['serial'], $d['serial'])) return ['error' => 'Un brouillon existe déjà pour cette pièce : ' . ($d['no'] ?? '') . ". Complète-le en rappelant prepare_inspection avec id=$i."]; }
+        elseif ($cls !== 'tool') $notes[] = 'Une inspection signée existe déjà avec ce P/N et le même S/N, batch ou certificat : ' . ($d['no'] ?? '') . ' (' . ($d['status'] ?? '') . '). Dis-le à la personne.';
+    }
+    /* transfert attendu : il complète ce que le document ne dit pas, et toute différence est signalée */
+    $mvId = $cls === 'tool' ? '' : (string) ($in['moveId'] ?? $old['moveId'] ?? ''); $mv = $mvId !== '' ? $doc('partMoves', $mvId) : null; $sugg = [];
+    if ($mvId !== '' && !$mv) return ['error' => 'Transfert de pièce introuvable : retrouve-le avec search_records (collection partMoves).'];
+    if ($mv) {
+        foreach (['pn', 'serial', 'qty', 'certNo'] as $k) if (isset($v[$k]) && trim((string) ($mv[$k] ?? '')) !== '' && !ai_insp_same($k, $v[$k], $mv[$k])) $diff[] = ['field' => $k, 'document' => $v[$k], 'transfer' => $mv[$k]];
+        $v['moveId'] = $mvId;
+        if (!$old) { $v += array_filter(['pn' => $mv['pn'] ?? '', 'desc' => $mv['desc'] ?? '', 'qty' => $mv['qty'] ?? '', 'unit' => $mv['unit'] ?? '', 'amosRef' => $mv['amosRef'] ?? '', 'supplier' => $mv['from'] ?? '', 'reg' => $mv['reg'] ?? '', 'dn' => $mv['awb'] ?? ''], fn($x) => $x !== '' && $x !== null);
+            foreach ((array) ($mv['files'] ?? []) as $f) if (!empty($f['id'])) $files += [$f['id'] => $f]; }
+    } elseif ($cls !== 'tool' && isset($v['pn'])) foreach (coll_docs('partMoves') as $i => $d)
+        if (($d['dir'] ?? '') === 'in' && !in_array($d['status'] ?? '', ['received', 'cancel'], true) && ai_insp_same('pn', $v['pn'], $d['pn'] ?? '')) $sugg[] = ['moveId' => $i, 'pn' => $d['pn'], 'serial' => $d['serial'] ?? '', 'from' => $d['from'] ?? '', 'date' => $d['date'] ?? '', 'status' => $d['status'] ?? ''];
+    if ($old) {
+        foreach ($v as $k => $x) if (trim((string) ($old[$k] ?? '')) !== '' && !($k === 'cls' && !isset($in['cls']))) { if ($k !== 'moveId' && !ai_insp_same($k, $x, $old[$k])) $diff[] = ['field' => $k, 'document' => $x, 'inspection' => $old[$k]]; unset($v[$k]); }
+        $have = array_column((array) ($old['files'] ?? []), null, 'id'); $add = array_diff_key($files, $have);
+        if ($add) $v['files'] = array_values($have + $add);
+        $v['ai'] = true;
+        $r = ai_write($who, $role, 'update_record', ['collection' => 'inspections', 'id' => $id, 'changes' => $v], $actions); $now = $v + $old;
+    } else {
+        /* vide = non lu : sans cela le formulaire proposerait ses valeurs par défaut (EASA Form 1, quantité 1, conforme) */
+        $v += ['cert' => '', 'qty' => '', 'unit' => 'EA', 'calResult' => '', 'date' => (new DateTime('now', station_tz()))->format('Y-m-d'), 'files' => array_values($files), 'ai' => true];
+        $r = ai_write($who, $role, 'create_record', ['collection' => 'inspections', 'data' => $v], $actions); $now = $v;
+    }
+    if (isset($r['error'])) return $r;
+    $need = $cls === 'tool' ? ['certNo', 'supplier', 'calDate', 'calDue', 'calResult'] : ['pn', 'desc', 'qty', 'supplier', 'cert', 'certNo'];
+    $miss = array_values(array_filter($need, fn($k) => trim((string) ($now[$k] ?? '')) === ''));
+    if ($cls !== 'tool' && trim((string) ($now['serial'] ?? '')) === '' && trim((string) ($now['batch'] ?? '')) === '') $miss[] = 'serial or batch';
+    return $r + array_filter(['missing' => $miss, 'differences' => $diff, 'possible_transfers' => array_slice($sugg, 0, 5), 'notes' => $notes])
+        + ['todo' => "Brouillon seulement. Dis à la personne ce que tu as rempli, puis chaque différence et chaque donnée manquante. Elle doit comparer la pièce à ses documents, répondre aux contrôles, décider et signer dans Receiving Inspection."];
+}
 function ai_write($who, $role, $tool, $in, &$actions) {
     if (!in_array($tool, ['confirm_delete', 'confirm_action'], true) && count(array_filter($actions, fn($a) => !in_array($a['op'] ?? '', ['delete', 'deleted'], true))) >= AI_MAX_WRITES) return ['error' => 'Trop de modifications pour une seule demande : fais une pause et demande à l\'utilisateur de continuer.'];
     $wrole = $role === 'admin' ? 'bureau' : $role;                 // Huginn a les droits d'un employé Bureau
@@ -947,6 +1053,7 @@ function ai_write($who, $role, $tool, $in, &$actions) {
         return ai_write($who, $role, 'update_record', ['collection' => 'partMoves', 'id' => (string) $in['partMoveId'], 'changes' => ['files' => $files]], $actions);
     }
     if ($tool === 'save_flight') return ai_save_flight($who, $role, $in, $actions);
+    if ($tool === 'prepare_inspection') return ai_prepare_inspection($who, $role, $in, $actions);
     if ($tool === 'add_note_file') {   // pièce jointe ajoutée à une note (même contrôle qu'une modification)
         $fid = preg_replace('/[^a-f0-9]/', '', (string) ($in['fileId'] ?? ''));
         $st = db()->prepare('SELECT name, mime, size FROM ways_files WHERE id = ?'); $st->execute([$fid]); $f = $st->fetch(PDO::FETCH_ASSOC);
