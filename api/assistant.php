@@ -310,6 +310,8 @@ function ai_tools($role) {
 ] : []),
         ['name' => 'read_attachment', 'description' => "Relit en entier un fichier joint plus tôt dans la conversation (PDF, photo, Excel, Word, CSV) à partir de son fileId. Utilise-le dès que tu as besoin du contenu d'un fichier qui n'est plus sous tes yeux (ex. lot suivant d'un import), au lieu de demander à la personne de le renvoyer.",
          'input_schema' => ['type' => 'object', 'properties' => ['fileId' => ['type' => 'string']], 'required' => ['fileId']]],
+        ['name' => 'fatigue_management', 'description' => "Gestion de la fatigue du personnel (alertes de repos et de service dans le roster et le briefing du shift, onglet Fatigue and rest). Sans « on » : dit si elle est activée. on = false la désactive pour toute la station, on = true la réactive ; seulement sur demande claire, et réservé à un administrateur. Les seuils sont gardés.",
+         'input_schema' => ['type' => 'object', 'properties' => ['on' => ['type' => 'boolean']]]],
         ['name' => 'remember', 'description' => "Retiens une connaissance utile à toute l'équipe pour les prochaines fois : une façon de faire de l'entreprise, une convention, une préférence de travail, une correction qu'on t'a faite (ex. « Les transports Airside se facturent avec l'article EXP »). Jamais d'information personnelle ni le contenu privé d'une conversation : seulement une règle de travail générale, en une phrase.",
          'input_schema' => ['type' => 'object', 'properties' => ['note' => ['type' => 'string']], 'required' => ['note']]],
         ['name' => 'confirm_action', 'description' => "Exécute une action proposée plus tôt (propose_delete, propose_share_note, propose_rotations, propose_roster_import, propose_roster_changes ou message WhatsApp), UNIQUEMENT après que la personne a répondu « oui » dans un message ultérieur. token = celui renvoyé par la proposition. Refusé par le serveur dans la même réponse que la proposition.",
@@ -637,6 +639,7 @@ function ai_run($who, $role, $msgs) {
             elseif ($u['name'] === 'read_attachment') $r = ai_read_attachment((string) (($u['input'] ?? [])['fileId'] ?? ''));
             elseif ($u['name'] === 'propose_roster_import') $r = rx_propose_import($who, $role, (array) ($u['input'] ?? []));
             elseif ($u['name'] === 'propose_roster_changes') $r = rx_propose_changes($who, $role, (array) ($u['input'] ?? []));
+            elseif ($u['name'] === 'fatigue_management') $r = ai_fatigue($who, $role, (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'stock_movement') $r = ai_stock($who, $role, (array) ($u['input'] ?? []), $actions);
             elseif ($u['name'] === 'propose_rotations') $r = ai_rot_propose($who, $role, (array) ($u['input'] ?? []));
             elseif (in_array($u['name'], ['create_record', 'update_record', 'add_vehicle_document', 'propose_delete', 'confirm_delete', 'confirm_action', 'propose_share_note', 'add_note_file', 'add_part_file', 'prepare_inspection', 'save_flight'], true)) $r = ai_write($who, $role, (string) $u['name'], (array) ($u['input'] ?? []), $actions);
@@ -743,6 +746,18 @@ function ai_say_core($who, $role, $b, $via = null) {
 /* ---------- ce que Huginn apprend de toute l'équipe (partagé, sans rien de personnel) ---------- */
 const AI_MEM_MAX = 80;
 function ai_memory() { return json_decode(aik('ai_memory', '[]'), true) ?: []; }
+/* gestion de fatigue (Paramètres → fatigue.off) : lue par tous, changée par un administrateur, comme le formulaire Paramètres */
+function ai_fatigue($who, $role, $in, &$actions) {
+    $r = get_doc('settings', 'company'); $set = $r && !$r['deleted'] ? (json_decode($r['data'], true) ?: []) : [];
+    $fat = (array) ($set['fatigue'] ?? []); $now = empty($fat['off']);
+    if (!is_bool($in['on'] ?? null)) return ['fatigue_management' => $now ? 'on' : 'off'];
+    if ($role !== 'admin') return ['error' => 'Seul un administrateur peut activer ou désactiver la gestion de fatigue (Settings).', 'fatigue_management' => $now ? 'on' : 'off'];
+    if ($in['on'] === $now) return ['ok' => true, 'already' => true, 'fatigue_management' => $now ? 'on' : 'off'];
+    $fat['off'] = !$in['on']; $set['fatigue'] = $fat;
+    write_doc('settings', 'company', $set, ai_by($who));
+    $actions[] = ['op' => 'setting', 'coll' => 'settings', 'id' => 'company', 'label' => 'Fatigue management switched ' . ($in['on'] ? 'on' : 'off')];
+    return ['ok' => true, 'fatigue_management' => $in['on'] ? 'on' : 'off'];
+}
 function ai_remember($who, $in) {
     if (function_exists('sbx_id') && sbx_id()) return ['ok' => true, 'note' => 'Environnement de test : rien n\'est retenu.'];
     $note = trim(preg_replace('/\s+/u', ' ', (string) ($in['note'] ?? '')));

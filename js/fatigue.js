@@ -8,9 +8,11 @@
      le service est prolongé d'autant.
    - Alertes (seuils dans Paramètres → fatigue) : service trop long, repos trop court entre deux services, trop de jours
      ou de nuits d'affilée, trop d'heures sur 7 jours glissants. Affichées dans le roster (case cerclée de rouge),
-     l'onglet Roster → Fatigue et le briefing du shift. Repères pour le Station Lead, pas un calcul réglementaire. */
+     l'onglet Roster → Fatigue et le briefing du shift.
+   - Désactivable dans Paramètres (fatigue.off) : plus d'onglet ni d'alerte nulle part ; les seuils sont gardés. Repères pour le Station Lead, pas un calcul réglementaire. */
 const FAT_DEF = { maxDuty: 13, minRest: 11, maxDays: 7, maxNights: 4, max7: 60 };
 const fatCfg = () => { const s = settings().fatigue || {}, o = {}; for (const k in FAT_DEF) o[k] = +s[k] > 0 ? +s[k] : FAT_DEF[k]; return o; };
+const fatEnabled = () => !(settings().fatigue || {}).off;
 const FH = 3600000;
 const FAT_WORK = ["day", "night", "evening", "custom", "pending", "station", "training", "travel", "away", "other"];
 function fatIdx() { const m = new Map(); for (const v of S.shiftItems) if (v.kind === "visit") { if (!m.has(v.ho)) m.set(v.ho, []); m.get(v.ho).push(v); } return m; }
@@ -65,7 +67,7 @@ function fatPerson(pid, from, to, idx = fatIdx()) {
   return out;
 }
 /* { pid: { date: [alertes] } } pour l'affichage du roster */
-function fatMap(ppl, from, to) { const idx = fatIdx(), m = {}; for (const p of ppl) { m[p.id] = {}; for (const x of fatPerson(p.id, from, to, idx)) if (x.alerts.length) m[p.id][x.date] = x.alerts; } return m; }
+function fatMap(ppl, from, to) { if (!fatEnabled()) return {}; const idx = fatIdx(), m = {}; for (const p of ppl) { m[p.id] = {}; for (const x of fatPerson(p.id, from, to, idx)) if (x.alerts.length) m[p.id][x.date] = x.alerts; } return m; }
 const fatHM = ms => { try { return new Intl.DateTimeFormat("fr-BE", { timeZone: stationTz() || undefined, hour: "2-digit", minute: "2-digit" }).format(new Date(ms)); } catch { return ""; } };
 const fatYMD = ms => { try { return new Intl.DateTimeFormat("en-CA", { timeZone: stationTz() || undefined }).format(new Date(ms)); } catch { return new Date(ms).toISOString().slice(0, 10); } };
 const fatSpan = x => x.spans.map(s => { const n = Math.round((Date.parse(fatYMD(s[1])) - Date.parse(fatYMD(s[0]))) / 864e5); return `${fatHM(s[0])}–${fatHM(s[1])} LT${n > 0 ? ` (+${n} j)` : ""}`; }).join(", ");
@@ -98,4 +100,4 @@ ACTIONS["fat-open"] = el => {
     <footer><button class="btn" data-close>Fermer</button></footer>`, "lg");
 };
 /* alertes d'une personne pour un jour donné (briefing du shift) */
-const fatToday = (pid, date) => (fatPerson(pid, date, date)[0] || { alerts: [] }).alerts;
+const fatToday = (pid, date) => fatEnabled() ? (fatPerson(pid, date, date)[0] || { alerts: [] }).alerts : [];
