@@ -115,9 +115,12 @@ VIEWS.parametres = {
       ${field("s-icao", "Code OACI de la station (météo)", s.stationIcao || "", { cls: "mono", ph: "LLBG" })}${field("s-gust", "Alerte rafales au-dessus de (kt)", s.gustKt || 45, { type: "number", min: 20 })}
       ${field("s-notam", "Lien NOTAM (facultatif)", s.notamUrl || "", { ph: "https://…" })}
       <div class="wide hint"><b>${esc(tr("Fatigue et temps de repos (alertes du roster)"))}</b></div>
+      <label class="chk line wide"><input type="checkbox" id="s-f-on" ${fatEnabled() ? "checked" : ""}> Fatigue management for the staff: rest and duty alerts in the roster and the shift briefing, "Fatigue and rest" tab. Untick to switch it off everywhere.</label>
+      <div class="fields wide ${fatEnabled() ? "" : "hidden"}" id="s-f-limits">
       ${field("s-f-duty", "Service maximum (heures)", fatCfg().maxDuty, { type: "number", min: 6 })}${field("s-f-rest", "Repos minimum entre deux services (heures)", fatCfg().minRest, { type: "number", min: 6 })}
       ${field("s-f-days", "Jours de travail d'affilée maximum", fatCfg().maxDays, { type: "number", min: 2 })}${field("s-f-nights", "Nuits d'affilée maximum", fatCfg().maxNights, { type: "number", min: 1 })}
       ${field("s-f-7", "Heures maximum sur 7 jours glissants", fatCfg().max7, { type: "number", min: 20 })}
+      </div>
       ${field("s-expd", "Expirations : alerte (jours avant l'échéance)", s.expiryDays || 60, { type: "number", min: 7 })}
       ${field("s-warn", "Parts and tools: first expiry warning (days before)", dueWarn(), { type: "number", min: 1 })}${field("s-urg", "Parts and tools: urgent warning (days before)", dueUrgent(), { type: "number", min: 1 })}
       ${field("s-ind", "Formation station : points à valider (un par ligne)", (typeof indItems === "function" ? indItems().join("\n") : s.inductionItems || ""), { type: "textarea", wide: true })}
@@ -151,10 +154,11 @@ VIEWS.parametres = {
       document.querySelectorAll(".imp-grid .dropzone").forEach(dz => { dz.ondragover = e => { e.preventDefault(); dz.classList.add("over"); }; dz.ondragleave = () => dz.classList.remove("over");
         dz.ondrop = e => { e.preventDefault(); dz.classList.remove("over"); const f = e.dataTransfer.files[0]; if (!f) return; (/\.zip$/i.test(f.name) ? importZip : importJson)(f); }; }); }
     const f = document.getElementById("f-set");
+    document.getElementById("s-f-on").onchange = e => document.getElementById("s-f-limits").classList.toggle("hidden", !e.target.checked);
     f.onsubmit = async e => {
       e.preventDefault();
       await saveSettings({ name: val("s-name") || DEFAULT_SETTINGS.name, approval: val("s-approval"), vat: val("s-vat"), email: val("s-email"), phone: val("s-phone"), address: val("s-address"),
-        stationCode: val("s-station").toUpperCase(), stationName: val("s-stname"), timeZone: val("s-tz"), fridayOff: document.getElementById("s-fri").checked, acTypes: val("s-actypes"), stationChecks: val("s-checks"), taskPresets: settings().taskPresets || "", expiryDays: +val("s-expd") || 60, dueWarn: +val("s-warn") || 30, dueUrgent: +val("s-urg") || 10, inductionItems: val("s-ind"), stationIcao: val("s-icao").trim().toUpperCase(), gustKt: +val("s-gust") || 45, fatigue: { maxDuty: +val("s-f-duty") || FAT_DEF.maxDuty, minRest: +val("s-f-rest") || FAT_DEF.minRest, maxDays: +val("s-f-days") || FAT_DEF.maxDays, maxNights: +val("s-f-nights") || FAT_DEF.maxNights, max7: +val("s-f-7") || FAT_DEF.max7 }, notamUrl: /^https:\/\//i.test(val("s-notam").trim()) ? val("s-notam").trim() : "" });
+        stationCode: val("s-station").toUpperCase(), stationName: val("s-stname"), timeZone: val("s-tz"), fridayOff: document.getElementById("s-fri").checked, acTypes: val("s-actypes"), stationChecks: val("s-checks"), taskPresets: settings().taskPresets || "", expiryDays: +val("s-expd") || 60, dueWarn: +val("s-warn") || 30, dueUrgent: +val("s-urg") || 10, inductionItems: val("s-ind"), stationIcao: val("s-icao").trim().toUpperCase(), gustKt: +val("s-gust") || 45, fatigue: { off: !document.getElementById("s-f-on").checked, maxDuty: +val("s-f-duty") || FAT_DEF.maxDuty, minRest: +val("s-f-rest") || FAT_DEF.minRest, maxDays: +val("s-f-days") || FAT_DEF.maxDays, maxNights: +val("s-f-nights") || FAT_DEF.maxNights, max7: +val("s-f-7") || FAT_DEF.max7 }, notamUrl: /^https:\/\//i.test(val("s-notam").trim()) ? val("s-notam").trim() : "" });
       toast("Paramètres enregistrés");
     };
   }

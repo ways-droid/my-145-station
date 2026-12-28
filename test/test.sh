@@ -838,6 +838,16 @@ ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Re
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
 ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":52'
+# gestion de fatigue : Huginn dit son état ; seul un administrateur la désactive ; les seuils et les autres paramètres sont gardés
+curl -s -H "$A" -X PATCH -d '{"fatigue":{"maxDuty":12}}' $U/docs/settings/company >/dev/null
+fat() { curl -s -H "$1" -X POST -d "{\"text\":\"Fatigue $2\"}" $U/assistant/say; }
+ok "fatigue : active par défaut" "$(fat "$B" '?')" 'fatigue_management[^a-z]*on'
+ok "fatigue : le bureau ne la désactive pas par Huginn" "$(fat "$B" off)" 'Seul un administrateur'
+no "fatigue : rien changé" "$(curl -s -H "$A" $U/docs/settings/company)" '"off":true'
+ok "fatigue : désactivée par un administrateur" "$(fat "$A" off)" '"op":"setting"'
+R=$(curl -s -H "$A" $U/docs/settings/company); ok "fatigue : seuils gardés" "$R" '"fatigue":{"maxDuty":12,"off":true}'; ok "fatigue : autres paramètres gardés" "$R" 'Station Test'
+ok "fatigue : réactivée" "$(fat "$A" on)" 'fatigue_management[^a-z]*on'
+ok "fatigue : enregistrée active" "$(curl -s -H "$A" $U/docs/settings/company)" '"off":false'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'

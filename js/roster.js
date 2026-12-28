@@ -100,6 +100,7 @@ const cellTxt = (x, p) => { if (!x) return ""; if (rcode(x.c).k === "custom" && 
 
 VIEWS.roster = {
   render() {
+    if (!fatEnabled() && UI.tab.roster === "fatigue") UI.tab.roster = "mois";   // gestion de fatigue désactivée dans Paramètres
     const tab = curTab("roster", "mois"), ym = UI.rmonth || (UI.rmonth = ymOf(today()));
     const [y, m] = ym.split("-");
     return head("Roster", "Planning de la station : une ligne par personne, un code par jour",
@@ -107,7 +108,7 @@ VIEWS.roster = {
       `<div class="row-g rnav"><button class="btn sm" data-a="roster-month" data-n="-1" aria-label="Mois précédent">‹</button><b class="rmonth">${MONTHS[+m - 1]}${UI.r2 ? ` ${y !== ymAdd(ym, 1).slice(0, 4) ? y + " " : ""}– ${MONTHS[+ymAdd(ym, 1).slice(5) - 1]} ${ymAdd(ym, 1).slice(0, 4)}` : ` ${y}`}</b><button class="btn sm" data-a="roster-month" data-n="1" aria-label="Mois suivant">›</button>`
         + `<button class="btn sm ${UI.r2 ? "primary" : ""}" data-a="roster-two" title="${esc(tr("Afficher ce mois et le suivant, pour voir le passage d'un mois à l'autre"))}">2 mois</button>`
         + `<button class="btn sm" data-a="roster-month" data-n="0" ${ym === ymOf(today()) ? `style="visibility:hidden" tabindex="-1" aria-hidden="true"` : ""}>Aujourd'hui</button></div>`) +
-      tabs("roster", [["mois", "Mois"], ["jour", "Aujourd'hui"], ["fatigue", "Fatigue et repos"], ["codes", "Codes"]]) +
+      tabs("roster", [["mois", "Mois"], ["jour", "Aujourd'hui"], ...(fatEnabled() ? [["fatigue", "Fatigue et repos"]] : []), ["codes", "Codes"]]) +
       (UI.redit && rosterEd() ? `<div class="redit-bar" role="status">✏️ ${esc(tr(UI.reditHold ? "EDIT MODE ON while Shift is held: every change is saved immediately." : "EDIT MODE ON: every change is saved immediately."))} <button class="btn sm" data-a="roster-undo" title="Ctrl+Z">↶ ${esc(tr("Undo"))}</button> <button class="btn sm" data-a="roster-edit">${esc(tr("Finish editing"))}</button></div>` : "") +
       `<div class="${UI.redit && rosterEd() ? "redit-on" : ""}">` + ({ mois: rosterMonth, jour: rosterToday, fatigue: rosterFatigue, codes: rosterCodes })[tab]() + `</div>`;
   }

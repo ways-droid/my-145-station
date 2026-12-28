@@ -30,6 +30,7 @@ function aiActionCard(a, mi, ai) {
       <div class="row-g">${st || `<button class="btn sm danger-bg" style="color:#fff" data-ai-do="${mi}:${ai}">${esc(tr("Confirmer la suppression"))}</button><button class="btn sm" data-ai-skip="${mi}:${ai}">${esc(tr("Garder"))}</button>`}</div></div>`;
   }
   if (a.op === "stock") return `<div class="ai-act done-ok"><div class="ai-act-t">📦 ${esc(a.label)}</div><div class="row-g"><a class="btn sm" href="#stock">Parts Stock</a></div></div>`;   // a movement is corrected by another movement, not undone
+  if (a.op === "setting") return `<div class="ai-act done-ok"><div class="ai-act-t">⚙️ ${esc(a.label)}</div><div class="row-g"><a class="btn sm" href="#parametres">Settings</a></div></div>`;   // switched back the same way, or in Settings
   if (a.op === "whatsapp") return `<div class="ai-act done-ok"><div class="ai-act-t">💬 ${esc(tr(a.label))}</div></div>`;
   const verb = a.op === "create" ? "Créé" : a.op === "deleted" ? "Supprimé" : "Modifié";
   return `<div class="ai-act done-ok ${a.state || ""}"><div class="ai-act-t">${a.state === "undone" ? "↶ " + esc(tr("Annulé")) : "✓ " + esc(tr(verb))} : ${esc(a.label)}</div>
