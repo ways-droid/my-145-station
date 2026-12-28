@@ -240,6 +240,72 @@ ok "terrain : envoi de pièce" "$(curl -s -H "$HT" -X PUT -d '{"dir":"out","kind
 ok "terrain : met à jour l'envoi" "$(curl -s -H "$HT" -X PATCH -d '{"status":"sent","awb":"1234567890","carrier":"dhl"}' $U/docs/partMoves/pm1)" '"ok":true'
 ok "terrain : ne supprime pas" "$(curl -s -H "$HT" -X DELETE $U/docs/partMoves/pm1)" 'rôle'
 ok "historique : mouvement nommé" "$(curl -s -H "$A" "$U/log?coll=partMoves")" 'Envoi 123-456 TLV→ETM'
+echo "> réception de pièces (Part Receiving Inspection) et signature numérique"
+ok "inspection: same check keys on the server and on the screen" "$(node -e '
+const fs=require("fs"),p=process.argv[1]+"/../";const js=fs.readFileSync(p+"js/inspection.js","utf8"),php=fs.readFileSync(p+"api/sign.php","utf8");
+const out={};for(const c of ["component","standard","material","tool"]){const a=js.match(new RegExp(c+": \\[\"[^\"]+\", (\\[[^\\]]+\\])"))[1],b=php.match(new RegExp("\x27"+c+"\x27\\s*=> (\\[[^\\]]+\\])"))[1].replace(/\x27/g,"\"");out[c]=JSON.stringify(JSON.parse(a))===JSON.stringify(JSON.parse(b));}
+const na=JSON.parse(js.match(/RI_NA = (\[[^\]]+\])/)[1]).join(),nb=php.match(/INSP_NA = \[([^\]]+)\]/)[1].replace(/[\x27 ]/g,"");console.log(Object.values(out).every(Boolean)&&na===nb?"same":"differs "+JSON.stringify(out));' "$D")" '^same$'
+curl -s -H "$HT" -X PUT -d '{"dir":"in","kind":"supplier","status":"sent","pn":"RI-PN","qty":1,"from":"SUP","to":"TLV"}' $U/docs/partMoves/pmri >/dev/null
+echo '%PDF-1.4 form 1' > $T/form1.pdf; RF=$(curl -s -H "$HT" -F "file=@$T/form1.pdf" $U/files | jget id)
+CK='{"pack":{"r":"ok"},"type":{"r":"na"},"caps":{"r":"ok"},"ident":{"r":"ok"},"qty":{"r":"ok"},"shelf":{"r":"na"},"cert":{"r":"ok"},"remarks":{"r":"ok"},"adllp":{"r":"na"},"elig":{"r":"ok"},"supplier":{"r":"ok"},"sup":{"r":"ok"},"tag":{"r":"ok"}}'
+RI="{\"cls\":\"component\",\"pn\":\"RI-PN\",\"desc\":\"Fuel pump\",\"serial\":\"SN1\",\"qty\":1,\"date\":\"2026-12-28\",\"supplier\":\"SUP\",\"cert\":\"EASA Form 1\",\"certNo\":\"F1-77\",\"moveId\":\"pmri\",\"files\":[{\"id\":\"$RF\",\"name\":\"form1.pdf\"}],\"decision\":\"accept\",\"checks\":$CK,\"status\":\"accepted\",\"no\":\"RI-FAKE\",\"signs\":{\"inspector\":{\"name\":\"Fake\"}}}"
+ok "terrain : prépare une inspection" "$(curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri1)" '"ok":true'
+R=$(curl -s -H "$HT" $U/docs/inspections/ri1); ok "numéro donné par le serveur" "$R" "\"no\":\"RI-$(date -u +%Y)-0001\""; ok "toujours un brouillon" "$R" '"status":"draft"'; no "pas de signature écrite à la main" "$R" 'Fake'
+curl -s -H "$HT" -X PUT -d '{"pn":"X"}' $U/docs/inspections/ri2 >/dev/null; ok "numéro suivant" "$(curl -s -H "$HT" $U/docs/inspections/ri2)" '\-0002"'
+ok "brouillon : l'auteur le supprime" "$(curl -s -H "$HT" -X DELETE $U/docs/inspections/ri2)" '"ok":true'
+seen() { curl -s -H "$A" $U/docs/inspections/$1 | php -r 'echo json_encode(json_decode(stream_get_contents(STDIN))->data);'; }
+sgn() { php -r '$p=new PDO("sqlite:".$argv[1]); $s=$p->query("SELECT v FROM ways_kv WHERE k=\"tfa:u2\"")->fetchColumn(); if ($s) { $v=json_decode($s,true); $v["step"]=0; $p->prepare("UPDATE ways_kv SET v=? WHERE k=\"tfa:u2\"")->execute([json_encode($v)]); }' $T/t.db
+  curl -s -H "${3:-$HT}" -X POST -d "{\"slot\":\"inspector\",\"code\":\"$2\",\"seen\":${4:-$(seen $1)}}" $U/sign/inspections/$1; }
+ok "clé d'API : ne signe pas" "$(sgn ri1 000000 "$K")" 'signed-in person'
+ok "sans second facteur : pas de signature" "$(sgn ri1 000000)" 'two-factor'
+MS=$(curl -s -H "$HT" -X POST $U/auth/tfa/enable | jget secret); curl -s -H "$HT" -X POST -d "{\"code\":\"$(php $D/totp.php $MS)\"}" $U/auth/tfa/confirm >/dev/null; mc() { php $D/totp.php $MS; }
+ok "sans autorisation : pas de signature" "$(sgn ri1 $(mc))" 'not authorised'
+ok "terrain : ne s'autorise pas lui-même" "$(curl -s -H "$HT" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1)" 'rôle'
+curl -s -H "$B" -X PATCH -d '{"recvAuth":true}' $U/docs/staff/s1 >/dev/null
+rule() { curl -s -H "$HT" -X PATCH -d "$2" $U/docs/inspections/ri1 >/dev/null; ok "$1" "$(sgn ri1 $(mc))" "$3"; curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri1 >/dev/null; }
+rule "composant avec CoC seulement : pas accepté" '{"cert":"CoC"}' 'EASA Form 1 or equivalent'
+rule "point Not OK : pas accepté" '{"checks":{"pack":{"r":"nok","note":"Dent"}}}' 'cannot be accepted'
+rule "point Not OK sans explication" '{"checks":{"pack":{"r":"nok"}},"decision":"quarantine"}' 'Describe the discrepancy'
+rule "point sans réponse" '{"checks":{"cert":null}}' 'Answer every check'
+rule "N/A interdit sur le certificat" '{"checks":{"cert":{"r":"na"}}}' 'Answer every check'
+rule "date limite dépassée" '{"expires":"2020-01-01"}' 'expired'
+rule "certificat à joindre" '{"files":[]}' 'Attach the certificate'
+rule "quarantaine sans raison" '{"decision":"quarantine"}' 'Give the reason'
+OLD=$(seen ri1); curl -s -H "$B" -X PATCH -d '{"qty":2}' $U/docs/inspections/ri1 >/dev/null
+ok "fiche changée entre-temps : signature refusée" "$(sgn ri1 $(mc) "$HT" "$OLD")" 'changed in the meantime'
+curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri1 >/dev/null
+ok "mauvais code refusé" "$(sgn ri1 000000)" 'Wrong code'
+ok "signature" "$(sgn ri1 $(mc))" '"status":"accepted".*"name":"Marc Terrain"'
+ok "signature valide" "$(curl -s -H "$B" $U/sign/inspections/ri1)" '"ok":true,"name":"Marc Terrain"'
+ok "deuxième signature refusée" "$(sgn ri1 $(mc))" 'already signed'
+ok "transfert noté reçu, certificat vérifié" "$(curl -s -H "$HT" $U/docs/partMoves/pmri)" '"status":"received".*"receivedBy":"Marc Terrain","certOk":true'
+ok "fiche signée : verrouillée (terrain)" "$(curl -s -H "$HT" -X PATCH -d '{"qty":5}' $U/docs/inspections/ri1)" 'it is locked'
+ok "fiche signée : verrouillée (admin)" "$(curl -s -H "$A" -X PATCH -d '{"signs":null}' $U/docs/inspections/ri1)" 'it is locked'
+ok "fiche signée : pas de suppression (admin)" "$(curl -s -H "$A" -X DELETE $U/docs/inspections/ri1)" 'it is locked'
+ok "fiche signée : pas de suppression en lot" "$(curl -s -H "$A" -X POST -d '{"inspections":["ri1"]}' $U/delete)" 'it is locked'
+ok "fichier d'une fiche signée : gardé" "$(curl -s -H "$A" -X DELETE $U/files/$RF)" 'cannot be deleted'
+ok "historique : inspection nommée" "$(curl -s -H "$A" "$U/log?coll=inspections")" 'Receiving inspection RI-'
+echo "tampered" >> $T/up/$RF; ok "fichier modifié : signature invalide" "$(curl -s -H "$B" $U/sign/inspections/ri1)" 'changed after it was signed'
+cp $T/form1.pdf $T/up/$RF; ok "fichier d'origine : valide" "$(curl -s -H "$B" $U/sign/inspections/ri1)" '"ok":true,"name"'
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->exec("UPDATE ways_docs SET data=replace(data,\"SN1\",\"SN9\") WHERE coll=\"inspections\"");' $T/t.db
+ok "base modifiée à la main : signature invalide" "$(curl -s -H "$B" $U/sign/inspections/ri1)" 'changed after it was signed'
+echo "> outil revenu d'étalonnage"
+curl -s -H "$B" -X PUT -d '{"toolNo":"TLV-T-050","name":"Torque wrench","serial":"TW50","status":"lab","calRequired":true,"nextDue":"2026-01-01","job":{"labId":"l1"},"history":[]}' $U/docs/tools/tqr >/dev/null
+TCK='{"pack":{"r":"ok"},"acc":{"r":"na"},"tident":{"r":"ok"},"calcert":{"r":"ok"},"calstd":{"r":"ok"},"calres":{"r":"ok"},"found":{"r":"ok"},"label":{"r":"ok"},"func":{"r":"ok"},"ttag":{"r":"ok"}}'
+TI="{\"cls\":\"tool\",\"toolId\":\"tqr\",\"pn\":\"TLV-T-050\",\"desc\":\"Torque wrench\",\"qty\":1,\"date\":\"2026-12-28\",\"supplier\":\"WAYS\",\"certNo\":\"CAL-9\",\"calDate\":\"$P\",\"calDue\":\"$F\",\"calResult\":\"conforme\",\"files\":[{\"id\":\"$RF\",\"name\":\"cal.pdf\"}],\"decision\":\"accept\",\"checks\":$TCK}"
+curl -s -H "$HT" -X PUT -d "$TI" $U/docs/inspections/rt1 >/dev/null; curl -s -H "$HT" -X PATCH -d '{"calResult":"non_conforme"}' $U/docs/inspections/rt1 >/dev/null
+ok "outil non conforme : pas accepté" "$(sgn rt1 $(mc))" 'can be accepted'
+curl -s -H "$HT" -X PATCH -d '{"decision":"quarantine","reason":"Out of tolerance"}' $U/docs/inspections/rt1 >/dev/null
+ok "outil en quarantaine : signé" "$(sgn rt1 $(mc))" '"status":"quarantine"'
+ok "outil en quarantaine : hors service" "$(curl -s -H "$B" $U/docs/tools/tqr)" '"status":"us"'
+curl -s -H "$HT" -X PUT -d "$TI" $U/docs/inspections/rt2 >/dev/null; curl -s -H "$HT" -X PATCH -d "{\"calDue\":\"$P\"}" $U/docs/inspections/rt2 >/dev/null
+ok "outil : échéance passée refusée" "$(sgn rt2 $(mc))" 'must be in the future'
+curl -s -H "$HT" -X PATCH -d "{\"calDue\":\"$F\"}" $U/docs/inspections/rt2 >/dev/null
+ok "outil accepté : signé" "$(sgn rt2 $(mc))" '"status":"accepted"'
+R=$(curl -s -H "$B" $U/docs/tools/tqr); ok "outil : en service" "$R" '"status":"service"'; ok "outil : nouvelle échéance" "$R" "\"nextDue\":\"$F\""; ok "outil : certificat repris une seule fois" "$(echo "$R" | grep -o '"number":"CAL-9"' | wc -l)" '^1$'
+curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri3 >/dev/null; for i in 1 2 3 4 5; do sgn ri3 000000 >/dev/null; done
+ok "5 mauvais codes : bloqué" "$(sgn ri3 $(mc))" 'Too many wrong codes'
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->exec("DELETE FROM ways_kv WHERE k=\"tfa:u2\" OR k LIKE \"signfail:%\"");' $T/t.db
 echo "> voyages"
 ok "bureau : hôtel" "$(curl -s -H "$B" -X PUT -d '{"name":"Hôtel Test TLV"}' $U/docs/hotels/h1)" '"ok":true'
 ok "bureau : vol de Marc" "$(curl -s -H "$B" -X PUT -d '{"kind":"flight","staffId":"s1","date":"2026-12-01","from":"BRU","to":"TLV","pnr":"PNRMARC"}' $U/docs/travel/f1)" '"ok":true'

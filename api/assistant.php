@@ -28,7 +28,7 @@ const AI_MAX_STEPS = 30;       // tours d'outils par question (sur l'ensemble de
 const AI_HIDDEN = ['settings', 'userPrefs'];
 const AI_NAME = 'Huginn';
 // collections que Huginn peut écrire (droits d'un employé Bureau, vérifiés par perm_write comme pour une personne)
-const AI_WRITABLE = ['staff', 'roster', 'handovers', 'shiftItems', 'chargeLines', 'partMoves', 'needs', 'situations', 'expiries', 'forms', 'contacts', 'instructions', 'travel', 'hotels', 'aircraft', 'actypes', 'clients', 'products', 'vehicles', 'vehEvents', 'faults', 'driverLogs', 'tires', 'tools', 'labs', 'adminDocs', 'adminFolders', 'notes', 'links'];
+const AI_WRITABLE = ['staff', 'roster', 'handovers', 'shiftItems', 'chargeLines', 'partMoves', 'inspections', 'needs', 'situations', 'expiries', 'forms', 'contacts', 'instructions', 'travel', 'hotels', 'aircraft', 'actypes', 'clients', 'products', 'vehicles', 'vehEvents', 'faults', 'driverLogs', 'tires', 'tools', 'labs', 'adminDocs', 'adminFolders', 'notes', 'links'];
 const AI_MAX_WRITES = 25;   // jamais exposées telles quelles à l'assistant
 const AI_LABELS = [
     'staff' => "personnel de la station (name, function, employer, email, phone, licences [{cat, number, expires}], typeRatings [{t: type (code de la base actypes), m: modèle ou vide = tous, e: moteur ou vide = tous, lic: E+I (E EASA, I approbation israélienne, F FAA), crs: true si autorisation compagnie de signer}] — approvals [{code, label, types: [] = tous les types}] = approvals généraux — ratings est recalculé, ne l'écris pas, docs [{type, number, expires}] = visas, permis de travail, badges, examens…)",
@@ -40,6 +40,7 @@ const AI_LABELS = [
     'actypes' => "types d'appareils, base en arbre (maker = fabricant, code ex. B747, name, models [{name ex. -400, engines [..]}])",
     'hotels' => 'hôtels du personnel (name, address, contact, phone, email, rate, currency)',
     'partMoves' => 'Parts Transfers de la station (dir in|out, kind, status prep = In preparation | onboard = On board | offloaded = Offloaded | sent = expédié par transporteur | received = Received, reçue par le magasinier | cancel ; onboardAt/onboardBy, offloadedAt/offloadedBy, receivedAt/receivedBy à remplir avec le statut, aog, pn, desc, serial, qty, cond, cert, certNo, amosRef, from, to, reg = avion, flight + fltDate = vol qui transporte la pièce, aircraftFromShift = avion du shift reconnu par le vol, carrier, awb, eta, files = photos et pièces jointes {fileId, name}) ; le stock reste dans AMOS',
+    'inspections' => 'Part Receiving Inspection, contrôle à la réception d\'une pièce (EASA 145.A.42). Tu peux préparer le brouillon, par ex. depuis la photo d\'un Form 1 : cls component|standard|material|tool (tool = outil revenu d\'étalonnage : toolId, pn = toolNo, desc = name, serial, supplier = laboratoire, certNo, cert = Calibration certificate, calDate, calDue, calResult conforme|ajuste|non_conforme), pn, desc, serial, batch, qty, unit, cert (EASA Form 1|FAA 8130-3|TCCA Form One|CAAI Form 1|CoC|Other), certNo, certDate, certOrg = organisme émetteur et n° d\'agrément, certStatus = case 11, certRemarks = case 12, spec, supplier, amosRef, dn = bon de livraison, reg, date AAAA-MM-JJ, expires, moveId = transfert lié, files [{id: fileId, name, mime}]. no et status sont donnés par le serveur. Jamais checks, decision ni reason, et jamais de signature : une personne autorisée contrôle, décide et signe. Une fiche signée est verrouillée',
     'needs' => 'Station Needs, besoins de la station (title, cat tooling|consumable|equipment|it|ppe|office|other, qty, unit, prio low|normal|urgent|aog, reason, by = staffId demandeur, neededBy, toolId, supplier, ref, cost, currency, status asked|approved|ordered|received|refused, history [{at, by, status, note}]) ; approuver/refuser/commander = Station Lead ou bureau',
     'situations' => "situations anormales à ramener à la normale (kind toolLoan|toolBorrow|equipment|facility|vehicle|staff|other, title, toolId, party = à qui / de qui, contact, by = staffId, since, dueBack, status open|closed, showInShift = affichée dans la page Shift, history [{at, by, text}], closedAt, closeNote)",
     'expiries' => 'échéances de la station hors personnel, outillage et véhicules (title, cat approval|airport|insurance|gse|safety|contract|training|other, expires, ref, issuer, owner = staffId responsable du renouvellement, notes)',
@@ -116,7 +117,7 @@ function pm_reg_from_shift($d) {
 function ai_record($coll, $id, $d, $full = false) {
     $c = ai_ctx();
     $fl = fn($fs) => array_map(fn($f) => ['fileId' => $f['id'] ?? '', 'name' => $f['name'] ?? ''], array_values((array) $fs));
-    $nf = in_array($coll, ['notes', 'partMoves', 'travel'], true) ? $fl($d['files'] ?? []) : null;
+    $nf = in_array($coll, ['notes', 'partMoves', 'inspections', 'travel'], true) ? $fl($d['files'] ?? []) : null;
     if ($coll === 'travel') {   // pièces jointes d'un leg ou d'un frais : noms et fileId
         if (is_array($d['legs'] ?? null)) foreach ($d['legs'] as $i => $l) if (is_array($l) && !empty($l['files'])) $d['legs'][$i]['files'] = $fl($l['files']);
         if (is_array($d['costs'] ?? null)) foreach ($d['costs'] as $i => $c) if (is_array($c) && !empty($c['files'])) $d['costs'][$i]['files'] = $fl($c['files']);
@@ -959,7 +960,7 @@ function ai_write($who, $role, $tool, $in, &$actions) {
     }
     if (!in_array($tool, ['confirm_delete', 'confirm_action'], true) && (!in_array($coll, AI_WRITABLE, true) || !in_array($coll, ai_colls($role), true))) return ['error' => "Collection non modifiable par l'assistant : $coll"];
     $by = ai_by($who);
-    $GLOBALS['PERM_THROW'] = true;
+    $GLOBALS['PERM_THROW'] = true; $GLOBALS['AI_WRITE'] = true;
     try {
         if ($tool === 'propose_delete') {
             $r = get_doc($coll, (string) $in['id']); if (!$r || $r['deleted']) return ['error' => 'Fiche introuvable'];
@@ -1083,7 +1084,7 @@ function ai_write($who, $role, $tool, $in, &$actions) {
     } catch (Throwable $e) {
         if (db()->inTransaction()) db()->rollBack();
         return ['error' => $e->getMessage()];
-    } finally { $GLOBALS['PERM_THROW'] = false; }
+    } finally { $GLOBALS['PERM_THROW'] = false; $GLOBALS['AI_WRITE'] = false; }
     return ['error' => 'Outil inconnu'];
 }
 

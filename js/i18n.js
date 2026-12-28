@@ -47,7 +47,7 @@ function tr(s, lang = LANG) {
 const NO_TR = "script,style,textarea,input,.plate,.fleetno,[data-noi18n],.ogm,.ai-txt,.ai-topic";   // .ai-txt : messages de la conversation avec Huginn (dans la langue de la personne)
 /* Données aviation toujours en anglais (règle de l'utilisateur, 2026-11-22) : les écrans aviation (body.avi-route) et les blocs .avi
    sont traduits en anglais même quand l'interface est en français. */
-const AVI_ROUTES = new Set(["avions", "shift", "mur", "fids", "charge", "pieces", "etalonnage", "expirations", "rapport"]);
+const AVI_ROUTES = new Set(["avions", "shift", "mur", "fids", "charge", "pieces", "reception", "etalonnage", "expirations", "rapport"]);
 const enHere = n => { if (UI_LANG === "en") return true; const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!e && (!!e.closest(".avi") || document.body.classList.contains("avi-route") && !!e.closest("#main, #modal-root, .toasts")); };
 function trNode(n) {
   if (!enHere(n)) return;

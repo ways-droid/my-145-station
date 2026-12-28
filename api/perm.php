@@ -14,7 +14,7 @@
 
 const TERRAIN_HIDDEN     = ['products', 'adminDocs', 'adminFolders', 'chargeLines', 'invoices'];
 const TERRAIN_READONLY   = ['clients', 'settings', 'staff', 'roster', 'labs', 'hotels', 'travel', 'aircraft', 'actypes', 'expiries', 'forms', 'contacts'];
-const STAFF_PUBLIC       = ['name', 'function', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'shift', 'demo'];
+const STAFF_PUBLIC       = ['name', 'function', 'contract', 'employer', 'base', 'active', 'ratings', 'typeRatings', 'approvals', 'recvAuth', 'shift', 'demo'];
 
 /* fiche du personnel vue par un rôle terrain : la sienne en entier, celles des autres réduites */
 function staff_mine($d) { $me = (string) ($GLOBALS['ME_EMAIL'] ?? ''); return $me !== '' && mb_strtolower(trim((string) ($d['email'] ?? ''))) === $me; }
@@ -156,6 +156,7 @@ function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
         if (json_encode($o) === json_encode($n)) return $new;
     }
     if ($coll === 'induction' && ($GLOBALS['ME_UID'] ?? '') !== '*') induction_write($role, $op, $old, $new, (string) $id);
+    if ($coll === 'inspections') return insp_write($role, $op, $old, $new);   // Part Receiving Inspection : api/sign.php
     if ($coll === 'invoices') invoice_guard($op, $old, $new, (string) $id);
     if ($coll === 'userPrefs') { if ($id === null || !prefs_mine($id)) deny('Préférences d\'un autre utilisateur.'); return $new; }
     if ($coll === 'notes') return notes_write($role, $op, $old, $new);

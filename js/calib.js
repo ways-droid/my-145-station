@@ -74,7 +74,7 @@ function toolsCal() {
     ${lab.length ? `<div class="tablewrap"><table><thead><tr><th>N° outil</th><th>Outil</th><th>Laboratoire</th><th>Référence</th><th>Envoyé le</th><th>Retour prévu</th><th></th></tr></thead><tbody>${lab.map(t => { const d = t.job?.sentDate ? daysBetween(t.job.sentDate, today()) : null;
       return `<tr class="click" data-a="tool-open" data-id="${t.id}"><td class="mono"><b>${esc(tLabel(t))}</b></td><td>${esc(t.name)}</td><td>${esc(labName(t.job?.labId) || "—")}</td><td class="mono small">${esc(t.job?.ref || "—")}</td>
         <td class="num">${fmtDate(t.job?.sentDate)}${d != null ? ` <span class="muted small">· ${d} j</span>` : ""}</td><td class="num ${t.job?.expected && t.job.expected < today() ? "txt-warn" : ""}">${fmtDate(t.job?.expected)}</td>
-        <td class="r">${readOnly ? "" : `<button class="btn sm" data-a="tool-back" data-id="${t.id}">Retour du labo</button>`}</td></tr>`; }).join("")}</tbody></table></div>`
+        <td class="r">${readOnly ? "" : `<button class="btn sm" data-a="tool-ri" data-id="${t.id}">Retour du labo</button>`}</td></tr>`; }).join("")}</tbody></table></div>`
       : `<div class="empty">Aucun outil au laboratoire.</div>`}</div></div>`;
 }
 document.addEventListener("change", e => { const id = e.target.dataset && e.target.dataset.calsel; if (!id) return; const s = UI.calSel || (UI.calSel = new Set()); e.target.checked ? s.add(id) : s.delete(id); render(true); });
@@ -137,7 +137,9 @@ ACTIONS["tool-send"] = el => {
     UI.calSel = new Set(); closeModal(); toast(`${plural(ts.length, "outil")} envoyé${ts.length > 1 ? "s" : ""} chez ${labName(lab)}`); render(true);
   };
 };
-/* retour du labo, ou étalonnage enregistré pour un outil en service : certificat, résultat, prochaine échéance */
+/* retour du labo : inspection de réception signée (js/inspection.js), qui met à jour la fiche de l'outil */
+ACTIONS["tool-ri"] = el => { const t = S.tools.find(x => x.id === el.dataset.id); if (!t) return; const d = S.inspections.find(x => x.toolId === t.id && x.status === "draft"); riForm(d || riFromTool(t)); };
+/* étalonnage enregistré à la main pour un outil en service : certificat, résultat, prochaine échéance */
 ACTIONS["tool-back"] = el => {
   const t = S.tools.find(x => x.id === (el.dataset.id || document.querySelector(".modal")?.dataset.tool)); if (!t) return;
   const m = modal(`${mHead((tStatus(t) === "lab" ? "Retour du labo · " : "Enregistrer un étalonnage · ") + esc(tLabel(t)))}<form><div class="body"><div class="fields">
@@ -178,7 +180,7 @@ async function openTool(id) {
   const st = tStatus(t), ok = tUsable(t);
   const act = readOnly ? "" : [
     t.out ? `<button class="btn primary" data-a="tool-in" data-id="${t.id}">Rentrer</button>` : ok ? `<button class="btn primary" data-a="tool-out" data-id="${t.id}">Sortir</button>` : "",
-    st === "lab" ? `<button class="btn primary" data-a="tool-back" data-id="${t.id}">Retour du labo</button>` : "",
+    st === "lab" ? `<button class="btn primary" data-a="tool-ri" data-id="${t.id}">Retour du labo</button>` : "",
     ["service", "us"].includes(st) && t.calRequired !== false && !t.out ? `<button class="btn" data-a="tool-send" data-id="${t.id}">Envoyer au labo</button>` : "",
     isOffice() && st !== "lab" ? `<button class="btn" data-a="tool-back" data-id="${t.id}">Enregistrer un étalonnage</button>` : ""].join("");
   const stBtns = readOnly || !isOffice() ? "" : (st === "service" ? [["us", "Mettre hors service"], ["lost", "Déclarer perdu"], ["retired", "Ne plus utiliser"]] : st === "lab" ? [] : [["service", "Remettre en service"]])

@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= état & stockage ======================= */
-const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
+const COLS = ["staff", "roster", "handovers", "shiftItems", "chargeLines", "invoices", "partMoves", "inspections", "needs", "situations", "expiries", "forms", "contacts", "instructions", "induction", "travel", "hotels", "aircraft", "actypes", "clients", "products", "vehicles", "vehEvents", "faults", "driverLogs", "tires", "tools", "labs", "adminDocs", "adminFolders", "notes", "userPrefs", "links"];
 const S = { settings: {}, loaded: {}, slow: false };
 COLS.forEach(c => S[c] = []);
 let db = null, assets = null, downloads = null, userCap = null, mode = "loading", readOnly = false;
@@ -422,11 +422,11 @@ const NAV = [
   ["", [["dashboard", "Tableau de bord"]]],
   /* Station Wall et Station FIDS : boutons dans la bannière de la page Shift (plus dans le menu) */
   ["Operations", [["personnel", "Personnel"], ["expirations", "Expirations"], ["roster", "Roster"], ["shift", "Shift"], ["formulaires", "Formulaires"], ["voyages", "Voyages"]]],
-  ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
+  ["Station", [["consignes", "Consignes"], ["flotte", "Véhicules"], ["etalonnage", "Outillage"], ["pieces", "Parts Transfers"], ["reception", "Receiving Inspection"], ["besoins", "Station Needs"], ["situations", "Situations ouvertes"], ["contacts", "Contacts de la station"]]],
   ["Clients", [["charge", "Charge Sheet"], ["invoices", "Invoices"], ["clients", "Clients"], ["avions", "Avions"], ["produits", "Articles et prix"]]],
   ["Management", [["headquarters", "Headquarters"], ["rapport", "Rapport mensuel"], ["admin", "Administration"], ["jobs", "Standard jobs"], ["historique", "Historique"], ["parametres", "Paramètres"], ["platform", "Platform"]]]
 ];
-const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow", platform: "grey" };
+const MOD_COLOR = { dashboard: "blue", personnel: "blue", roster: "blue", shift: "blue", avions: "blue", charge: "yellow", flotte: "orange", etalonnage: "green", pieces: "yellow", reception: "green", mur: "blue", fids: "blue", rapport: "grey", consignes: "red", besoins: "yellow", expirations: "red", formulaires: "green", contacts: "red", headquarters: "blue", situations: "red", voyages: "blue", signaler: "red", clients: "yellow", produits: "yellow", admin: "grey", historique: "grey", parametres: "grey", jobs: "blue", invoices: "yellow", platform: "grey" };
 /* couleur de la pastille du menu, quand elle diffère de la couleur du module */
 const NAV_DOT = { charge: "white", invoices: "white", clients: "white", produits: "white" };
 const VIEWS = {};   // route -> { title, render(), static?, after?() }

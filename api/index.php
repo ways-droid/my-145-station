@@ -18,6 +18,7 @@
 //  POST   files                         envoi d'un fichier (multipart, champ "file")
 //  GET    files/{id}                    lecture d'un fichier
 //  DELETE files/{id}                    suppression d'un fichier
+//  GET|POST sign/{coll}/{id}            signature numérique (voir api/sign.php)
 
 require __DIR__ . '/lib.php';
 require __DIR__ . '/auth.php';
@@ -32,6 +33,7 @@ require __DIR__ . '/notion.php';
 require __DIR__ . '/onedrive.php';
 require __DIR__ . '/wx.php';
 require __DIR__ . '/fids.php';
+require __DIR__ . '/sign.php';
 
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'POST' && isset($_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'])) {
@@ -71,6 +73,7 @@ try {
     onedrive_routes($route, $parts, $method, $who, $role);
     wx_routes($route, $parts, $method, $who, $role);
     fids_routes($route, $parts, $method, $who, $role);
+    sign_routes($route, $parts, $method, $who, $role);   // signature numérique
 
     // ---------- Documents ----------
     if ($route === 'docs' && kv_get('roster_sync_v') !== '3' && !(function_exists('sbx_id') && sbx_id())) { kv_set('roster_sync_v', '3'); try { roster_resync_all(); } catch (Throwable $e) { error_log('roster resync: ' . $e->getMessage()); } }
@@ -248,6 +251,7 @@ try {
                 exit;
             }
             if ($method === 'DELETE') {
+                if (sign_file_locked($fid)) fail(403, 'This file belongs to a signed record: it cannot be deleted.');
                 @unlink("$dir/$fid");
                 $pdo->prepare('DELETE FROM ways_files WHERE id = ?')->execute([$fid]);
                 out(['ok' => true]);
