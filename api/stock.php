@@ -174,7 +174,7 @@ function stock_run($who, $role, $act, array $b) {
                     if ($l['cond'] === 'U') stock_no(422, 'An unserviceable part comes back only with a new certificate and a new receiving inspection.');
                     $d = $latest($l);
                     if ($d && $d['status'] !== 'accepted') stock_no(422, "Its inspection {$d['no']} is not accepted: sign a follow-up inspection first.");
-                    if ($d && $d['signs']['inspector']['at'] >= (string) ($l['heldAt'] ?? '')) { $set = stock_from_insp($d); $why = $why ?: (string) $d['no']; }   // libérée par l'inspection de suivi
+                    if ($d && (string) $d['id'] !== (string) $l['inspId'] && $d['signs']['inspector']['at'] >= (string) ($l['heldAt'] ?? '')) { $set = stock_from_insp($d); $why = $why ?: (string) $d['no']; }   // libérée par l'inspection de suivi
                     else { if (empty($sp['recvAuth'])) stock_no(403, 'Releasing a part from quarantine needs the receiving inspection authorisation.'); if ($why === '') stock_no(422, 'Give the reason.'); }
                     if (!$d && (trim((string) ($l['cert'] ?? '')) === '' || trim((string) ($l['certNo'] ?? '')) === '')) stock_no(422, 'This part has no certificate on record: do a receiving inspection, and count this line to zero.');
                     if (stock_expired($set + $l)) stock_no(422, 'The shelf life has expired: this part cannot be released.');

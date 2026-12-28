@@ -347,6 +347,8 @@ ok "stock : mise en quarantaine, raison demandée" "$(st "$B" move "{\"lotId\":\
 st "$B" move "{\"lotId\":\"$A2\",\"locId\":\"$LQ\",\"qty\":3,\"reason\":\"Bag open\"}" >/dev/null; AQ=$(sdoc stock pn ST-PN locId $LQ)
 ok "stock : en quarantaine" "$(sfld $AQ cond)" '^Q$'
 ok "stock : quarantaine, pas de sortie sur avion" "$(st "$B" issue "{\"lotId\":\"$AQ\",\"qty\":1,\"kind\":\"aircraft\",\"reg\":\"4X-ICA\"}")" 'not serviceable'
+# l'inspection d'origine, même signée dans la même seconde que la mise en quarantaine ou après, ne libère pas : il en faut une autre
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("UPDATE ways_docs SET data=json_set(data,?,?) WHERE coll=? AND id=?")->execute(["$.heldAt","2020-01-01T00:00:00Z","stock",$argv[2]]);' $T/t.db $AQ
 ok "stock : libération sans autorisation refusée" "$(st "$B" move "{\"lotId\":\"$AQ\",\"locId\":\"$L2\",\"qty\":3,\"reason\":\"ok\"}")" 'receiving inspection authorisation'
 fnc storekeeper; ok "stock : libération par une personne autorisée" "$(st "$HT" move "{\"lotId\":\"$AQ\",\"locId\":\"$L2\",\"qty\":3,\"reason\":\"Checked\"}")" '"ok":true'
 SR2=$(echo "$SRI" | sed 's/"batch":"B1"/"batch":"B2"/; s/"decision":"accept"/"decision":"quarantine","reason":"Form 1 missing"/')
