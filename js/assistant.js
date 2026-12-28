@@ -196,8 +196,17 @@ async function aiAsk(text) {
 }
 /* fichiers : envoyés au serveur dès qu'ils sont choisis ou déposés, joints à la prochaine question */
 const aiFileOk = f => /^application\/pdf$|^image\/|^text\/(csv|plain|tab-separated-values)$|spreadsheetml|wordprocessingml/.test(f.type || "") || /\.(pdf|png|jpe?g|gif|webp|xlsx|docx|csv|txt|tsv)$/i.test(f.name || "");
+/* iPhone photo (HEIC): Huginn cannot read it, so it is converted to JPEG where the browser can open it (Safari) */
+const aiIsHeic = f => /hei[cf]/i.test(f.type || "") || /\.hei[cf]$/i.test(f.name || "");
+async function aiHeicToJpeg(f) {
+  const b = await createImageBitmap(f), c = Object.assign(document.createElement("canvas"), { width: b.width, height: b.height });
+  c.getContext("2d").drawImage(b, 0, 0);
+  const j = await new Promise(r => c.toBlob(r, "image/jpeg", 0.92)); if (!j) throw new Error("heic");
+  return new File([j], f.name.replace(/\.hei[cf]$/i, "") + ".jpg", { type: "image/jpeg" });
+}
 async function aiAddFiles(list) {
-  for (const f of list.slice(0, 5)) {
+  for (let f of list.slice(0, 5)) {
+    if (aiIsHeic(f)) { try { f = await aiHeicToJpeg(f); } catch { toast("This browser cannot open HEIC photos: send a JPEG photo or a PDF."); continue; } }
     if (!aiFileOk(f)) { toast(tr("Format non accepté : PDF, photo, Excel, Word ou CSV.")); continue; }
     if (f.size > 15 * 1048576) { toast(tr("Fichier trop lourd pour Huginn (15 Mo maximum).")); continue; }
     const e = { name: f.name, mime: f.type, up: true }; aiFiles.push(e); aiRender();

@@ -615,6 +615,27 @@ ok "fichier rangé par Huginn" "$R" '"op":"update"'; ok "véhicule modifié" "$R
 R2=$(curl -s -H "$K" $U/docs/vehicles/veh-t); ok "document ajouté au véhicule" "$R2" "\"file\":\"$FID\""; ok "échéance CT mise à jour" "$R2" '"ctDate":"2027-11-12"'
 no "contenu du fichier pas renvoyé" "$R" '"base64"'; ok "fichier gardé dans la conversation" "$R" '"name":"ct.pdf"'
 ok "document envoyé à Claude" "$(grep -c '"type":"document"' $T/ai.log)" '[12]'
+echo "> Huginn lit un document de pièce et prépare la réception"
+prep() { curl -s -H "$B" -X POST -d "$(php -r 'echo json_encode(["messages"=>[["role"=>"user","content"=>"Receive part ".$argv[1]]]]);' "$1")" $U/assistant/chat | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["text"] ?? json_encode($d);'; }
+rid() { sed -n 's/^Prepared: {"ok":true,"id":"\([a-z0-9]*\)".*/\1/p'; }
+php -r '$i=imagecreatetruecolor(3000,2000); imagefill($i,0,0,0xffffff); imagestring($i,5,50,50,"EASA FORM 1",0); ob_start(); imagejpeg($i,null,80); $j=ob_get_clean();
+  $t="Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"; file_put_contents($argv[1], "\xFF\xD8\xFF\xE1".pack("n",strlen($t)+2).$t.substr($j,2));' $T/f1.jpg
+F1=$(curl -s -H "$B" -F "file=@$T/f1.jpg;type=image/jpeg" $U/files | jget id); F2=$(curl -s -H "$B" -F "file=@$T/ct.pdf;type=application/pdf" $U/files | jget id)
+curl -s -H "$B" -X POST -d "{\"messages\":[{\"role\":\"user\",\"content\":\"Read this Form 1\",\"files\":[{\"id\":\"$F1\",\"name\":\"f1.jpg\"}]}]}" $U/assistant/chat >/dev/null
+ok "photo couchée : redressée pour Huginn, avec tuiles" "$(tail -1 $T/ai.log | php -r '$n=0;$s="";foreach(json_decode(stream_get_contents(STDIN),true)["messages"] as $m) foreach((array)$m["content"] as $b) if(($b["type"]??"")==="image"){ if(!$n++){[$w,$h]=getimagesizefromstring(base64_decode($b["source"]["data"]));$s="{$w}x{$h}";} } echo "$s ".($n>1?"tiles":"");')" '^1600x2400 tiles$'
+curl -s -H "$B" -X PUT -d '{"dir":"in","kind":"supplier","status":"sent","pn":"HG-100-1","serial":"S999","qty":1,"unit":"EA","from":"ACME Aero","amosRef":"PO-55","to":"TLV"}' $U/docs/partMoves/pmhg >/dev/null
+R=$(prep "{\"fileIds\":[\"$F1\"],\"pn\":\"hg-100-1\",\"desc\":\"Valve\",\"serial\":\"S123\",\"cert\":\"EASA Form 1\",\"certNo\":\"F1-900\",\"certStatus\":\"Repaired\",\"certDate\":\"2026-13-45\"}")
+ok "réception préparée" "$R" '"ok":true'; ok "transfert attendu proposé" "$R" '"possible_transfers":\[{"moveId":"pmhg"'; ok "données manquantes signalées" "$R" '"missing":\["qty","supplier"\]'
+HID=$(echo "$R" | rid); R=$(curl -s -H "$B" $U/docs/inspections/$HID)
+ok "brouillon rempli" "$R" '"pn":"HG-100-1"'; ok "document joint" "$R" "\"id\":\"$F1\""; ok "marqué « lu par Huginn »" "$R" '"ai":true'; no "date impossible ignorée" "$R" '2026-13-45'; no "aucun contrôle ni décision" "$R" '"checks"\|"decision"'; ok "auteur = la personne" "$R" '"by":"Bea Bureau"'
+ok "deuxième photo : pas de doublon" "$(prep "{\"fileIds\":[\"$F2\"],\"pn\":\"HG-100-1\",\"serial\":\"S123\"}")" "id=$HID"
+R=$(prep "{\"id\":\"$HID\",\"fileIds\":[\"$F2\"],\"moveId\":\"pmhg\",\"serial\":\"S124\",\"qty\":1,\"supplier\":\"ACME Aero\"}")
+ok "S/N différent de la fiche : signalé" "$R" '"document":"S124","inspection":"S123"'; ok "S/N différent du transfert : signalé" "$R" '"document":"S124","transfer":"S999"'
+R=$(curl -s -H "$B" $U/docs/inspections/$HID); ok "valeur existante gardée" "$R" '"serial":"S123"'; ok "les deux documents sont joints" "$(echo "$R" | grep -c "$F1.*$F2")" '^1$'; ok "transfert lié" "$R" '"moveId":"pmhg"'
+R=$(prep "{\"fileIds\":[\"$F2\"],\"cls\":\"tool\",\"pn\":\"TLV-T-001\",\"serial\":\"ZZ\",\"certNo\":\"C-1\"}")
+ok "outil retrouvé dans le registre" "$R" '"toolId":"tq1"'; ok "S/N différent du registre : signalé" "$R" '"field":"serial","document":"ZZ","tooling_register"'; ok "résultat d'étalonnage jamais supposé" "$R" '"missing":\["supplier","calDate","calDue","calResult"\]'
+ok "outil inconnu : Huginn demande" "$(prep "{\"fileIds\":[\"$F2\"],\"cls\":\"tool\",\"pn\":\"NOPE\"}")" 'possible_tools'
+ok "fiche signée : Huginn ne la modifie pas" "$(prep "{\"id\":\"ri1\",\"fileIds\":[\"$F2\"]}")" 'verrouillée'
 printf 'reg,arr,dep\n9H-CAZ,23:55,04:00\n' > $T/rot.csv
 FID=$(curl -s -H "$B" -F "file=@$T/rot.csv;type=text/csv" $U/files | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["id"] ?? "";')
 curl -s -H "$B" -X POST -d "{\"messages\":[{\"role\":\"user\",\"content\":\"Read this\",\"files\":[{\"id\":\"$FID\",\"name\":\"rot.csv\"}]}]}" $U/assistant/chat >/dev/null
@@ -734,7 +755,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":39'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":46'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'
@@ -793,6 +814,8 @@ ok "réponse envoyée à Bea" "$(cat $T/meta.log)" '"to":"32475123456"'
 curl -s -H "$A" -X PUT -d '{"name":"Wa Staff","function":"mechanic","phone":"050-777-8899"}' $U/docs/staff/swa >/dev/null
 wa "$(wamsg 972507778899 wamid.S1 'Bonjour Huginn')" >/dev/null; sleep 2
 R=$(cat $T/meta.log); ok "Staff reconnu par son numéro (050… = Israël) : Huginn répond" "$R" '"to":"972507778899"'; no "pas de réponse « inconnu » au Staff" "$R" 'reserved for the station'
+wa "$(wamsg 972507778899 wamid.S3 "Receive part {\\\"fileIds\\\":[\\\"$F1\\\"],\\\"pn\\\":\\\"WA-1\\\",\\\"serial\\\":\\\"W1\\\"}")" >/dev/null; sleep 2
+ok "terrain sur WhatsApp : réception préparée" "$(curl -s -H "$A" "$U/docs/inspections" | grep -o '"pn":"WA-1"' | head -1)" 'WA-1'
 curl -s -H "$A" -X PATCH -d '{"active":false}' $U/docs/staff/swa >/dev/null; : > $T/meta.log
 wa "$(wamsg 972507778899 wamid.S2 'Encore moi')" >/dev/null; sleep 1
 ok "Staff parti : traité comme inconnu" "$(cat $T/meta.log)" 'reserved for the station'

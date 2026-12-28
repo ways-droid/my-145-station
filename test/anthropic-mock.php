@@ -56,6 +56,7 @@ if (preg_match('/Roster changes (\d{4}-\d{2})/', $question, $rm)) { if ($lastRes
 if (preg_match('/Roster huginn (\d{4}-\d{2})/', $question, $rm)) { if ($lastRes !== null) { $say('Roster : ' . $lastRes); exit; } $tu('tu_rc', 'create_record', ['collection' => 'roster', 'data' => ['staffId' => 's1', 'month' => $rm[1], 'days' => ['1' => ['c' => 'D/N']]]]); exit; }
 if (str_contains($question, 'Dis à Bea')) { if ($lastRes !== null) { $say('Proposé : ' . $lastRes); exit; } $tu('tu_wm', 'propose_whatsapp_message', ['to' => 'bea', 'text' => 'Passe au garage avant 16 h, merci']); exit; }
 if (str_contains($question, 'Partage la note')) { if ($lastRes !== null) { $say('Proposé : ' . $lastRes); exit; } preg_match('/note=(\w+)/', $question, $nm); $tu('tu_ns', 'propose_share_note', ['id' => $nm[1] ?? '']); exit; }
+if (preg_match('/^Receive part (\{.*\})$/s', $question, $jm)) { if ($lastRes !== null) { $say('Prepared: ' . $lastRes); exit; } $tu('tu_ri', 'prepare_inspection', json_decode($jm[1], true)); exit; }
 if (str_contains($question, 'Joins photo transfert')) { if ($lastRes !== null) { $say('Joint : ' . $lastRes); exit; } preg_match('/pm=(\w+) file=(\w+)/', $question, $jm); $tu('tu_pf', 'add_part_file', ['partMoveId' => $jm[1] ?? '', 'fileId' => $jm[2] ?? '']); exit; }
 // suite d'une question : les résultats d'outils de la question précédente doivent encore être là
 if (str_contains($question, 'Liste mes véhicules')) { if ($lastRes !== null) { $say('Véhicules listés'); exit; } $tu('tu_vl', 'search_records', ['collection' => 'vehicles']); exit; }
