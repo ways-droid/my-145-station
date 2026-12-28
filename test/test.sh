@@ -303,6 +303,78 @@ ok "outil : échéance passée refusée" "$(sgn rt2 $(mc))" 'must be in the futu
 curl -s -H "$HT" -X PATCH -d "{\"calDue\":\"$F\"}" $U/docs/inspections/rt2 >/dev/null
 ok "outil accepté : signé" "$(sgn rt2 $(mc))" '"status":"accepted"'
 R=$(curl -s -H "$B" $U/docs/tools/tqr); ok "outil : en service" "$R" '"status":"service"'; ok "outil : nouvelle échéance" "$R" "\"nextDue\":\"$F\""; ok "outil : certificat repris une seule fois" "$(echo "$R" | grep -o '"number":"CAL-9"' | wc -l)" '^1$'
+echo "> stock de pièces (Parts Stock)"
+st() { curl -s -H "$1" -X POST -d "{\"op\":\"${4:-stocktest-$(date +%s%N)}\",${3#\{}" $U/stock/$2; }
+fnc() { curl -s -H "$B" -X PATCH -d "{\"function\":\"$1\"}" $U/docs/staff/s1 >/dev/null; }
+sdoc() { curl -s -H "$B" $U/docs/$1 | php -r '$n=0;$d=json_decode(stream_get_contents(STDIN),true)["docs"]; foreach($d as $x){$v=$x["data"]; if (($v[$argv[1]]??"")==$argv[2] && (count($argv)<4 || ($v[$argv[3]]??"")==$argv[4])) {echo $x["id"]; break;}}' "${@:2}"; }
+sfld() { curl -s -H "$B" $U/docs/stock/$1 | php -r '$v=json_decode(stream_get_contents(STDIN),true)["data"][$argv[1]]??""; echo is_array($v)?json_encode($v):$v;' $2; }
+FN0=$(curl -s -H "$B" $U/docs/staff/s1 | php -r 'echo json_decode(stream_get_contents(STDIN),true)["data"]["function"]??"";')
+fnc mechanic
+ok "stock : la clé d'API ne bouge rien" "$(st "$K" locs '{"kind":"serviceable","items":[{"store":"MAIN"}]}')" 'signed-in person'
+ok "stock : un mécanicien ne crée pas d'emplacement" "$(st "$HT" locs '{"kind":"serviceable","items":[{"store":"MAIN"}]}')" 'Only the Store Keeper'
+ok "stock : emplacements créés" "$(st "$B" locs '{"kind":"serviceable","items":[{"store":"main","rack":"a","shelf":"1","bin":"1"},{"store":"MAIN","rack":"A","shelf":"1","bin":"2"}]}')" '"created":2,"existing":0'
+ok "stock : code déjà pris, pas de doublon" "$(st "$B" locs '{"kind":"serviceable","items":[{"store":"MAIN","rack":"A","shelf":"1","bin":"1"}]}')" '"created":0,"existing":1'
+st "$B" locs '{"kind":"quarantine","items":[{"store":"MAIN","rack":"Q"}]}' >/dev/null; st "$B" locs '{"kind":"unserviceable","items":[{"store":"MAIN","rack":"U"}]}' >/dev/null
+L1=$(sdoc stockLocs code MAIN-A-1-1); L2=$(sdoc stockLocs code MAIN-A-1-2); LQ=$(sdoc stockLocs code MAIN-Q); LU=$(sdoc stockLocs code MAIN-U)
+SRI=$(echo "$RI" | sed 's/"moveId":"pmri",//; s/RI-PN/ST-PN/; s/"serial":"SN1"/"batch":"B1"/; s/"qty":1/"qty":10/')
+curl -s -H "$HT" -X PUT -d "$SRI" $U/docs/inspections/rs1 >/dev/null
+ok "stock : inspection non signée refusée" "$(st "$B" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":1}")" 'signed receiving inspection'
+sgn rs1 $(mc) >/dev/null
+ok "stock : entrée réservée au magasin" "$(st "$HT" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":1}")" 'Only the Store Keeper'
+ok "stock : pas plus que la quantité inspectée" "$(st "$B" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":11}")" 'Only 10 EA available'
+fnc storekeeper
+ok "stock : le magasinier range 8" "$(st "$HT" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":8}" stock-recv-1)" "\"no\":\"ST-$(date -u +%Y)-0001\""
+ok "stock : même envoi répété, compté une fois" "$(st "$HT" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":8}" stock-recv-1)" '"repeat":true'
+ok "stock : 1 monté directement" "$(st "$HT" direct '{"inspId":"rs1","qty":1,"reg":"4x-ica"}')" '"ok":true'
+ok "stock : il n'en reste qu'un à ranger" "$(st "$HT" receive "{\"inspId\":\"rs1\",\"locId\":\"$L1\",\"qty\":2}")" 'Only 1 EA available'
+A1=$(sdoc stock pn ST-PN locId $L1); ok "stock : 8 en place" "$(sfld $A1 qty)" '^8$'; ok "stock : certificat repris" "$(sfld $A1 certNo)" 'F1-77'
+ok "stock : quantité pas modifiable à la main" "$(curl -s -H "$A" -X PATCH -d '{"qty":99}' $U/docs/stock/$A1)" 'only through a stock movement'
+ok "stock : pas de suppression" "$(curl -s -H "$A" -X DELETE $U/docs/stock/$A1)" 'only through a stock movement'
+ok "stock : journal pas modifiable" "$(curl -s -H "$A" -X PATCH -d '{"qty":1}' $U/docs/stockTx/stock-recv-1-0)" 'only through a stock movement'
+ok "stock : note modifiable" "$(curl -s -H "$HT" -X PATCH -d '{"notes":"Top shelf"}' $U/docs/stock/$A1)" '"ok":true'
+ok "stock : 3 déplacés" "$(st "$HT" move "{\"lotId\":\"$A1\",\"locId\":\"$L2\",\"qty\":3}")" '"ok":true'
+A2=$(sdoc stock pn ST-PN locId $L2); ok "stock : 5 restent" "$(sfld $A1 qty)" '^5$'; ok "stock : même n° de lot" "$(sfld $A2 no)" "$(sfld $A1 no)"
+fnc mechanic
+ok "stock : sortie sans avion refusée" "$(st "$HT" issue "{\"lotId\":\"$A1\",\"qty\":1,\"kind\":\"aircraft\"}")" 'Fill in the aircraft'
+ok "stock : sortie trop grande refusée" "$(st "$HT" issue "{\"lotId\":\"$A1\",\"qty\":6,\"kind\":\"aircraft\",\"reg\":\"4X-ICA\"}")" 'Only 5 EA available'
+ok "stock : un mécanicien sort 2 pour un avion" "$(st "$HT" issue "{\"lotId\":\"$A1\",\"qty\":2,\"kind\":\"aircraft\",\"reg\":\"4X-ICA\"}" stock-issue-1)" '"ok":true'
+ok "stock : un mécanicien ne met pas au rebut" "$(st "$HT" issue "{\"lotId\":\"$A1\",\"qty\":1,\"kind\":\"scrap\",\"reason\":\"x\"}")" 'Only the Store Keeper'
+ok "stock : retour sur l'étagère réservé au magasin" "$(st "$HT" return "{\"txId\":\"stock-issue-1-0\",\"locId\":\"$L1\",\"qty\":1,\"intact\":true}")" 'quarantine'
+ok "stock : retour sans contrôle refusé" "$(st "$B" return "{\"txId\":\"stock-issue-1-0\",\"locId\":\"$L1\",\"qty\":1}")" 'only if it is unused'
+ok "stock : retour contrôlé" "$(st "$B" return "{\"txId\":\"stock-issue-1-0\",\"locId\":\"$L1\",\"qty\":1,\"intact\":true}")" '"ok":true'
+ok "stock : pas plus rendu que sorti" "$(st "$B" return "{\"txId\":\"stock-issue-1-0\",\"locId\":\"$L1\",\"qty\":2,\"intact\":true}")" 'Only 1 EA available'
+ok "stock : mise en quarantaine, raison demandée" "$(st "$B" move "{\"lotId\":\"$A2\",\"locId\":\"$LQ\",\"qty\":3}")" 'Give the reason'
+st "$B" move "{\"lotId\":\"$A2\",\"locId\":\"$LQ\",\"qty\":3,\"reason\":\"Bag open\"}" >/dev/null; AQ=$(sdoc stock pn ST-PN locId $LQ)
+ok "stock : en quarantaine" "$(sfld $AQ cond)" '^Q$'
+ok "stock : quarantaine, pas de sortie sur avion" "$(st "$B" issue "{\"lotId\":\"$AQ\",\"qty\":1,\"kind\":\"aircraft\",\"reg\":\"4X-ICA\"}")" 'not serviceable'
+# l'inspection d'origine, même signée dans la même seconde que la mise en quarantaine ou après, ne libère pas : il en faut une autre
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("UPDATE ways_docs SET data=json_set(data,?,?) WHERE coll=? AND id=?")->execute(["$.heldAt","2020-01-01T00:00:00Z","stock",$argv[2]]);' $T/t.db $AQ
+ok "stock : libération sans autorisation refusée" "$(st "$B" move "{\"lotId\":\"$AQ\",\"locId\":\"$L2\",\"qty\":3,\"reason\":\"ok\"}")" 'receiving inspection authorisation'
+fnc storekeeper; ok "stock : libération par une personne autorisée" "$(st "$HT" move "{\"lotId\":\"$AQ\",\"locId\":\"$L2\",\"qty\":3,\"reason\":\"Checked\"}")" '"ok":true'
+SR2=$(echo "$SRI" | sed 's/"batch":"B1"/"batch":"B2"/; s/"decision":"accept"/"decision":"quarantine","reason":"Form 1 missing"/')
+curl -s -H "$HT" -X PUT -d "$SR2" $U/docs/inspections/rs2 >/dev/null; sgn rs2 $(mc) >/dev/null
+ok "stock : inspection en quarantaine, pas sur l'étagère" "$(st "$HT" receive "{\"inspId\":\"rs2\",\"locId\":\"$L1\",\"qty\":10}")" 'choose a quarantine location'
+ok "stock : inspection en quarantaine rangée" "$(st "$HT" receive "{\"inspId\":\"rs2\",\"locId\":\"$LQ\",\"qty\":10}")" '"ok":true'; BQ=$(sdoc stock batch B2)
+ok "stock : libération sans inspection de suivi refusée" "$(st "$HT" move "{\"lotId\":\"$BQ\",\"locId\":\"$L1\",\"qty\":10,\"reason\":\"ok\"}")" 'sign a follow-up inspection'
+curl -s -H "$HT" -X PUT -d "$(echo "$SRI" | sed 's/"batch":"B1"/"batch":"B2","prevId":"rs2"/; s/F1-77/F1-88/')" $U/docs/inspections/rs3 >/dev/null; sgn rs3 $(mc) >/dev/null
+ok "stock : le suivi ne compte pas la pièce deux fois" "$(st "$HT" receive "{\"inspId\":\"rs3\",\"locId\":\"$L1\",\"qty\":1}")" 'Only 0 EA available'
+ok "stock : libérée par l'inspection de suivi" "$(st "$HT" move "{\"lotId\":\"$BQ\",\"locId\":\"$L1\",\"qty\":10}")" '"ok":true'
+B1=$(sdoc stock batch B2 locId $L1); ok "stock : nouveau certificat repris" "$(sfld $B1 certNo)" 'F1-88'
+ok "stock existant sans certificat : pas sur l'étagère" "$(st "$HT" opening "{\"pn\":\"seal-1\",\"desc\":\"Sealant\",\"batch\":\"S1\",\"qty\":4,\"locId\":\"$L1\"}")" 'Without its certificate'
+ok "stock existant périmé : pas sur l'étagère" "$(st "$HT" opening "{\"pn\":\"seal-1\",\"desc\":\"Sealant\",\"batch\":\"S1\",\"qty\":4,\"cert\":\"CoC\",\"certNo\":\"C1\",\"expires\":\"2020-01-01\",\"locId\":\"$L1\"}")" 'expired'
+ok "stock existant ajouté" "$(st "$HT" opening "{\"pn\":\"seal-1\",\"desc\":\"Sealant\",\"batch\":\"S1\",\"qty\":4,\"cert\":\"CoC\",\"certNo\":\"C1\",\"expires\":\"$F\",\"locId\":\"$L1\"}")" '"ok":true'; S1=$(sdoc stock pn SEAL-1)
+php -r '$p=new PDO("sqlite:".$argv[1]); $p->prepare("UPDATE ways_docs SET data=replace(data,?,\"2020-01-01\") WHERE coll=\"stock\" AND id=?")->execute([$argv[2],$argv[3]]);' $T/t.db $F $S1
+ok "stock périmé : ne sort plus sur un avion" "$(st "$HT" issue "{\"lotId\":\"$S1\",\"qty\":1,\"kind\":\"aircraft\",\"reg\":\"4X-ICA\"}")" 'shelf life has expired'
+ok "stock : comptage, écart sans raison refusé" "$(st "$HT" count "{\"locId\":\"$L1\",\"lines\":[{\"lotId\":\"$S1\",\"seen\":4,\"qty\":3}]}")" 'reason for the difference'
+ok "stock : comptage sur un stock changé refusé" "$(st "$HT" count "{\"locId\":\"$L1\",\"reason\":\"x\",\"lines\":[{\"lotId\":\"$S1\",\"seen\":9,\"qty\":3}]}")" 'changed in the meantime'
+ok "stock : comptage corrigé" "$(st "$HT" count "{\"locId\":\"$L1\",\"reason\":\"One tube used\",\"lines\":[{\"lotId\":\"$S1\",\"seen\":4,\"qty\":3}]}")" '"differences":1'; ok "stock : 3 après comptage" "$(sfld $S1 qty)" '^3$'
+ok "stock : envoi vers une station, transfert préparé" "$(st "$HT" issue "{\"lotId\":\"$B1\",\"qty\":2,\"kind\":\"station\",\"to\":\"lgg\"}" stock-send-1)" '"moveId":"pm-stock-send-1"'
+ok "stock : transfert prérempli" "$(curl -s -H "$B" $U/docs/partMoves/pm-stock-send-1)" '"pn":"ST-PN".*"certNo":"F1-88".*"to":"LGG"'
+ok "stock : emplacement occupé pas fermé" "$(st "$HT" loc "{\"id\":\"$L1\",\"kind\":\"serviceable\",\"active\":false}")" 'still holds parts'
+ok "stock : minimum" "$(st "$HT" part '{"pn":"seal-1","desc":"Sealant","min":5}')" '"ok":true'
+ok "stock : la somme des mouvements est égale au stock" "$(curl -s -H "$B" $U/docs/stockTx | php -r '$t=0; foreach (json_decode(stream_get_contents(STDIN),true)["docs"] as $x) $t+=$x["data"]["delta"]; echo $t;')=$(curl -s -H "$B" $U/docs/stock | php -r '$t=0; foreach (json_decode(stream_get_contents(STDIN),true)["docs"] as $x) $t+=$x["data"]["qty"]; echo $t;')" '^18=18$'
+ok "historique : mouvement de stock nommé" "$(curl -s -H "$A" "$U/log?coll=stockTx")" 'Stock issue ST-'
+fnc "$FN0"
 curl -s -H "$HT" -X PUT -d "$RI" $U/docs/inspections/ri3 >/dev/null; for i in 1 2 3 4 5; do sgn ri3 000000 >/dev/null; done
 ok "5 mauvais codes : bloqué" "$(sgn ri3 $(mc))" 'Too many wrong codes'
 php -r '$p=new PDO("sqlite:".$argv[1]); $p->exec("DELETE FROM ways_kv WHERE k=\"tfa:u2\" OR k LIKE \"signfail:%\"");' $T/t.db
@@ -687,6 +759,16 @@ R=$(curl -s -H "$B" -X POST -d '{"text":"Partage la note='$NAX'"}' $U/assistant/
 ok "toujours personnelle avant le oui" "$(curl -s -H "$B" $U/docs/notes/$NAX)" '"team":false'
 R=$(curl -s -H "$B" -X POST -d '{"text":"oui"}' $U/assistant/say); ok "après « oui » : note d'équipe" "$(curl -s -H "$A" $U/docs/notes/$NAX)" '"team":true'
 R=$(curl -s -H "$B" -X POST -d '{"text":"Joins fichier note='$NAX' file='$FID'"}' $U/assistant/say); ok "Huginn joint un fichier à une note" "$R" 'Joint : .*ok'
+# Parts Stock : Huginn bouge le stock avec les mêmes règles ; comptage et rebut après un « oui » ; jamais de sortie de quarantaine
+hst() { curl -s -H "$B" -X POST -d "$(php -r 'echo json_encode(["text"=>"Stock ".$argv[1]]);' "$1")" $U/assistant/say; }
+R=$(hst "{\"action\":\"issue\",\"lotId\":\"$A1\",\"qty\":1,\"kind\":\"aircraft\",\"reg\":\"9H-CAZ\"}"); ok "Huginn sort une pièce pour un avion" "$R" '"op":"stock"'; ok "stock : 3 après Huginn" "$(sfld $A1 qty)" '^3$'
+ok "stock : mouvement marqué Huginn" "$(curl -s -H "$B" $U/docs/stockTx)" '"reg":"9H-CAZ"[^}]*"ai":true\|"ai":true[^}]*"reg":"9H-CAZ"'
+R=$(hst "{\"action\":\"move\",\"lotId\":\"$A1\",\"qty\":1,\"location\":\"NOWHERE\"}"); ok "Huginn : emplacement inconnu, il demande" "$R" 'Emplacement inconnu'
+R=$(hst "{\"action\":\"move\",\"lotId\":\"$A1\",\"qty\":1,\"location\":\"main-q\",\"reason\":\"Bag open\"}"); ok "Huginn met en quarantaine" "$R" '"op":"stock"'
+AH=$(curl -s -H "$B" $U/docs/stock | php -r 'foreach (json_decode(stream_get_contents(STDIN),true)["docs"] as $x) if ($x["data"]["cond"]==="Q" && $x["data"]["qty"]>0 && $x["data"]["pn"]==="ST-PN") { echo $x["id"]; break; }')
+R=$(hst "{\"action\":\"move\",\"lotId\":\"$AH\",\"qty\":1,\"location\":\"MAIN-A-1-1\",\"reason\":\"ok\"}"); ok "Huginn ne libère jamais une quarantaine" "$R" '"reply":"Stock : {[^}]*does not release a part'; ok "stock : toujours en quarantaine" "$(sfld $AH qty)" '^1$'
+R=$(hst "{\"action\":\"issue\",\"lotId\":\"$A1\",\"qty\":1,\"kind\":\"scrap\",\"reason\":\"Damaged\"}"); ok "Huginn : rebut proposé, rien fait" "$R" 'Rien n.est enregistr'; ok "stock : rien changé avant le oui" "$(sfld $A1 qty)" '^2$'
+curl -s -H "$B" -X POST -d '{"text":"oui"}' $U/assistant/say >/dev/null; ok "stock : au rebut après le oui" "$(sfld $A1 qty)" '^1$'
 # Parts Transfers : Huginn joint une photo (WhatsApp) au transfert ; avion reconnu par le vol du shift
 curl -s -H "$A" -X PUT -d '{"ho":"2026-12-09-day","kind":"visit","reg":"9H-CAZ","flight":"5C770","notes":"DEP 5C773 to HAJ"}' $U/docs/shiftItems/vcaz >/dev/null
 curl -s -H "$A" -X PUT -d '{"dir":"out","kind":"station","status":"prep","pn":"PN-1","flight":"5C773","fltDate":"2026-12-09","files":[]}' $U/docs/partMoves/pmx >/dev/null
@@ -755,7 +837,7 @@ ok "fichier listé dans la consigne" "$(tail -1 $T/ai.log)" "sched.pdf · fileId
 ok "Huginn relit le fichier joint" "$(curl -s -H "$B" -X POST -d "{\"text\":\"Relis fichier=$SF\"}" $U/assistant/say)" 'Relu : document'
 ok "fichier étranger à la conversation refusé" "$(curl -s -H "$B" -X POST -d '{"text":"Relis fichier=abcdef0123"}' $U/assistant/say)" 'inconnu dans cette conversation'
 no "fichier lu non gardé dans le fil" "$(php -r '$p=new PDO("sqlite:".$argv[1]); echo $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN) ? implode("", $p->query("SELECT data FROM ways_ai_thread")->fetchAll(PDO::FETCH_COLUMN)) : "";' $T/t.db)" 'JVBERi0'
-ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":46'
+ok "consommation suivie" "$(curl -s -H "$B" $U/assistant/status)" '"questions":52'
 echo "> notes"
 curl -s -H "$B" -X PUT -d '{"title":"Code portail","body":"1234","owner":"autre"}' $U/docs/notes/n1 >/dev/null
 ok "note personnelle : auteur imposé" "$(curl -s -H "$B" $U/docs/notes/n1)" '"owner":"u3"'

@@ -1199,6 +1199,10 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 .att-row { margin-top: 6px; } .att-it { position: relative; display: inline-flex; align-items: center; gap: 2px; } .att-it .pm-thumb img { width: 64px; height: 64px; } .att-it .x { border: 0; background: transparent; cursor: pointer; font-size: 16px; color: var(--ink-3); } .drop-on{outline:3px dashed var(--accent,#2b7cff);outline-offset:2px;background:color-mix(in srgb,var(--accent,#2b7cff) 8%,transparent)}
 .chip.att-chip { background: var(--info-bg); color: var(--info); }
 .wall-ac:not(.wall-st-card) .wall-reg b, .wall-st-card .wall-reg b { font-size: 30px; }
+.st-racks { display: flex; flex-wrap: wrap; gap: 20px 32px; } .st-shelf { display: grid; grid-template-columns: 62px 1fr; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 3px solid var(--line); }
+.st-bin { min-width: 62px; min-height: 48px; border: 1.5px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink-3); cursor: pointer; display: grid; place-content: center; font: inherit; font-size: 11px; } .st-bin b { font-size: 14px; color: var(--ink); } .st-bin.full { background: var(--good-bg, #e6f4ea); } .st-bin.k-quarantine { border: 2px dashed var(--warn); } .st-bin.k-unserviceable { border: 2px solid var(--bad); } .st-bin.full.k-quarantine { background: var(--warn-bg); } .st-bin.full.k-unserviceable, .st-bin.late { background: var(--bad-bg); }
+.st-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--ink-3); vertical-align: -2px; margin-right: 5px; } .st-key.k-quarantine { border: 2px dashed var(--warn); } .st-key.k-unserviceable { border: 2px solid var(--bad); }
+.st-lot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); } .st-code { font-size: 16px; } .st-end { justify-content: flex-end; align-content: start; } .sk-cnt { width: 96px; text-align: right; } .chip.due-urgent, .chip.due-expired { font-weight: 700; } @media (max-width: 640px) { .st-lot { grid-template-columns: 1fr; } .st-end { justify-content: flex-start; } }
 .ri-grp { font-size: 12px; font-weight: 600; color: var(--ink-3); margin: 10px 0 2px; } .ri-ck { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .ri-ck.bad > span:first-child { color: var(--bad); font-weight: 600; } .ri-ck > input { grid-column: 1 / -1; } .ri-ck .seg.yn input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ri-form [hidden] { display: none !important; } .ri-hash { overflow-wrap: anywhere; } .ri-links { margin-top: 12px; } .ri-files { margin-top: 10px; } .sign-st { border-left: 3px solid var(--accent); padding: 6px 10px; } .sign-code { font-size: 22px; letter-spacing: .2em; }
@@ -1277,6 +1281,7 @@ table.roster td.rc.remp, .rcode.remp { background-image: repeating-linear-gradie
 <script src="js/parts.js"></script>
 <script src="js/sign.js"></script>
 <script src="js/inspection.js"></script>
+<script src="js/stock.js"></script>
 <script src="js/travel.js"></script>
 <script src="js/duty.js"></script>
 <script src="js/actypes.js"></script>

@@ -136,17 +136,17 @@ const INSP_CHECKS = [
 const INSP_NA = ['type', 'caps', 'shelf', 'adllp', 'store', 'acc', 'found', 'func'];          // points qui peuvent être « sans objet »
 const INSP_DECISION = ['accept' => 'accepted', 'quarantine' => 'quarantine', 'reject' => 'rejected'];
 
-/* n° d'inspection : RI-<année>-<suite>, jamais réutilisé */
-function insp_number() {
-    if (sbx_id()) return 'RI-TEST-' . strtoupper(bin2hex(random_bytes(2)));
-    $y = gmdate('Y'); $k = "ri_$y"; $pdo = db();
+/* n° donné par le serveur : <préfixe>-<année>-<suite>, jamais réutilisé (inspections RI, lots de stock ST) */
+function doc_number($pre, $coll) {
+    if (sbx_id()) return "$pre-TEST-" . strtoupper(bin2hex(random_bytes(2)));
+    $y = gmdate('Y'); $k = strtolower($pre) . "_$y"; $pdo = db();
     $up = $pdo->prepare('UPDATE ways_meta SET v = v + 1 WHERE k = ?'); $up->execute([$k]);
     if ($up->rowCount() === 0) {   // première de l'année (ou sauvegarde restaurée) : on repart du plus grand n° existant
-        $max = 0; foreach (coll_docs('inspections') as $d) if (preg_match("/^RI-$y-(\d+)$/", (string) ($d['no'] ?? ''), $m)) $max = max($max, (int) $m[1]);
+        $max = 0; foreach (coll_docs($coll) as $d) if (preg_match("/^$pre-$y-(\d+)$/", (string) ($d['no'] ?? ''), $m)) $max = max($max, (int) $m[1]);
         $pdo->prepare('INSERT INTO ways_meta (k, v) VALUES (?, ?)')->execute([$k, $max + 1]);
     }
     $st = $pdo->prepare('SELECT v FROM ways_meta WHERE k = ?'); $st->execute([$k]);
-    return sprintf('RI-%s-%04d', $y, (int) $st->fetchColumn());
+    return sprintf('%s-%s-%04d', $pre, $y, (int) $st->fetchColumn());
 }
 /* appelé par perm_write, pour tous les rôles */
 function insp_write($role, $op, $old, $new) {
@@ -159,7 +159,7 @@ function insp_write($role, $op, $old, $new) {
         if (json_encode($new[$k] ?? null) !== json_encode(($old ?? [])[$k] ?? null)) deny('Huginn prepares the form only: a person answers the checks and takes the decision.');
     unset($new['signs']);
     $new['status'] = 'draft';
-    if ($old === null) { $new['no'] = insp_number(); $new['by'] = (string) ($GLOBALS['ME_NAME'] ?? ''); $new['byUid'] = (string) ($GLOBALS['ME_UID'] ?? ''); $new['at'] = gmdate('c'); }
+    if ($old === null) { $new['no'] = doc_number('RI', 'inspections'); $new['by'] = (string) ($GLOBALS['ME_NAME'] ?? ''); $new['byUid'] = (string) ($GLOBALS['ME_UID'] ?? ''); $new['at'] = gmdate('c'); }
     else foreach (['no', 'by', 'byUid', 'at'] as $k) { if (isset($old[$k])) $new[$k] = $old[$k]; else unset($new[$k]); }
     return $new;
 }

@@ -157,6 +157,7 @@ function perm_write($role, $coll, $op, $old, $new, $patch = null, $id = null) {
     }
     if ($coll === 'induction' && ($GLOBALS['ME_UID'] ?? '') !== '*') induction_write($role, $op, $old, $new, (string) $id);
     if ($coll === 'inspections') return insp_write($role, $op, $old, $new);   // Part Receiving Inspection : api/sign.php
+    if (in_array($coll, ['stock', 'stockTx', 'stockLocs', 'stockParts'], true)) return stock_write($role, $coll, $op, $old, $new);   // stock de pièces : api/stock.php
     if ($coll === 'invoices') invoice_guard($op, $old, $new, (string) $id);
     if ($coll === 'userPrefs') { if ($id === null || !prefs_mine($id)) deny('Préférences d\'un autre utilisateur.'); return $new; }
     if ($coll === 'notes') return notes_write($role, $op, $old, $new);

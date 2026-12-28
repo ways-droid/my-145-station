@@ -1,6 +1,6 @@
 "use strict";
 /* ======================= PIÈCES : ENVOIS ET RÉCEPTIONS =======================
-   Le stock et les commandes restent dans AMOS. Ici on suit seulement les mouvements physiques de pièces de la station :
+   Le stock est dans Parts Stock (js/stock.js), les commandes restent dans AMOS. Ici on suit seulement les mouvements physiques de pièces de la station :
    transferts vers / depuis une autre station, réceptions fournisseur, pièces envoyées en réparation, prêts, AOG.
    partMoves/<id> = { dir: out|in, kind, status: prep|sent|received|cancel, aog, date, pn, desc, serial, qty, unit, cond: S|U|core,
                       cert, certNo, amosRef, from, to, reg, carrier, awb, sentAt, eta, receivedAt, receivedBy, certOk, files[], notes } */
@@ -45,7 +45,7 @@ const pmSort = (a, b) => (b.aog ? 1 : 0) - (a.aog ? 1 : 0) || String(a.eta || a.
 VIEWS.pieces = {
   render() {
     const tab = curTab("pieces", "cours"), open = S.partMoves.filter(pmOpen), aog = open.filter(m => m.aog);
-    return head("Parts Transfers", "Envois et réceptions de pièces de la station. Le stock et les commandes restent dans AMOS.",
+    return head("Parts Transfers", "Station parts shipments and receipts. Orders stay in AMOS.",
       readOnly ? "" : `<button class="btn" data-a="pm-form" data-dir="in">Réception attendue</button><button class="btn primary" data-a="pm-form" data-dir="out">Nouvel envoi</button>`) +
       `<div class="pipeline"><div class="panel tile c-yellow"><div class="lbl">À envoyer</div><div class="val">${open.filter(m => m.status === "prep").length}</div></div>
         <div class="panel tile c-blue"><div class="lbl">On board / shipped</div><div class="val">${open.filter(m => m.status === "sent" || m.status === "onboard").length}</div><div class="note">${open.filter(pmLate).length} en retard</div></div>
@@ -85,6 +85,7 @@ async function openPm(id) {
     ${m.sentAt ? `<dt>Envoyé le</dt><dd>${fmtDate(m.sentAt)}</dd>` : ""}${m.onboardAt ? `<dt>On board</dt><dd>${fmtDT(m.onboardAt)}${m.onboardBy ? " · " + esc(m.onboardBy) : ""}</dd>` : ""}${m.offloadedAt ? `<dt>Offloaded</dt><dd>${fmtDT(m.offloadedAt)}${m.offloadedBy ? " · " + esc(m.offloadedBy) : ""}</dd>` : ""}${m.eta ? `<dt>Arrivée prévue</dt><dd class="${pmLate(m) ? "txt-warn" : ""}">${fmtDate(m.eta)}</dd>` : ""}
     ${m.receivedAt ? `<dt>Reçu le</dt><dd>${fmtDate(m.receivedAt)}${m.receivedBy ? " · " + esc(m.receivedBy) : ""}${m.certOk ? ` <span class="chip good sm">${esc(tr("Certificat vérifié"))}</span>` : m.certOk === false ? ` <span class="chip warn sm">${esc(tr("Certificat à vérifier"))}</span>` : ""}</dd>` : ""}</dl>
     ${m.notes ? `<div class="quote">${esc(m.notes)}</div>` : ""}
+    ${m.stockNo ? `<h3>Parts stock</h3><div class="row-g wrap"><button class="btn sm" data-a="st-open" data-pn="${esc(m.pn)}">Issued from lot ${esc(m.stockNo)}</button>${m.status === "cancel" ? `<span class="txt-warn small">Transfer cancelled: open the part and use Return to put it back in stock.</span>` : ""}</div>` : ""}
     ${typeof riForMove === "function" ? riForMove(m) : ""}
     <h3>Photos and attachments</h3><div class="row-g wrap pm-files">${(m.files || []).map(f => /^image\//.test(f.mime || "") || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name || "") ? `<a class="pm-thumb" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener" title="${esc(f.name || "")}"><img src="${esc(blobUrl(f.id))}" alt="${esc(f.name || "Photo")}" loading="lazy"></a>` : `<a class="btn sm" href="${esc(blobUrl(f.id))}" target="_blank" rel="noopener">${esc(f.name || "Document")}</a>`).join("") || `<span class="muted small">No photo or document yet (Form 1, delivery note, photos of the part…).</span>`}
       ${assets && !readOnly ? `<label class="btn sm">+ Photo / file<input type="file" id="pm-file" accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.msg,.eml,.txt" multiple hidden></label>` : ""}</div></div>
@@ -107,7 +108,7 @@ ACTIONS["pm-recv"] = () => {
   const m = curPm(); if (!m) return;
   const mo = modal(`${mHead("Réception · " + esc(m.pn || ""))}<form><div class="body"><div class="fields">${field("pr-date", "Date de réception", today(), { type: "date" })}${field("pr-by", "Reçu par", (ME && ME.name) || "")}</div>
     <label class="chk"><input type="checkbox" id="pr-ok" checked> Pièce et certificat vérifiés (P/N, S/N, état, ${esc(m.cert || "Form 1")})</label>
-    <div class="hint">La réception dans le stock se fait dans AMOS.</div></div>
+    <div class="hint">To put the part in stock, do its receiving inspection.</div></div>
     <footer><button type="button" class="btn" data-close>Annuler</button><button class="btn primary">Confirmer la réception</button></footer></form>`);
   mo.querySelector("form").onsubmit = async e => { e.preventDefault(); await patch("partMoves", m.id, { status: "received", receivedAt: val("pr-date") || today(), receivedBy: val("pr-by"), certOk: mo.querySelector("#pr-ok").checked }); toast("Réception enregistrée"); openPm(m.id); };
 };

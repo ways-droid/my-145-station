@@ -15,7 +15,7 @@ const AI_OPEN = { staff: "staff-open", vehicles: "veh-open", tools: "tool-open",
 /* beaucoup d'actions (ex. 40 fiches modifiées) : un résumé repliable et « Tout annuler » plutôt que 40 cartes */
 function aiActions(list, mi) {
   list = list || []; if (list.length <= 4) return list.map((a, ai) => aiActionCard(a, mi, ai)).join("");
-  const live = list.map((a, ai) => [a, ai]).filter(([a]) => a.op !== "delete" && a.state !== "undone");
+  const live = list.map((a, ai) => [a, ai]).filter(([a]) => !["delete", "stock"].includes(a.op) && a.state !== "undone");
   const dels = list.map((a, ai) => [a, ai]).filter(([a]) => a.op === "delete");
   return `<div class="ai-act done-ok"><div class="ai-act-t">✓ ${list.length - dels.length} ${esc(tr("modifications"))}${list.length - dels.length - live.length ? ` · ${list.length - dels.length - live.length} ${esc(tr("annulées"))}` : ""}</div>
     <details><summary class="small">${esc(tr("Voir le détail"))}</summary><div class="stack-s" style="margin-top:6px">${list.map((a, ai) => a.op === "delete" ? "" : aiActionCard(a, mi, ai)).join("")}</div></details>
@@ -29,6 +29,7 @@ function aiActionCard(a, mi, ai) {
     return `<div class="ai-act ${a.state || ""}"><div class="ai-act-t">🗑 ${esc(tr("Supprimer"))} : ${esc(a.label)}</div>${a.summary ? `<div class="small">${esc(a.summary)}</div>` : ""}
       <div class="row-g">${st || `<button class="btn sm danger-bg" style="color:#fff" data-ai-do="${mi}:${ai}">${esc(tr("Confirmer la suppression"))}</button><button class="btn sm" data-ai-skip="${mi}:${ai}">${esc(tr("Garder"))}</button>`}</div></div>`;
   }
+  if (a.op === "stock") return `<div class="ai-act done-ok"><div class="ai-act-t">📦 ${esc(a.label)}</div><div class="row-g"><a class="btn sm" href="#stock">Parts Stock</a></div></div>`;   // a movement is corrected by another movement, not undone
   if (a.op === "whatsapp") return `<div class="ai-act done-ok"><div class="ai-act-t">💬 ${esc(tr(a.label))}</div></div>`;
   const verb = a.op === "create" ? "Créé" : a.op === "deleted" ? "Supprimé" : "Modifié";
   return `<div class="ai-act done-ok ${a.state || ""}"><div class="ai-act-t">${a.state === "undone" ? "↶ " + esc(tr("Annulé")) : "✓ " + esc(tr(verb))} : ${esc(a.label)}</div>
@@ -158,7 +159,7 @@ function aiRender() {
     aiMark(mi, ai, "undone", `(J'ai annulé ce que tu avais fait sur ${a.label}.)`); aiRender(); });
   p.querySelectorAll("[data-ai-undoall]").forEach(x => x.onclick = () => confirmBox(tr("Annuler toutes les modifications faites par Huginn dans cette réponse ?"), async () => {
     const mi = +x.dataset.aiUndoall, acts = TH.view[mi].actions; let n = 0;
-    for (let ai = acts.length - 1; ai >= 0; ai--) { const a = acts[ai]; if (a.op === "delete" || a.state === "undone") continue;
+    for (let ai = acts.length - 1; ai >= 0; ai--) { const a = acts[ai]; if (["delete", "stock"].includes(a.op) || a.state === "undone") continue;
       try { await aiUndo(a); a.state = "undone"; n++; await aiMark(mi, ai, "undone", ""); } catch (e) { toast(tr(e.message || "Erreur")); break; } }
     API.call("POST", "assistant/mark", { i: mi, a: -1, state: "note", note: `(J'ai annulé ${n} de tes modifications.)` }).catch(() => {});
     toast(`${n} ${tr("modifications annulées")}`); aiRender(); }, tr("Tout annuler")));
